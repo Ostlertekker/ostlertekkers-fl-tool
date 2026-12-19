@@ -1,28 +1,35 @@
-OstlerTekkers NanoKonfig - LED-Effekte fuer KORG nanoKONTROL2 und FL Studio
-(Windows und macOS, FL Studio 20.7 oder neuer)
+OstlerTekkers FL Tool - Kurzanleitung
+======================================
 
-1. FL Studio schliessen, nanoKONTROL2 per USB anstecken.
-   Der KORG KONTROL Editor wird nicht gebraucht (falls offen: schliessen).
+EINRICHTEN (2 Minuten)
+1. FL Tool oeffnen.
+2. Uebersicht: Steht bei FL Studio "Nicht gefunden"? -> "Aendern ..." -> FL Studio auswaehlen.
+3. FL-Design: oben eine Vorlage waehlen (z. B. Holo Galaxy, LIVEGIG) -> "In FL uebernehmen".
+4. Startbildschirm, nanoKONTROL2, Ueber FL: nach Lust einstellen.
+5. Uebersicht -> "FL Studio starten". FL Studio ab jetzt immer ueber das FL Tool starten.
 
-2. Den ganzen Ordner "OstlerTekkers NanoKonfig" hierhin kopieren:
-   Dokumente / Image-Line / FL Studio / Settings / Hardware
+THEME IN FL EINSCHALTEN (einmalig)
+FL Studio: Options -> Theme settings -> OSTLERTEKKER-Theme anklicken -> Accept.
 
-3. FL Studio starten. Die Tasten spielen ein Intro und ein Lauflicht: fertig.
+NANOKONTROL2 EINSCHALTEN (einmalig)
+1. nano per USB anstecken, KORG KONTROL Editor schliessen.
+2. FL Studio: Options -> MIDI settings
+   Input:  nanoKONTROL2 anklicken, "Enable" an,
+           Controller type: "OstlerTekkers NanoKonfig", Port: 1
+   Output: nanoKONTROL2 anklicken, Port: 1
+Taste mit einem Sample verbinden: Rechtsklick auf das Mute-Laempchen des Samples im
+Channel Rack -> "Link to controller" -> Taste an der nano druecken.
 
-Bleibt alles dunkel? In FL: Options > MIDI settings
-   - Input:  nanoKONTROL2 anklicken, "Enable" an,
-             Controller type: "OstlerTekkers NanoKonfig", Port: 1
-   - Output: nanoKONTROL2 anklicken, ebenfalls Port: 1
+PROBLEME?
+- FL komplett weiss nach dem Theme: FL Tool updaten, im FL-Design "In FL uebernehmen",
+  in FL ein anderes Theme anklicken und dann wieder deins.
+- Theme kommt in FL nicht an: in FL das Theme einmal neu anklicken.
+- nano bleibt dunkel: MIDI settings pruefen, KORG Editor zu, Kabel neu stecken.
+- Mac oeffnet die App nicht: Systemeinstellungen -> Datenschutz & Sicherheit -> "Dennoch oeffnen".
+- Windows "Computer wurde geschuetzt": "Weitere Informationen" -> "Trotzdem ausfuehren".
 
-Taste mit einem Sample verbinden:
-   Rechtsklick auf das Mute-Laempchen des Samples im Channel Rack >
-   "Link to controller" > Taste am nanoKONTROL2 druecken.
-   Danach blinkt die Taste im Rhythmus des Samples.
+UPDATES: Im FL Tool unter "Updates" - ein Klick.
+Deine Einstellungen bleiben bei Updates und Neuinstallation erhalten.
 
-Die gespeicherten Einstellungen im Geraet werden nicht ueberschrieben.
-Nach dem Abstecken ist alles wie vorher.
-
-Einstellungen (Version 2):
-   Alles wird im Programm "OstlerTekkers FL Tool" eingestellt. Es schreibt die Datei
-   OstlerTekkers_NanoKonfig.cfg in diesen Ordner. Von Hand veraenderte Dateien werden
-   ignoriert, dann gelten die Standardwerte.
+(c) 2026 OSTLERTEKKER - Nicht veraendern oder als eigene Version weitergeben (siehe LIZENZ.txt).
+Kein offizielles Produkt von Image-Line oder KORG.

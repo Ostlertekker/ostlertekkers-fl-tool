@@ -1,0 +1,82 @@
+# OstlerTekkers FL Tool – für Entwickler
+
+
+Native Desktop-Anwendung (C++/JUCE, kein Browser, kein Electron) für FL Studio –
+Windows 10 (1809+)/11 64-Bit und macOS 11+ (Apple Silicon + Intel, Universal-App):
+Startbildschirm, FL-Design (Themes inkl. ★ Multichrome, Holo Galaxy, LIVEGIG Liquid Glass),
+nanoKONTROL2 (OstlerTekkers NanoKonfig, Live-LEDs am Gerät) und automatische Updates über GitHub.
+
+## Installieren
+
+Die fertigen Installer liegen immer unter **Releases**: https://github.com/Ostlertekker/ostlertekkers-fl-tool/releases
+
+| System | Datei | Hinweis beim ersten Start |
+|---|---|---|
+| Windows | `OstlerTekkers-FL-Tool-Windows-Setup.exe` (Assistent DE/EN, Lizenz, Ordnerwahl, Startmenü, Desktop-Verknüpfung optional, „für alle“ oder „nur für mich“) | SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ |
+| macOS | `OstlerTekkers-FL-Tool-Mac.dmg` → App in „Programme“ ziehen | Rechtsklick auf die App → Öffnen |
+| macOS | `OstlerTekkers-FL-Tool-Mac.pkg` (Installer, legt die App in „Programme“) | Rechtsklick auf die PKG → Öffnen |
+
+Die Warnungen kommen, weil das Programm (noch) nicht mit einem gekauften Zertifikat signiert ist
+(Apple Developer ID / Windows-Code-Signing). Fehlt auf einem älteren Windows 10 WebView2, installiert der
+Windows-Installer es automatisch mit.
+
+Deinstallieren: Windows über Einstellungen → Apps (oder Startmenü → „… deinstallieren“), Mac App in den Papierkorb.
+Einstellungen und Themes bleiben dabei absichtlich erhalten.
+
+Selbst bauen auf dem Mac: `bash install_mac.sh` (baut, installiert nach /Programme, startet).
+
+## Aufbau
+
+| Bereich | Was du dort machst |
+|---|---|
+| Übersicht | Status (FL Studio, NanoKonfig, FL-Design), Update-Hinweis, **FL Studio starten** |
+| Startbildschirm | Hintergrund (Standard, Bild, Video/GIF, Link), Startton, Lautstärke, Dauer, Vollbild |
+| FL-Design | Vorlage, Akzent-, Zweit- und Textfarbe, Helligkeit, Kontrast, Hintergrund in FL. Unter „Erweitert“ alle Einzelwerte des FL-Theme-Editors. Live-Vorschau springt zur bearbeiteten Stelle. |
+| nanoKONTROL2 | Taste am Gerät anklicken → Licht und Takt einstellen, auf Reihe/alle übertragen. Lichtshow (Lauflicht, Laufschrift, Intro). Erweitert: Feineinstellungen. |
+| Über FL | Festes OstlerTekker-Wasserzeichen, Video über FL (Mac), Retro-Filter |
+| Updates | Versionen, Status, letzte Prüfung, nach Updates suchen, installieren, Protokoll |
+
+Nach dem FL-Start bleibt das Tool unsichtbar im Hintergrund (Wasserzeichen) und kommt zurück,
+sobald FL beendet wird.
+
+## Updates
+
+- Beim Start fragt das Tool `https://api.github.com/repos/Ostlertekker/ostlertekkers-fl-tool/releases/latest`.
+- Gibt es eine neuere Version (MAJOR.MINOR.PATCH), erscheint ein Hinweis auf der Übersicht
+  („Jetzt aktualisieren“ / „Später erinnern“ = 24 Stunden Ruhe) und ein Punkt bei „Updates“.
+- Download mit Fortschritt → SHA-256 wird mit `SHA256SUMS.txt` aus dem Release verglichen. Stimmt
+  sie nicht oder fehlt sie, wird **nicht** installiert.
+- Windows: Der Installer läuft leise, schließt das Tool und startet es danach neu.
+- Mac: Das Tool beendet sich, ein Skript tauscht die App aus der DMG aus und startet sie neu.
+  Geht dabei etwas schief, bleibt die alte Version erhalten.
+- Ohne Internet: Meldung „Keine Internetverbindung“, sonst passiert nichts.
+- Protokoll für die Fehlersuche: Updates → Technische Details → Öffnen.
+
+## Neue Version veröffentlichen
+
+Einmalig: auf GitHub das öffentliche Repository `Ostlertekker/ostlertekkers-fl-tool` anlegen (leer).
+
+Dann für jede Version, z. B. 2.0.4:
+
+```
+bash ~/OstlerTekkersFLTool/release.sh 2.0.4
+```
+
+Das setzt die Version in `CMakeLists.txt` und lädt den Code hoch (Commits immer als „OSTLERTEKKER“).
+Sobald eine neue Versionsnummer auf `main` ankommt, baut GitHub Actions den Windows-Installer und die
+Mac-DMG und Mac-PKG, setzt den Tag `v2.0.4`, erzeugt `SHA256SUMS.txt` und veröffentlicht alles als Release (ca. 15 Minuten).
+Die Beschreibung des Releases (auf GitHub bearbeitbar) erscheint im Tool unter „Änderungen“.
+
+## Für Entwickler
+
+- JUCE 8.0.4 / C++17, ein Fenster mit Seitenleiste. Bausteine für alle Seiten in `Source/Ui.h`.
+- Logik getrennt von der Oberfläche: `Updater.h`, `FLTheme.h`, `NanoConfig.h`, `Media.h`, `LocalServer.h`,
+  `Platform_*.{mm,cpp}`; Seiten in `Pages.h`, `ThemePage.h`, `NanoPage.h`.
+- Version kommt beim Release aus dem Git-Tag (`-DAPP_VERSION`).
+- Testen des Updaters ohne GitHub: `OTFL_UPDATE_API=<url-zu-latest.json>` und `OTFL_FAKE_VERSION=1.0.0`.
+
+(c) 2026 OstlerTekker. Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.
+
+## Lizenz
+
+Keine Open-Source-Software. Alle Rechte bei OSTLERTEKKER. Benutzen und unverändert weitergeben: ja. Verändern, umbauen (auch mit KI) oder eigene Versionen veröffentlichen: nein. Details: [LICENSE](LICENSE).

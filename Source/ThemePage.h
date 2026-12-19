@@ -486,7 +486,7 @@ private:
         bgNoteRow->setDescription (fx ? de ("FL für Mac zeigt hier ein Standbild. Bewegt über FL: „Über FL“ → Effekt einblenden.")
                                       : de ("FL für Mac zeigt hier ein Standbild. Das Video läuft im Startbildschirm."));
        #endif
-        hint.setText (de ("Danach in FL: Options → Theme (F10) → Theme anklicken → Accept.\n"
+        hint.setText (de ("Danach in FL: Options → Theme settings → Theme anklicken → Accept.\n"
                           "Nach Änderungen dort einmal neu anklicken."), juce::dontSendNotification);
         accent->repaint(); second->repaint(); textCol->repaint();
         controls.refresh();

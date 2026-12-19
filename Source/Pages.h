@@ -142,7 +142,7 @@ public:
                                   : st == Nano::InstallState::outdated ? "Aktualisieren" : "Installieren");
 
         bool themeExists = FLTheme::themeFolder().getChildFile (settings.theme.fileStem() + ".flstheme").existsAsFile();
-        themeRow->setDescription (themeExists ? de ("„") + settings.theme.name + de ("“ ist in FL verfügbar (Options → Theme).")
+        themeRow->setDescription (themeExists ? de ("„") + settings.theme.name + de ("“ ist in FL verfügbar (Options → Theme settings).")
                                               : de ("„") + settings.theme.name + de ("“ ist noch nicht in FL."));
         autoUpdate.setToggleState (settings.keepScriptUpdated && settings.themeAutoInstall, juce::dontSendNotification);
         relayout();
