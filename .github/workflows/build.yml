@@ -53,6 +53,8 @@ jobs:
       - name: Installer erstellen
         shell: pwsh
         run: |
+          # WebView2-Bootstrapper (offizieller Microsoft-Link) - nur fuer PCs, denen WebView2 fehlt
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "installer\MicrosoftEdgeWebview2Setup.exe"
           choco install innosetup -y --no-progress
           $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
           if (-not $iscc) { throw "Inno Setup nicht gefunden" }
@@ -82,10 +84,18 @@ jobs:
           codesign --force --deep -s - "$APP"
           mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Programme
           hdiutil create -volname "OstlerTekkers FL Tool" -srcfolder dmg -ov -format UDZO OstlerTekkers-FL-Tool-Mac.dmg
+      - name: PKG-Installer erstellen (installiert nach /Programme)
+        run: |
+          APP="build/OstlerTekkersFLTool_artefacts/Release/OstlerTekkers FL Tool.app"
+          mkdir -p pkgroot && cp -R "$APP" pkgroot/
+          pkgbuild --root pkgroot --install-location /Applications --identifier de.ostlertekker.fltool \
+                   --version "$APP_VERSION" OstlerTekkers-FL-Tool-Mac.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: mac
-          path: OstlerTekkers-FL-Tool-Mac.dmg
+          path: |
+            OstlerTekkers-FL-Tool-Mac.dmg
+            OstlerTekkers-FL-Tool-Mac.pkg
 
   release:
     needs: [check, windows, mac]
@@ -100,7 +110,7 @@ jobs:
       - name: Pruefsummen (fuer den Updater)
         run: |
           cd dist
-          sha256sum OstlerTekkers-FL-Tool-Windows-Setup.exe OstlerTekkers-FL-Tool-Mac.dmg > SHA256SUMS.txt
+          sha256sum OstlerTekkers-FL-Tool-Windows-Setup.exe OstlerTekkers-FL-Tool-Mac.dmg OstlerTekkers-FL-Tool-Mac.pkg > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
@@ -111,4 +121,5 @@ jobs:
           files: |
             dist/OstlerTekkers-FL-Tool-Windows-Setup.exe
             dist/OstlerTekkers-FL-Tool-Mac.dmg
+            dist/OstlerTekkers-FL-Tool-Mac.pkg
             dist/SHA256SUMS.txt

@@ -1,18 +1,24 @@
 # OstlerTekkers FL Tool 2.0
 
-Launcher für FL Studio (Windows 10/11 64-Bit, macOS Apple Silicon + Intel): Startbildschirm,
-FL-Design (Theme), Licht-Einstellungen für den KORG nanoKONTROL2 (OstlerTekkers NanoKonfig),
-Video über FL und automatische Updates über GitHub.
+Native Desktop-Anwendung (C++/JUCE, kein Browser, kein Electron) für FL Studio –
+Windows 10 (1809+)/11 64-Bit und macOS 11+ (Apple Silicon + Intel, Universal-App):
+Startbildschirm, FL-Design (Themes inkl. ★ Multichrome, Holo Galaxy, LIVEGIG Liquid Glass),
+nanoKONTROL2 (OstlerTekkers NanoKonfig, Live-LEDs am Gerät) und automatische Updates über GitHub.
 
 ## Installieren
 
 | System | Datei | Hinweis beim ersten Start |
 |---|---|---|
-| Windows | `OstlerTekkers-FL-Tool-Windows-Setup.exe` | SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ |
+| Windows | `OstlerTekkers-FL-Tool-Windows-Setup.exe` (Assistent DE/EN, Lizenz, Ordnerwahl, Startmenü, Desktop-Verknüpfung optional, „für alle“ oder „nur für mich“) | SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ |
 | macOS | `OstlerTekkers-FL-Tool-Mac.dmg` → App in „Programme“ ziehen | Rechtsklick auf die App → Öffnen |
+| macOS | `OstlerTekkers-FL-Tool-Mac.pkg` (Installer, legt die App in „Programme“) | Rechtsklick auf die PKG → Öffnen |
 
-Die Warnungen kommen, weil das Programm (noch) nicht mit einem gekauften Zertifikat signiert ist.
-Deinstallieren: Windows über „Apps & Features“, Mac App in den Papierkorb.
+Die Warnungen kommen, weil das Programm (noch) nicht mit einem gekauften Zertifikat signiert ist
+(Apple Developer ID / Windows-Code-Signing). Fehlt auf einem älteren Windows 10 WebView2, installiert der
+Windows-Installer es automatisch mit.
+
+Deinstallieren: Windows über Einstellungen → Apps (oder Startmenü → „… deinstallieren“), Mac App in den Papierkorb.
+Einstellungen und Themes bleiben dabei absichtlich erhalten.
 
 Selbst bauen auf dem Mac: `bash install_mac.sh` (baut, installiert nach /Programme, startet).
 
@@ -55,7 +61,7 @@ bash ~/OstlerTekkersFLTool/release.sh 2.0.4
 
 Das setzt die Version in `CMakeLists.txt` und lädt den Code hoch (Commits immer als „OSTLERTEKKER“).
 Sobald eine neue Versionsnummer auf `main` ankommt, baut GitHub Actions den Windows-Installer und die
-Mac-DMG, setzt den Tag `v2.0.4`, erzeugt `SHA256SUMS.txt` und veröffentlicht alles als Release (ca. 15 Minuten).
+Mac-DMG und Mac-PKG, setzt den Tag `v2.0.4`, erzeugt `SHA256SUMS.txt` und veröffentlicht alles als Release (ca. 15 Minuten).
 Die Beschreibung des Releases (auf GitHub bearbeitbar) erscheint im Tool unter „Änderungen“.
 
 ## Für Entwickler

@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.5")
+set(APP_VERSION "2.0.6")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -22,8 +22,17 @@ endif()
 juce_add_gui_app(OstlerTekkersFLTool
     PRODUCT_NAME "OstlerTekkers FL Tool"
     COMPANY_NAME "OstlerTekker"
+    COMPANY_COPYRIGHT "Copyright 2026 OSTLERTEKKER"
     BUNDLE_ID "de.ostlertekker.fltool"
     VERSION ${APP_VERSION}
+    # macOS: Kategorie im Finder/Launchpad, Mindestversion, Retina, Dunkelmodus
+    PLIST_TO_MERGE "<plist><dict>
+        <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+        <key>LSMinimumSystemVersion</key><string>11.0</string>
+        <key>NSHighResolutionCapable</key><true/>
+        <key>NSRequiresAquaSystemAppearance</key><false/>
+        <key>NSHumanReadableCopyright</key><string>Copyright 2026 OSTLERTEKKER</string>
+    </dict></plist>"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"
     NEEDS_WEBVIEW2 TRUE)            # Windows: Web-Ansicht fuer Videos/GIFs/Links (WebView2)
 
