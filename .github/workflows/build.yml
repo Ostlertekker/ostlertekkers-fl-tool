@@ -91,8 +91,33 @@ jobs:
           # nicht "umziehen": sonst ersetzt der Installer eine gleichnamige App irgendwo anders statt in /Programme
           pkgbuild --analyze --root pkgroot components.plist
           plutil -replace 0.BundleIsRelocatable -bool NO components.plist
+          # NanoKonfig-Skript fuer den postinstall-Schritt dazulegen
+          cp Resources/device_OstlerTekkers_NanoKonfig.py Resources/LIZENZ.txt Resources/ANLEITUNG.txt installer/mac/scripts/
+          chmod +x installer/mac/scripts/postinstall
           pkgbuild --root pkgroot --component-plist components.plist --install-location /Applications \
-                   --identifier de.ostlertekker.fltool --version "$APP_VERSION" OstlerTekkers-FL-Tool-Mac.pkg
+                   --scripts installer/mac/scripts \
+                   --identifier de.ostlertekker.fltool --version "$APP_VERSION" component.pkg
+          # Installationsassistent OSTLERTEKKERS ALL-IN-ONE (Willkommen, Lizenz, Fertig-Seite)
+          cp Resources/LIZENZ.txt installer/mac/resources/
+          cat > dist.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <installer-gui-script minSpecVersion="2">
+            <title>OSTLERTEKKERS ALL-IN-ONE</title>
+            <background file="background.png" alignment="bottomleft" scaling="none"/>
+            <background-darkAqua file="background.png" alignment="bottomleft" scaling="none"/>
+            <welcome file="welcome.html" mime-type="text/html"/>
+            <license file="LIZENZ.txt"/>
+            <conclusion file="conclusion.html" mime-type="text/html"/>
+            <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+            <domains enable_localSystem="true"/>
+            <choices-outline><line choice="default"><line choice="fltool"/></line></choices-outline>
+            <choice id="default"/>
+            <choice id="fltool" visible="false"><pkg-ref id="de.ostlertekker.fltool"/></choice>
+            <pkg-ref id="de.ostlertekker.fltool" version="$APP_VERSION" onConclusion="none">component.pkg</pkg-ref>
+          </installer-gui-script>
+          EOF
+          sed -i '' 's/^          //' dist.xml
+          productbuild --distribution dist.xml --resources installer/mac/resources --package-path . OstlerTekkers-FL-Tool-Mac.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: mac
@@ -113,7 +138,11 @@ jobs:
       - name: Pruefsummen (fuer den Updater)
         run: |
           cd dist
-          sha256sum OstlerTekkers-FL-Tool-Windows-Setup.exe OstlerTekkers-FL-Tool-Mac.dmg OstlerTekkers-FL-Tool-Mac.pkg > SHA256SUMS.txt
+          cp OstlerTekkers-FL-Tool-Windows-Setup.exe OSTLERTEKKERS-ALL-IN-ONE-SETUP.exe
+          cp OstlerTekkers-FL-Tool-Mac.dmg OSTLERTEKKERS-ALL-IN-ONE.dmg
+          cp OstlerTekkers-FL-Tool-Mac.pkg OSTLERTEKKERS-ALL-IN-ONE.pkg
+          sha256sum OstlerTekkers-FL-Tool-Windows-Setup.exe OstlerTekkers-FL-Tool-Mac.dmg OstlerTekkers-FL-Tool-Mac.pkg \
+                    OSTLERTEKKERS-ALL-IN-ONE-SETUP.exe OSTLERTEKKERS-ALL-IN-ONE.dmg OSTLERTEKKERS-ALL-IN-ONE.pkg > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
@@ -125,4 +154,7 @@ jobs:
             dist/OstlerTekkers-FL-Tool-Windows-Setup.exe
             dist/OstlerTekkers-FL-Tool-Mac.dmg
             dist/OstlerTekkers-FL-Tool-Mac.pkg
+            dist/OSTLERTEKKERS-ALL-IN-ONE-SETUP.exe
+            dist/OSTLERTEKKERS-ALL-IN-ONE.dmg
+            dist/OSTLERTEKKERS-ALL-IN-ONE.pkg
             dist/SHA256SUMS.txt

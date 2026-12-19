@@ -1,0 +1,23 @@
+#!/bin/sh
+# OSTLERTEKKERS ALL-IN-ONE: NanoKonfig fuer den angemeldeten Benutzer in FL Studio einrichten und FL Tool starten.
+# Laeuft als root (vom macOS-Installer). Die Einstellungen (OstlerTekkers_NanoKonfig.cfg) werden nie angefasst.
+LOG="/tmp/ostlertekkers-all-in-one-install.log"
+exec >>"$LOG" 2>&1
+echo "$(date) postinstall"
+U=$(stat -f%Su /dev/console)
+if [ -z "$U" ] || [ "$U" = "root" ] || [ "$U" = "loginwindow" ]; then echo "kein angemeldeter Benutzer"; exit 0; fi
+H=$(dscl . -read "/Users/$U" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
+[ -d "$H" ] || { echo "kein Home fuer $U"; exit 0; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+D="$H/Documents/Image-Line/FL Studio/Settings/Hardware/OstlerTekkers NanoKonfig"
+if sudo -u "$U" mkdir -p "$D" \
+   && sudo -u "$U" cp "$HERE/device_OstlerTekkers_NanoKonfig.py" "$HERE/LIZENZ.txt" "$HERE/ANLEITUNG.txt" "$D/"; then
+  echo "NanoKonfig eingerichtet: $D"
+else
+  echo "NanoKonfig nicht kopiert (macht das FL Tool beim ersten Start)"
+fi
+# Beim normalen Installieren (Fenster) das FL Tool starten; bei Updates aus dem Tool startet es sich selbst
+if [ -z "$COMMAND_LINE_INSTALL" ]; then
+  launchctl asuser "$(id -u "$U")" sudo -u "$U" open "/Applications/OstlerTekkers FL Tool.app" || true
+fi
+exit 0

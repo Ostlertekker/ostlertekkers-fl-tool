@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.12"
+  #define AppVersion "2.0.13"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
@@ -36,6 +36,9 @@ ArchitecturesAllowed=x64compatible
 ; Windows 10 (1809) und Windows 11
 MinVersion=10.0.17763
 WizardStyle=modern
+WizardImageFile=wizard.bmp,wizard-hd.bmp
+WizardSmallImageFile=wizard-small.bmp,wizard-small-hd.bmp
+DisableWelcomePage=no
 ; Wahl im Assistenten: fuer alle Benutzer (Admin) oder nur fuer mich (ohne Admin)
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
@@ -46,6 +49,20 @@ ShowLanguageDialog=auto
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+de.SetupWindowTitle=OSTLERTEKKERS ALL-IN-ONE Setup
+en.SetupWindowTitle=OSTLERTEKKERS ALL-IN-ONE Setup
+de.WelcomeLabel1=Willkommen bei OSTLERTEKKERS ALL-IN-ONE
+en.WelcomeLabel1=Welcome to OSTLERTEKKERS ALL-IN-ONE
+de.WelcomeLabel2=Dieser Assistent installiert in einem Durchgang:%n%n•  OstlerTekkers FL Tool – Startbildschirm, FL-Themes und Updates%n•  OstlerTekkers NanoKonfig – Lichtshow für den KORG nanoKONTROL2 in FL Studio%n%nDeine Einstellungen bleiben bei einer Aktualisierung erhalten.%n%nBenötigt: FL Studio 20.7 oder neuer.
+en.WelcomeLabel2=This wizard installs in one go:%n%n•  OstlerTekkers FL Tool – start screen, FL themes and updates%n•  OstlerTekkers NanoKonfig – light show for the KORG nanoKONTROL2 in FL Studio%n%nYour settings are kept when updating.%n%nRequires FL Studio 20.7 or newer.
+de.FinishedHeadingLabel=Fertig!
+en.FinishedHeadingLabel=All done!
+de.FinishedLabel=FL Tool und NanoKonfig sind installiert und eingerichtet.%n%nEinmalig in FL Studio:%n•  Options → Theme settings → OSTLERTEKKER-Theme → Accept%n•  Options → MIDI settings → nanoKONTROL2: Enable, Controller type „OstlerTekkers NanoKonfig“, Port 1
+en.FinishedLabel=FL Tool and NanoKonfig are installed and set up.%n%nOnce in FL Studio:%n•  Options → Theme settings → OSTLERTEKKER theme → Accept%n•  Options → MIDI settings → nanoKONTROL2: Enable, controller type "OstlerTekkers NanoKonfig", port 1
+de.ButtonFinish=Abschließen && Starten
+en.ButtonFinish=Finish && Launch
 
 [CustomMessages]
 de.DesktopIcon=Verknüpfung auf dem Desktop anlegen
@@ -64,6 +81,10 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Ext
 Source: "..\build\OstlerTekkersFLTool_artefacts\Release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\Resources\LIZENZ.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\Resources\ANLEITUNG.txt"; DestDir: "{app}"; Flags: ignoreversion
+; OstlerTekkers NanoKonfig direkt in FL Studio einrichten (deine Einstellungsdatei .cfg wird nie ueberschrieben)
+Source: "..\Resources\device_OstlerTekkers_NanoKonfig.py"; DestDir: "{userdocs}\Image-Line\FL Studio\Settings\Hardware\OstlerTekkers NanoKonfig"; Flags: ignoreversion
+Source: "..\Resources\LIZENZ.txt"; DestDir: "{userdocs}\Image-Line\FL Studio\Settings\Hardware\OstlerTekkers NanoKonfig"; Flags: ignoreversion
+Source: "..\Resources\ANLEITUNG.txt"; DestDir: "{userdocs}\Image-Line\FL Studio\Settings\Hardware\OstlerTekkers NanoKonfig"; Flags: ignoreversion
 ; WebView2-Bootstrapper (wird im Build von Microsoft geladen); nur noetig, wenn WebView2 fehlt (altes Windows 10)
 Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist; Check: NeedsWebView2
 
@@ -77,7 +98,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:WebView}"; Flags: waituntilterminated skipifdoesntexist; Check: NeedsWebView2
 ; nach einem automatischen Update (leise Installation) das FL Tool wieder starten
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
-Filename: "{app}\{#AppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 ; Deinstallation: Programm + Verknuepfungen werden entfernt. Deine Einstellungen (AppData) und die
 ; Themes in FL Studio bleiben absichtlich erhalten - bei einer Neuinstallation ist alles wieder da.

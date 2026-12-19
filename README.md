@@ -11,8 +11,10 @@ Für **Windows 10/11** und **Mac** (ab macOS 11).
 
 | Du hast … | Lade diese Datei |
 |---|---|
-| Windows | `OstlerTekkers-FL-Tool-Windows-Setup.exe` |
-| Mac | `OstlerTekkers-FL-Tool-Mac.pkg` *(oder die `.dmg`)* |
+| Windows | `OSTLERTEKKERS-ALL-IN-ONE-SETUP.exe` |
+| Mac | `OSTLERTEKKERS-ALL-IN-ONE.pkg` *(oder die `.dmg`)* |
+
+Ein Installer für beides: **FL Tool + NanoKonfig** werden zusammen installiert und eingerichtet.
 
 ---
 
@@ -24,6 +26,11 @@ Für **Windows 10/11** und **Mac** (ab macOS 11).
 3. Durchklicken: Lizenz akzeptieren → **Weiter** → **Installieren** → **Fertig**.
 
 ### Mac
+**Am einfachsten (ohne Warnung):** Terminal öffnen, diese Zeile einfügen, Enter, Mac-Passwort eingeben:
+```
+curl -fL -o /tmp/fltool.pkg https://github.com/Ostlertekker/ostlertekkers-fl-tool/releases/latest/download/OSTLERTEKKERS-ALL-IN-ONE.pkg && sudo installer -pkg /tmp/fltool.pkg -target / && open "/Applications/OstlerTekkers FL Tool.app"
+```
+**Oder per Doppelklick:**
 1. Datei doppelklicken.
 2. Meldung „… kann nicht geöffnet werden“? → **Fertig** klicken.
 3. **Systemeinstellungen → Datenschutz & Sicherheit** → ganz nach unten → **Dennoch öffnen** → Passwort eingeben.
