@@ -52,8 +52,16 @@ $W d1 execute fltool-downloads --remote --file=schema.sql >/dev/null
 # Erst hochladen, damit Secrets gesetzt werden koennen
 echo "Server hochladen ..."
 LOG="$WORK/deploy.log"
-$W deploy 2>&1 | tee "$LOG"             # sichtbar, falls Cloudflare einmalig nach einer workers.dev-Adresse fragt
-[ "${PIPESTATUS[0]}" = "0" ] || { echo "Hochladen fehlgeschlagen (siehe oben)."; exit 1; }
+# "script" behaelt das Terminal interaktiv (Cloudflare fragt beim ersten Mal nach einer workers.dev-Adresse)
+# und schreibt trotzdem alles mit, damit die Adresse danach ausgelesen werden kann
+if ! script -q "$LOG" $W deploy; then
+  echo ""
+  echo "Hochladen fehlgeschlagen (siehe oben)."
+  echo "Falls 'register a workers.dev subdomain' dasteht: den Link oben oeffnen, einen Namen"
+  echo "(z. B. ostlertekker) eintragen, speichern - danach dieses Skript einfach nochmal starten."
+  exit 1
+fi
+grep -q "workers.dev subdomain here" "$LOG" && { echo "Bitte zuerst die workers.dev-Adresse registrieren (Link oben), dann nochmal starten."; exit 1; }
 URL=$(grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' "$LOG" | head -1)
 
 SECRETS=$($W secret list 2>/dev/null || echo ""); HOOK=""
