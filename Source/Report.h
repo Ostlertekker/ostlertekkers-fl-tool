@@ -14,8 +14,11 @@ namespace Report
     {
         auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName();
         if (home.isNotEmpty()) text = text.replace (home, "~");
+        // nur den Benutzernamen in Pfaden ersetzen (z. B. /Users/name, C:\Users\name) - nicht ueberall im Text
         auto user = juce::SystemStats::getLogonName();
-        if (user.length() > 2) text = text.replace (user, "<benutzer>");
+        if (user.length() > 2)
+            for (auto prefix : { "/Users/", "/home/", "\\Users\\", "/users/" })
+                text = text.replace (juce::String (prefix) + user, juce::String (prefix) + "<benutzer>", true);
         return text;
     }
 
