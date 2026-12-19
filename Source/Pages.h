@@ -197,6 +197,11 @@ public:
         bgKind.addItem (de ("★ Liquid Glass (animiert)"), 7);
         bg.add ("Art", {}, &bgKind, 240);
         fileRow = bg.add ("Datei", {}, &file, 360);
+        imageMode.addItem ("Automatisch", 1);
+        imageMode.addItem ("Als Logo in der Mitte", 2);
+        imageMode.addItem ("Ganzer Hintergrund", 3);
+        modeRow = bg.add ("Darstellung", "Logos (z. B. PNG mit durchsichtigem Rand) erscheinen in normaler Größe in der Mitte.", &imageMode, 240);
+        imageMode.onChange = [this] { settings.splashImageMode = imageMode.getSelectedId() - 1; settings.save(); };
         linkRow = bg.add ("Link", Media::supportedLinksText(), &link, 0);
 
         auto& snd = form.section ("Ton");
@@ -259,6 +264,8 @@ public:
         int bgK = settings.splashBackground;
         bgKind.setSelectedId (bgK + 1, juce::dontSendNotification);
         fileRow->setVisible (bgK == 1 || bgK == 2);
+        modeRow->setVisible (bgK == 1 || bgK == 2);
+        imageMode.setSelectedId (settings.splashImageMode + 1, juce::dontSendNotification);
         linkRow->setVisible (bgK == 3);
         if (bgK == 1) file.name.setText (settings.splashImage.existsAsFile() ? settings.splashImage.getFileName() : "Kein Bild", juce::dontSendNotification);
         if (bgK == 2) file.name.setText (juce::File (settings.splashMediaFile).existsAsFile() ? juce::File (settings.splashMediaFile).getFileName()
@@ -301,14 +308,14 @@ private:
     };
 
     AppSettings& settings;
-    juce::ComboBox bgKind, soundKind;
+    juce::ComboBox bgKind, soundKind, imageMode;
     Ui::FilePickRow file, soundFile;
     juce::TextEditor link;
     juce::Slider volume, seconds;
     juce::ToggleButton fullscreen;
     juce::TextButton test;
     Holder testHolder;
-    Ui::Row *fileRow = nullptr, *linkRow = nullptr, *soundFileRow = nullptr, *volumeRow = nullptr;
+    Ui::Row *fileRow = nullptr, *linkRow = nullptr, *modeRow = nullptr, *soundFileRow = nullptr, *volumeRow = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 

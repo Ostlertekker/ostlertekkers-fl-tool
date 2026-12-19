@@ -106,6 +106,7 @@ namespace Media
         double progressSeconds = 0.0;     // > 0: Ladebalken
         bool watermark = true;            // dezentes OstlerTekker-Wasserzeichen (immer an)
         bool shade = false;               // leicht abdunkeln, damit das Logo lesbar bleibt
+        bool mediaAsLogo = false;         // eigenes Bild/GIF klein in der Mitte (wie das FL-Logo) statt bildfuellend
     };
 
     inline bool writeLogo (const juce::File& dir)
@@ -150,7 +151,7 @@ namespace Media
                 media = "<video class=\"m\" src=\"" + escape (src) + "\" autoplay muted loop playsinline></video>"; break;
             case Kind::gif:
             case Kind::image:
-                media = "<img class=\"m\" src=\"" + escape (src) + "\" alt=\"\">"; break;
+                media = "<img class=\"m" + juce::String (o.mediaAsLogo ? " lg" : "") + "\" src=\"" + escape (src) + "\" alt=\"\">"; break;
             case Kind::youtube:
             {
                 // Herkunft = lokaler Server, sonst verweigert YouTube das Einbetten
@@ -177,6 +178,8 @@ namespace Media
         h << "<!doctype html><html><head><meta charset=\"utf-8\"><style>\n"
           << "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:" << (o.transparentPage ? juce::String ("transparent") : css (o.background)) << ";}\n"
           << ".m{position:fixed;left:0;top:0;width:100%;height:100%;object-fit:cover;opacity:" << op << ";border:0}\n"
+          << ".m.lg{left:25%;top:28%;width:50%;height:36%;object-fit:contain}\n"
+          << "body.lgbg{background:radial-gradient(ellipse at 50% 40%,#222226,#0b0b0d 75%)}\n"
           << ".yt{position:fixed;top:50%;left:50%;width:177.78vh;height:56.25vw;min-width:100%;min-height:100%;transform:translate(-50%,-50%);opacity:" << op << ";border:0;pointer-events:none}\n"
           << ".scan{position:fixed;inset:0;background:repeating-linear-gradient(to bottom,rgba(0,0,0,.22) 0 1px,transparent 1px 3px);pointer-events:none}\n"
           << ".vig{position:fixed;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.75));pointer-events:none}\n"
@@ -192,7 +195,7 @@ namespace Media
           << "@keyframes fill{to{width:100%}}\n"
           << ".wm{position:fixed;right:14px;bottom:12px;width:150px;height:26px;background:url(ostlertekker_logo.png) right bottom/contain no-repeat;opacity:.32;pointer-events:none}\n"
           << (fx != HoloFx::Effect::none ? HoloFx::logoCss (fx) : juce::String())
-          << "</style></head><body" << (o.glitch ? " class=\"glitch\"" : "") << ">\n"
+          << "</style></head><body class=\"" << (o.glitch ? "glitch " : "") << (o.mediaAsLogo ? "lgbg" : "") << "\">\n"
           << media << "\n";
         if (o.shade)     h << "<div class=\"shade\"></div>\n";
         if (o.vignette)  h << "<div class=\"vig\"></div>\n";
@@ -253,6 +256,28 @@ namespace Media
         e.setTooltip (bad ? de ("Dieser Link wird nicht unterstützt. Geht: ") + supportedLinksText()
                           : de ("Geht: ") + supportedLinksText());
         e.repaint();
+    }
+
+    // Sieht ein Bild wie ein Logo aus (durchsichtige Raender oder deutlich kleiner als der Bildschirm)?
+    inline bool looksLikeLogo (const juce::Image& img, juce::Rectangle<int> screen)
+    {
+        if (! img.isValid()) return false;
+        if (img.hasAlphaChannel())
+        {
+            int transparent = 0, samples = 0;
+            for (int i = 0; i < 40; ++i)          // Rand abtasten
+            {
+                int x = img.getWidth() * i / 40, y = img.getHeight() * i / 40;
+                for (auto p : { juce::Point<int> (x, 0), juce::Point<int> (x, img.getHeight() - 1),
+                                juce::Point<int> (0, y), juce::Point<int> (img.getWidth() - 1, y) })
+                {
+                    ++samples;
+                    if (img.getPixelAt (p.x, p.y).getAlpha() < 200) ++transparent;
+                }
+            }
+            if (transparent * 2 > samples) return true;
+        }
+        return img.getWidth() < screen.getWidth() / 2 && img.getHeight() < screen.getHeight() / 2;
     }
 
     // Das feste Wasserzeichen unten rechts (nicht abschaltbar)

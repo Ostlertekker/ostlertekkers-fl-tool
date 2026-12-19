@@ -40,6 +40,7 @@ struct AppSettings
     juce::String splashSubText = "FL STUDIO WIRD GELADEN";
     int splashBackground = 0;        // 0 eingebaut, 1 Bild, 2 Video/GIF-Datei, 3 Link, 4 Multichrome, 5 Holo Galaxy, 6 Liquid Glass
     juce::File splashImage;
+    int splashImageMode = 0;         // eigenes Bild/GIF: 0 automatisch, 1 als Logo in der Mitte, 2 ganzer Hintergrund
     juce::String splashMediaFile, splashLink;
     juce::File sound;                // leer = eingebauter Startsound
     bool soundOn = true;
@@ -103,6 +104,7 @@ struct AppSettings
         splashSubText = p.getValue ("splash.subtext", splashSubText);
         splashImage = juce::File (p.getValue ("splash.image"));
         splashBackground = p.getIntValue ("splash.bg", splashImage.existsAsFile() ? 1 : 0);
+        splashImageMode = juce::jlimit (0, 2, p.getIntValue ("splash.imageMode", 0));
         splashMediaFile = p.getValue ("splash.mediaFile");
         splashLink = p.getValue ("splash.link");
         sound = juce::File (p.getValue ("splash.sound"));
@@ -157,6 +159,7 @@ struct AppSettings
         p.setValue ("splash.logo", showLogo);
         p.setValue ("splash.subtext", splashSubText);
         p.setValue ("splash.image", splashImage.getFullPathName());
+        p.setValue ("splash.imageMode", splashImageMode);
         p.setValue ("splash.bg", splashBackground);
         p.setValue ("splash.mediaFile", splashMediaFile);
         p.setValue ("splash.link", splashLink);

@@ -13,16 +13,30 @@ public:
     SplashWindow (AppSettings& s, bool startFL, std::function<void()> done)
         : settings (s), launchFL (startFL), onDone (std::move (done))
     {
+        auto* disp = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+        auto screen = disp != nullptr ? disp->userArea : juce::Rectangle<int> (0, 0, 1280, 800);
+        if (! settings.fullscreen) screen = screen.withSizeKeepingCentre (juce::jmin (960, screen.getWidth()), juce::jmin (540, screen.getHeight()));
         if (settings.splashBackground == 1 && settings.splashImage.existsAsFile())
+        {
             image = juce::ImageFileFormat::loadFrom (settings.splashImage);
+            imageAsLogo = settings.splashImageMode == 1 || (settings.splashImageMode == 0 && Media::looksLikeLogo (image, screen));
+        }
 
         // Video / GIF / Link laufen in einer Web-Ansicht (Logo, Ladebalken, Wasserzeichen per HTML)
         auto source = settings.splashMediaSource();
         if (source.isNotEmpty())
         {
             Media::Options o;
-            o.logo = true;
-            o.shade = true;
+            bool own = Media::kindOf (source) != Media::Kind::fx;      // eigenes Video/GIF/Link: kein OstlerTekker-Logo darueber
+            o.logo = ! own;
+            o.shade = ! own;
+            if (own && Media::kindOf (source) == Media::Kind::gif && settings.splashImageMode != 2)
+            {
+                auto first = juce::ImageFileFormat::loadFrom (juce::File (settings.splashMediaFile));
+                o.mediaAsLogo = settings.splashImageMode == 1 || Media::looksLikeLogo (first, screen);
+            }
+            else if (own && Media::kindOf (source) == Media::Kind::image)
+                o.mediaAsLogo = settings.splashImageMode == 1;
             o.subText = de ("FL Studio wird geladen");
             o.progressSeconds = settings.seconds;
             auto page = Media::writePage (Media::workFolder ("startscreen"), source, o);
@@ -64,10 +78,18 @@ public:
         auto r = getLocalBounds().toFloat();
         float t = (float) elapsed();
 
-        if (image.isValid())
+        float fadeIn = juce::jlimit (0.0f, 1.0f, t / 0.6f);
+        auto logoArea = r.withSizeKeepingCentre (r.getWidth() * 0.5f, r.getHeight() * 0.36f).translated (0, -r.getHeight() * 0.04f);
+
+        if (image.isValid() && ! imageAsLogo)
         {
+            // eigenes Bild als ganzer Hintergrund - ohne OstlerTekker-Logo
+            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
             g.drawImage (image, r, juce::RectanglePlacement::fillDestination);
-            g.fillAll (juce::Colours::black.withAlpha (0.38f));
+            auto low = r.withTop (r.getBottom() - r.getHeight() * 0.32f);              // unten weich abdunkeln, fuer den Ladebalken
+            g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, 0, low.getY(),
+                                                     juce::Colours::black.withAlpha (0.55f), 0, low.getBottom(), false));
+            g.fillRect (low);
         }
         else
         {
@@ -75,14 +97,21 @@ public:
                                          juce::Colour (0xff0b0b0d), r.getX(), r.getBottom(), true);
             g.setGradientFill (bgGrad);
             g.fillRect (r);
-        }
 
-        // Logo, sanft eingeblendet
-        float fadeIn = juce::jlimit (0.0f, 1.0f, t / 0.6f);
-        auto logoArea = r.withSizeKeepingCentre (r.getWidth() * 0.62f, r.getHeight() * 0.3f).translated (0, -r.getHeight() * 0.04f);
-        g.setOpacity (fadeIn);
-        g.drawImage (Theme::logo(), logoArea, juce::RectanglePlacement::centred);
-        g.setOpacity (1.0f);
+            // eigenes Logo so gross wie ein normales Programm-Logo (passt in den Kasten, bleibt scharf) - sonst OstlerTekker-Logo
+            const auto& shown = image.isValid() ? image : Theme::logo();
+            auto box = logoArea;
+            if (image.isValid())
+            {
+                float maxScale = 3.0f;                                          // kleine Logos nicht unscharf aufblasen
+                box = box.withSizeKeepingCentre (juce::jmin (box.getWidth(), image.getWidth() * maxScale),
+                                                 juce::jmin (box.getHeight(), image.getHeight() * maxScale));
+            }
+            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+            g.setOpacity (fadeIn);
+            g.drawImage (shown, box, juce::RectanglePlacement::centred);
+            g.setOpacity (1.0f);
+        }
 
         // Ladebalken
         float progress = juce::jlimit (0.0f, 1.0f, t / (float) settings.seconds);
@@ -130,6 +159,7 @@ private:
     bool launchFL, launched = false, fading = false;
     std::function<void()> onDone;
     juce::Image image;
+    bool imageAsLogo = false;
     std::unique_ptr<juce::WebBrowserComponent> browser;
     StartSound sound;
     double start = 0.0;
