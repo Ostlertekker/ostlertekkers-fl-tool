@@ -83,7 +83,9 @@ public:
 
         if (image.isValid() && ! imageAsLogo)
         {
-            // eigenes Bild als ganzer Hintergrund - ohne OstlerTekker-Logo
+            // eigenes Bild als ganzer Hintergrund - ohne OstlerTekker-Logo.
+            // Erst schwarz fuellen: sonst scheinen durchsichtige Stellen (PNG) bis zum Desktop/FL durch.
+            g.fillAll (juce::Colours::black);
             g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
             g.drawImage (image, r, juce::RectanglePlacement::fillDestination);
             auto low = r.withTop (r.getBottom() - r.getHeight() * 0.32f);              // unten weich abdunkeln, fuer den Ladebalken
