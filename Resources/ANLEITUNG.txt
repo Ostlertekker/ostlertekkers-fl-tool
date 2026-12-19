@@ -1,0 +1,28 @@
+OstlerTekkers NanoKonfig - LED-Effekte fuer KORG nanoKONTROL2 und FL Studio
+(Windows und macOS, FL Studio 20.7 oder neuer)
+
+1. FL Studio schliessen, nanoKONTROL2 per USB anstecken.
+   Der KORG KONTROL Editor wird nicht gebraucht (falls offen: schliessen).
+
+2. Den ganzen Ordner "OstlerTekkers NanoKonfig" hierhin kopieren:
+   Dokumente / Image-Line / FL Studio / Settings / Hardware
+
+3. FL Studio starten. Die Tasten spielen ein Intro und ein Lauflicht: fertig.
+
+Bleibt alles dunkel? In FL: Options > MIDI settings
+   - Input:  nanoKONTROL2 anklicken, "Enable" an,
+             Controller type: "OstlerTekkers NanoKonfig", Port: 1
+   - Output: nanoKONTROL2 anklicken, ebenfalls Port: 1
+
+Taste mit einem Sample verbinden:
+   Rechtsklick auf das Mute-Laempchen des Samples im Channel Rack >
+   "Link to controller" > Taste am nanoKONTROL2 druecken.
+   Danach blinkt die Taste im Rhythmus des Samples.
+
+Die gespeicherten Einstellungen im Geraet werden nicht ueberschrieben.
+Nach dem Abstecken ist alles wie vorher.
+
+Einstellungen (Version 2):
+   Alles wird im Programm "OstlerTekkers FL Tool" eingestellt. Es schreibt die Datei
+   OstlerTekkers_NanoKonfig.cfg in diesen Ordner. Von Hand veraenderte Dateien werden
+   ignoriert, dann gelten die Standardwerte.

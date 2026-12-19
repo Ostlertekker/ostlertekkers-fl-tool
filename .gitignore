@@ -1,0 +1,7 @@
+build/
+JUCE/
+dmg/
+*.dmg
+installer/Output/
+.DS_Store
+build.log

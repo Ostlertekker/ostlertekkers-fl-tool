@@ -1,0 +1,1091 @@
+# name=OstlerTekkers NanoKonfig
+# supportedDevices=nanoKONTROL2,nanoKONTROL2 SLIDER/KNOB,nanoKONTROL2 CTRL,nanoKONTROL2 1 SLIDER/KNOB,nanoKONTROL2 1 CTRL
+# supportedHardwareIds=42 13 01
+#
+# OstlerTekkers NanoKonfig - (c) 2026 OstlerTekker. Alle Rechte vorbehalten.
+# Weitergabe nur unveraendert und kostenlos, siehe LIZENZ.txt.
+#
+# Laesst die LEDs des KORG nanoKONTROL2 im Takt von FL Studio blinken.
+# Windows und macOS. Der KORG KONTROL Editor wird nicht gebraucht: Das Skript stellt
+# Tasten, Regler und LED Mode (External) beim Start von FL selbst am Geraet ein.
+# Faders, Knobs und alle Tasten laufen normal an FL Studio weiter.
+#
+# Version 2: Einstellungen kommen aus "OstlerTekkers_NanoKonfig.cfg" im selben Ordner.
+# Diese Datei schreibt nur "OstlerTekkers FL Tool". Fehlt sie oder wurde sie von Hand
+# veraendert, gelten die Standardwerte unten.
+
+import _thread
+import math
+import time
+
+import channels
+import device
+import general
+import midi
+import mixer
+import patterns
+import transport
+
+# =====================================================================
+#  STANDARDWERTE (anpassen nur ueber OstlerTekkers FL Tool)
+# =====================================================================
+#  Modus pro Taste:
+#    "S"  Sample       blinkt genau auf den Steps des verknuepften Samples.
+#                      Ohne Verknuepfung, bei Loops (weniger als 1 Step pro Takt),
+#                      bei Piano-Roll-Noten und im Song-Modus: blinkt im Beat
+#    "A"  Toggle       druecken = an, nochmal druecken = aus
+#    "B"  Beat Blink   druecken = blinkt im Beat, nochmal druecken = aus
+#    "C"  Dauerlicht   LED immer an
+#    "D"  Beat-Pulse   wie B, aber nur ein kurzer Blitz auf dem Schlag
+#    "E"  Aus          LED immer aus
+#
+#    "F"  Fade         wird langsam heller und wieder dunkler (Flimmer-Trick, die
+#                      LED selbst kann nur an/aus). Laenge: FADE_BEATS
+#    "W"  Welle        Blinken, dessen Leuchtdauer langsam waechst und schrumpft
+#    "L"  Schleife     F und W immer abwechselnd
+#    "T"  Transport    nur PLAY und RECORD: leuchtet, waehrend FL spielt / aufnimmt
+#
+#  Teilung hinter dem Doppelpunkt (S, B und D), z.B. "B:1/8":
+#    1/1  1/2  1/4  1/8  1/16   Notenwerte (ohne Angabe: 1/4)
+#    2x1/4                      nur jede zweite Viertelnote
+#    eine Zahl                  eigene Laenge in Schlaegen, z.B. "B:0.75"
+#  Das Raster beginnt mit jedem Takt neu.
+
+#        Gruppe:  1    2    3    4    5    6    7    8
+SOLO = ["S", "S", "S", "S", "S", "S", "S", "S"]
+MUTE = ["S", "S", "S", "S", "S", "S", "S", "S"]
+REC  = ["S", "S", "S", "S", "S", "S", "S", "L"]
+
+CYCLE = "S"
+REW   = "S"
+FF    = "S"
+STOP  = "S"
+PLAY  = "T"
+RECORD = "T"
+
+# Aktive Beat-Blink-Tasten bei gestoppter Wiedergabe:
+# True = leuchten dauerhaft (man sieht, was aktiv ist), False = dunkel
+STOPPED_LIT = True
+
+# LEDs frueher schalten (Millisekunden). Hinken sie dem Ton nach: erhoehen.
+LED_EARLY_MS = 15
+
+# Modus F, W und L: Schlaege fuer einmal auf und ab (16 = vier Takte)
+FADE_BEATS = 16
+
+# Lichtshow beim Start und beim Beenden von FL (ein Tastendruck bricht das Intro ab)
+INTRO = True
+OUTRO = True
+
+# Lauflicht, solange keine Taste aktiv ist. S, M und R sind dabei 3 Bildzeilen,
+# bei GAMING machen links auch CYCLE, REW, FF, STOP, PLAY und RECORD mit.
+#   "GAMING"  Regen, Sternschnuppen, Wellenringe, Snake und ein Auge, zufaellig
+#   "TEXT"    Laufschrift mit TEXT (frueher "BWK", das geht weiterhin)
+#   "LICHT"   einfache Lichtsaeule hin und zurueck
+#   ""        aus
+CHASE = "GAMING"
+TEXT = "BWK"                # Laufschrift im Lauflicht: A-Z, 0-9, Leerzeichen . - ! ?
+INTRO_TEXT = "BWK"          # Laufschrift im Intro beim Start von FL
+GAMING_BEATS = 16           # so lange laeuft ein Effekt (16 = vier Takte)
+EYE_SECONDS = 10            # so lange schaut das Auge
+CHASE_WHEN_STOPPED = True   # bei Pause / Stop
+CHASE_WHEN_PLAYING = False  # False = aus, solange FL spielt (nicht verwirrend beim Live-Spielen)
+CHASE_BEATS = 0.5           # BWK / LICHT: Schlaege pro Spalte (0.5 = Achtel)
+
+# Gleichmaessige Bewegung: Das Geraet wird staendig kurz angefragt und dient so als
+# schneller Taktgeber. False = nur die etwa 20 Aufrufe pro Sekunde von FL.
+# (Helligkeitsstufen gehen nicht, schnelles Schalten flackert auf der Hardware.)
+SMOOTH = True
+
+# Geraet beim Start von FL passend einstellen. Gilt nur, bis es abgesteckt wird,
+# die im Geraet gespeicherten Einstellungen bleiben erhalten.
+AUTO_SETUP = True
+
+# =====================================================================
+#  Einstellungen aus dem FL Tool laden
+# =====================================================================
+CONFIG_NAME = "OstlerTekkers_NanoKonfig.cfg"
+CONFIG_SALT = "OSTLERTEKKER-666-BWK"
+MODES = ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T")
+MODE_KEYS = ("CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD")
+LIST_KEYS = ("SOLO", "MUTE", "REC")
+BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
+             "SMOOTH", "AUTO_SETUP")
+NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
+               "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4)}
+TEXT_KEYS = ("TEXT", "INTRO_TEXT")
+
+
+def signature(lines):
+    """Pruefsumme (FNV-1a, 32 Bit). Dieselbe Rechnung steckt im FL Tool."""
+    value = 0x811C9DC5
+    for byte in (CONFIG_SALT + "\n" + "\n".join(lines)).encode("utf-8"):
+        value = ((value ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return "%08x" % value
+
+
+def config_paths():
+    paths = []
+    try:
+        here = __file__.replace("\\", "/").rsplit("/", 1)[0]
+        paths.append(here + "/" + CONFIG_NAME)
+    except Exception:
+        pass
+    try:
+        import os
+        home = os.path.expanduser("~")
+        for docs in ("Documents", "OneDrive/Documents", "OneDrive/Dokumente", "Dokumente"):
+            paths.append("/".join([home, docs, "Image-Line", "FL Studio", "Settings",
+                                   "Hardware", "OstlerTekkers NanoKonfig", CONFIG_NAME]))
+    except Exception:
+        pass
+    return paths
+
+
+def valid_mode(value):
+    mode, _, division = value.replace(" ", "").partition(":")
+    return mode.upper() in MODES and len(value) <= 12
+
+
+def apply_config(text, target):
+    """Liest die Datei, prueft die Signatur und setzt nur bekannte, gueltige Werte"""
+    lines, sig = [], None
+    for raw in text.replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("SIGNATUR="):
+            sig = line[9:].strip().lower()
+        else:
+            lines.append(line)
+    if sig != signature(lines):
+        return "Datei wurde nicht vom FL Tool geschrieben oder veraendert"
+    for line in lines:
+        key, _, value = line.partition("=")
+        key, value = key.strip().upper(), value.strip()
+        if key in LIST_KEYS:
+            parts = [p.strip() for p in value.split(",")]
+            if len(parts) == 8 and all(valid_mode(p) for p in parts):
+                target[key] = parts
+        elif key in MODE_KEYS and valid_mode(value):
+            target[key] = value
+        elif key in BOOL_KEYS and value.lower() in ("true", "false", "1", "0", "an", "aus"):
+            target[key] = value.lower() in ("true", "1", "an")
+        elif key in NUMBER_KEYS:
+            try:
+                number = float(value.replace(",", "."))
+            except ValueError:
+                continue
+            low, high = NUMBER_KEYS[key]
+            number = min(max(number, low), high)
+            target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
+                                                 "GAMING_BEATS", "EYE_SECONDS") else number
+        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", ""):
+            target[key] = value.upper()
+        elif key in TEXT_KEYS:
+            target[key] = value[:40]
+    return None
+
+
+def load_config(target):
+    for path in config_paths():
+        try:
+            with open(path, "rb") as handle:
+                text = handle.read().decode("utf-8", "replace")
+        except Exception:
+            continue
+        problem = apply_config(text, target)
+        if problem:
+            print("OstlerTekkers NanoKonfig: " + problem + ", nehme Standardwerte")
+        else:
+            print("OstlerTekkers NanoKonfig: Einstellungen aus dem FL Tool geladen")
+        return
+    print("OstlerTekkers NanoKonfig: keine Einstellungen vom FL Tool, nehme Standardwerte")
+
+
+load_config(globals())
+if CHASE == "BWK":                  # alte Schreibweise
+    CHASE, TEXT = "TEXT", TEXT or "BWK"
+
+# =====================================================================
+#  MIDI-Zuordnung, wird so ans Geraet geschickt (Kanal 1-16)
+# =====================================================================
+GROUP_CH = 2
+TRANSPORT_CH = 16
+SOLO_CC = [32, 33, 34, 35, 36, 37, 38, 39]
+MUTE_CC = [48, 49, 50, 51, 52, 53, 54, 55]
+REC_CC = [102, 103, 104, 105, 106, 107, 108, 109]
+CYCLE_CC, REW_CC, FF_CC, STOP_CC, PLAY_CC, RECORD_CC = 46, 43, 44, 42, 41, 45
+FADER_CC = [72, 73, 2, 3, 4, 5, 6, 74]
+KNOB_CC = [16, 17, 18, 19, 20, 21, 22, 7]
+TRACK_CC = [58, 59]             # Track zurueck, vor
+MARKER_CC = [60, 61, 62]        # Marker setzen, zurueck, vor
+
+# =====================================================================
+#  Ab hier nichts aendern
+# =====================================================================
+# Name: (Periode in Schlaegen, davon an)
+DIVISIONS = {
+    "1/1": (4.0, 2.0),
+    "1/2": (2.0, 1.0),
+    "1/4": (1.0, 0.5),
+    "1/8": (0.5, 0.25),
+    "1/16": (0.25, 0.125),
+    "2x1/4": (2.0, 0.5),
+}
+PULSE_BEATS = 0.2
+
+# Schrift, 3 Zeilen hoch (S, M, R). Unbekannte Zeichen werden zu Leerzeichen.
+LETTERS = {
+    "A": (".#.", "###", "#.#"),   "B": ("##.", "###", "###"),   "C": ("###", "#..", "###"),
+    "D": ("##.", "#.#", "##."),   "E": ("###", "##.", "###"),   "F": ("###", "##.", "#.."),
+    "G": ("####", "#...", "#.##"), "H": ("#.#", "###", "#.#"),  "I": ("###", ".#.", "###"),
+    "J": ("..#", "..#", "##."),   "K": ("#.#", "##.", "#.#"),   "L": ("#..", "#..", "###"),
+    "M": ("##.##", "#.#.#", "#...#"), "N": ("##.", "#.#", "#.#"), "O": ("###", "#.#", "###"),
+    "P": ("###", "###", "#.."),   "Q": ("###.", "#.#.", "####"), "R": ("##.", "##.", "#.#"),
+    "S": (".##", ".#.", "##."),   "T": ("###", ".#.", ".#."),   "U": ("#.#", "#.#", "###"),
+    "V": ("#.#", "#.#", ".#."),   "W": ("#...#", "#.#.#", ".#.#."), "X": ("#.#", ".#.", "#.#"),
+    "Y": ("#.#", ".#.", ".#."),   "Z": ("##.", ".#.", ".##"),
+    "0": ("###", "#.#", "###"),   "1": ("##.", ".#.", "###"),   "2": ("##.", ".#.", "###"),
+    "3": ("###", ".##", "###"),   "4": ("#.#", "###", "..#"),   "5": (".##", ".#.", "##."),
+    "6": ("#..", "###", "###"),   "7": ("###", "..#", "..#"),   "8": ("###", "###", "###"),
+    "9": ("###", "###", "..#"),
+    " ": ("..", "..", ".."),      ".": (".", ".", "#"),         "-": ("...", "###", "..."),
+    "!": ("#", "#", "."),         "?": ("##", ".#", "#."),
+}
+REPLACE = {"Ä": "A", "Ö": "O", "Ü": "U", "ß": "SS"}
+
+
+def text_rows(text):
+    """Text in 3 Bildzeilen, ein freier Punkt zwischen den Zeichen"""
+    text = "".join(REPLACE.get(c, c) for c in str(text).upper()) or " "
+    glyphs = [LETTERS.get(c, LETTERS[" "]) for c in text]
+    return [".".join(g[y] for g in glyphs) for y in range(3)]
+
+
+# Fruehere CC-Nummern der R-Tasten: alte Belegung und KORG-Werkseinstellung
+OLD_CCS = {}
+for _new, _old, _factory in zip(REC_CC, [99, 98, 97, 96, 68, 69, 70, 71], range(64, 72)):
+    OLD_CCS[(GROUP_CH - 1, _new)] = [_old, _factory]
+
+# Feld der Effekte: 3 Zeilen, 13 Spalten. Spalte 0-4 ist der Transport-Teil,
+# dort gibt es nur unten (Zeile 2) und bei CYCLE eine LED. Spalte 5-12 = S, M, R.
+WIDTH = 13
+LEFT = 5
+TRANSPORT_CELLS = {CYCLE_CC: (1, 0), REW_CC: (2, 0), FF_CC: (2, 1),
+                   STOP_CC: (2, 2), PLAY_CC: (2, 3), RECORD_CC: (2, 4)}
+CELLS = sorted(list(TRANSPORT_CELLS.values())
+               + [(_row, _col) for _row in range(3) for _col in range(LEFT, WIDTH)])
+
+
+class Dice:
+    """Kleiner Zufallsgenerator, kommt ohne Zusatzmodule aus"""
+    value = int(time.perf_counter() * 1000) & 0x7FFFFFFF
+
+    @classmethod
+    def roll(cls, count):
+        cls.value = (cls.value * 1103515245 + 12345) & 0x7FFFFFFF
+        return (cls.value >> 12) % count
+
+
+def clamp(x):
+    return 0.0 if x < 0.0 else 1.0 if x > 1.0 else x
+
+
+class Rain:
+    """Tropfen fallen von S ueber M nach R"""
+    cut = 0.35      # ab dieser Staerke ist die LED an, kleiner = laenger an
+    def __init__(self):
+        self.drops = []
+        self.wait = 0.0
+
+    def levels(self, beats):
+        self.wait -= beats
+        if self.wait <= 0:
+            self.wait = 0.12 + Dice.roll(100) / 300.0
+            col = Dice.roll(WIDTH)
+            if all(d[1] != col or d[0] > 2.5 for d in self.drops):
+                self.drops.append([-1.0, col, 2.4 + Dice.roll(100) / 80.0])
+        light = {}
+        for drop in self.drops:
+            drop[0] += beats * drop[2]
+            for row in range(3):
+                gap = drop[0] - row         # wie weit ist der Tropfen schon vorbei
+                value = 1 + gap if gap < 0 else 1 - gap / 1.8
+                if value > light.get((row, drop[1]), 0):
+                    light[(row, drop[1])] = value
+        self.drops = [d for d in self.drops if d[0] < 5]
+        return light
+
+
+class ShootingStar:
+    """Lichtpunkt mit Schweif faellt schraeg nach rechts, oder nach links und
+    dann unten ueber die Transport-Tasten weiter"""
+    cut = 0.4
+    to_right = [(i * 3 // 8, LEFT + i) for i in range(8)]
+    to_left = [(i * 3 // 8, WIDTH - 1 - i) for i in range(8)] + [(2, c) for c in (4, 3, 2, 1, 0)]
+
+    def __init__(self):
+        self.start()
+
+    def start(self):
+        self.at = -1.0 - Dice.roll(100) / 40.0
+        self.path = self.to_left if Dice.roll(5) < 3 else self.to_right
+        self.speed = 3.6 + Dice.roll(100) / 60.0
+
+    def levels(self, beats):
+        self.at += beats * self.speed
+        if self.at > len(self.path) + 4:
+            self.start()
+        light = {}
+        for i, cell in enumerate(self.path):
+            gap = self.at - i
+            light[cell] = 1 + gap if gap < 0 else 1 - gap / 4.5
+        return light
+
+
+class Ripple:
+    """Ring breitet sich von einer zufaelligen Taste aus"""
+    cut = 0.45
+    def __init__(self):
+        self.start()
+
+    def start(self):
+        self.row, self.col = CELLS[Dice.roll(len(CELLS))]
+        self.radius = -0.8
+        self.reach = max(self.col, WIDTH - 1 - self.col) + 1.5
+
+    def levels(self, beats):
+        self.radius += beats * 2.0
+        if self.radius > self.reach:
+            self.start()
+        return {(row, col): 1 - abs(math.hypot(row - self.row, col - self.col)
+                                    - self.radius) / 1.2
+                for row, col in CELLS}
+
+
+class Snake:
+    """Schlange aus 5 Tasten kriecht zufaellig herum"""
+    cut = 0.3
+
+    def __init__(self):
+        self.body = self.before = [CELLS[Dice.roll(len(CELLS))]]
+        self.way = (0, 1)
+        self.part = 0.0
+
+    def move(self):
+        self.before = self.body
+        row, col = self.body[0]
+        ways = [w for w in ((0, 1), (0, -1), (1, 0), (-1, 0))
+                if (row + w[0], col + w[1]) in CELLS
+                and (row + w[0], col + w[1]) not in self.body[:4]]
+        if not ways:
+            self.body = self.body[:1]       # eingeklemmt: neu wachsen
+            return
+        if self.way not in ways or Dice.roll(3) == 0:
+            self.way = ways[Dice.roll(len(ways))]
+        self.body = [(row + self.way[0], col + self.way[1])] + self.body[:4]
+
+    def levels(self, beats):
+        self.part += beats / 0.5
+        if self.part >= 1:
+            self.part = self.part % 1.0
+            self.move()
+        light = {}
+        for body, weight in ((self.before, 1 - self.part), (self.body, self.part)):
+            for cell in body:
+                light[cell] = light.get(cell, 0) + weight
+        return light
+
+
+class Eye:
+    """Auge auf den S-, M- und R-Tasten: schaut umher, blinzelt und folgt Reglern"""
+    cut = 0.5
+    seconds = EYE_SECONDS
+    lid = ("..####..", "#......#", "..####..")
+    half = ("........", "########", "..####..")
+    shut = ("........", "########", "........")
+
+    def __init__(self):
+        self.time = 0.0
+        self.x = self.goal = 3.5            # Mitte der Pupille (1.5 bis 5.5)
+        self.look_at = 1.0                  # naechster Blickwechsel
+        self.blink_at = 1.8 + Dice.roll(100) / 50.0
+
+    def watch(self, column):
+        """Zu Spalte 0-7 schauen, z.B. zum bewegten Fader"""
+        self.goal = min(max(column, 1), 6) + (0.5 if column < 4 else -0.5)
+        self.look_at = self.time + 1.2
+        if self.blink_at < self.time + 0.6:
+            self.blink_at = self.time + 0.6
+
+    def levels(self, beats, seconds):
+        self.time += seconds
+        t = self.time
+        if t >= self.look_at:
+            places = [x for x in (1.5, 2.5, 3.5, 4.5, 5.5) if abs(x - self.goal) > 0.1]
+            self.goal = places[Dice.roll(len(places))]
+            self.look_at = t + 0.7 + Dice.roll(100) / 80.0
+        way = self.goal - self.x
+        speed = 5.0 + 6.0 * min(abs(way), 1.0)      # Spalten pro Sekunde, bremst am Ziel
+        self.x += min(max(way, -speed * seconds), speed * seconds)
+
+        lids = self.lid
+        since = t - self.blink_at
+        if since >= 0.26:                   # manchmal doppelt blinzeln
+            self.blink_at = t + (0.15 if Dice.roll(4) == 0 else 2.0 + Dice.roll(100) / 50.0)
+        elif since >= 0:
+            lids = self.shut if 0.07 <= since < 0.19 else self.half
+        edge = min(t, self.seconds - t)     # am Anfang auf, am Ende zu
+        if edge < 0.5:
+            lids = self.shut if edge < 0.35 else self.half
+
+        light = {(row, LEFT + col): 1.0 for row in range(3) for col in range(8)
+                 if lids[row][col] == "#"}
+        if lids is self.lid:
+            for col in range(8):
+                if abs(col - self.x) < 1.05:
+                    light[(1, LEFT + col)] = 1.0
+        return light
+
+
+class Gaming:
+    cut = 0.5
+    effects = (Rain, ShootingStar, Ripple, Snake, Eye)
+
+    def __init__(self):
+        self.effect = None
+
+    def next_effect(self):
+        others = [e for e in self.effects if not isinstance(self.effect, e)]
+        self.effect = others[Dice.roll(len(others))]()
+        self.age = 0.0
+        self.length = EYE_SECONDS if isinstance(self.effect, Eye) else GAMING_BEATS
+
+    def levels(self, seconds, beats):
+        if self.effect is None or self.age >= self.length:
+            self.next_effect()
+        self.cut = self.effect.cut
+        if isinstance(self.effect, Eye):
+            self.age += seconds
+            return self.effect.levels(beats, seconds)
+        self.age += beats
+        if self.length - self.age < 0.3:
+            return {}                       # kurz dunkel vor dem naechsten Effekt
+        return self.effect.levels(beats)
+
+
+def text_levels(rows, shift):
+    """Laufschrift, shift = wie viele Spalten (auch Bruchteile) sie schon gewandert ist"""
+    whole = math.floor(shift)
+    part = shift - whole
+
+    def dot(row, at):
+        return 1.0 if 0 <= at < len(rows[0]) and rows[row][at] == "#" else 0.0
+
+    return {(row, LEFT + col): dot(row, col - 8 + whole) * (1 - part)
+            + dot(row, col - 7 + whole) * part for row in range(3) for col in range(8)}
+
+
+class Banner:
+    """CHASE = "TEXT": Laufschrift in Endlosschleife"""
+    cut = 0.5
+
+    def __init__(self):
+        self.rows = text_rows(TEXT)
+        self.shift = 0.0
+
+    def levels(self, seconds, beats):
+        self.shift = (self.shift + beats / CHASE_BEATS) % (len(self.rows[0]) + 11)
+        return text_levels(self.rows, self.shift)
+
+
+class Column:
+    """CHASE = "LICHT": Lichtsaeule hin und zurueck"""
+    cut = 0.4
+    at = 0.0
+
+    def levels(self, seconds, beats):
+        self.at = (self.at + beats / CHASE_BEATS) % (2 * (WIDTH - 1))
+        x = min(self.at, 2 * (WIDTH - 1) - self.at)
+        return {(row, col): 1 - abs(col - x) / 1.5 for row, col in CELLS}
+
+
+def make_chase():
+    return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column}.get(CHASE, lambda: None)()
+
+
+class Intro:
+    """Auffuellen von links, Laufschrift mit INTRO_TEXT, zweimal blitzen.
+    Bei "BWK" 4,7 Sekunden, laengerer Text dauert entsprechend laenger."""
+    cut = 0.5
+    STEP = 0.12     # Sekunden pro Spalte
+
+    def __init__(self):
+        self.time = 0.0
+        self.done = False
+        self.rows = text_rows(INTRO_TEXT)
+        self.scroll = (len(self.rows[0]) + 8) * self.STEP
+
+    def levels(self, seconds, beats):
+        self.time += seconds
+        t = self.time
+        if t < 1.4:
+            dim = 1 if t < 1.2 else 0
+            return {(row, col): clamp(t / 0.9 * (WIDTH + 1) - col) * dim for row, col in CELLS}
+        end = 1.4 + self.scroll
+        if t < end:
+            return text_levels(self.rows, (t - 1.4) / self.STEP)
+        self.done = t >= end + 0.8
+        return dict.fromkeys(CELLS, 1 - ((t - end) % 0.4) / 0.36)
+
+
+class Clock:
+    """Durchlaufender Schlagzaehler, rastet sanft auf den Takt von FL ein"""
+    def __init__(self):
+        self.beats = 0.0
+        self.bpm = 120.0
+        self.at = time.perf_counter()
+
+    def now(self):
+        t = time.perf_counter()
+        self.beats += (t - self.at) * self.bpm / 60.0
+        self.at = t
+        return self.beats
+
+    def sync(self, position):
+        self.bpm = tempo() or 120.0
+        beats = self.now()
+        if position is not None:
+            error = (position - beats + 2) % 4 - 2
+            self.beats += error * 0.1 if abs(error) < 0.5 else error % 4
+
+
+class Engine:
+    """Bewegt die Effekte in gleichmaessigen kleinen Schritten"""
+    ASK = bytes([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7])   # Standard-Anfrage "Wer bist du?"
+
+    def __init__(self):
+        self.lock = _thread.allocate_lock()
+        self.clock = Clock()
+        self.reset()
+
+    def reset(self):
+        self.lost = False       # Geraet antwortet nicht mehr
+        self.idle_at = 0.0      # letzter Aufruf aus OnIdle
+        self.scene = None       # Intro oder Effekt ueber alle Tasten
+        self.forced = ()        # Tasten, die dabei anbleiben (PLAY, RECORD)
+        self.faders = ()        # einzelne Tasten mit Modus F, W oder L
+        self.frame_at = self.seen_at = self.sent_at = self.last = 0.0
+        self.last_beats = self.clock.now()
+
+    def needed(self):
+        return self.scene is not None or bool(self.faders)
+
+    def tick(self, now):
+        """Naechstes Bild, hoechstens 200 x pro Sekunde"""
+        if now < self.frame_at:
+            return
+        self.frame_at = now + 0.005
+        beats = self.clock.now()
+        seconds, self.last = min(now - self.last, 0.1), now
+        step, self.last_beats = min(max(beats - self.last_beats, 0.0), 0.5), beats
+        if self.scene is None:
+            for button in self.faders:
+                button.fade(beats, now)
+            return
+        light = self.scene.levels(seconds, step)
+        for button in buttons.values():
+            if button.mode == "E":
+                button.send(0)
+            elif button in self.forced or button.mode == "C":
+                button.send(127)
+            else:
+                lit = light.get((button.row, button.column), 0) > self.scene.cut
+                button.send(127 if lit else 0)
+
+    def ask(self, now):
+        self.sent_at = now
+        device.midiOutSysex(self.ASK)
+
+    def answer(self, data):
+        """Antwort des Geraets: naechstes Bild ausgeben und gleich wieder fragen.
+        Laeuft im MIDI-Teil von FL, darum hier nichts anderes von FL aufrufen."""
+        now = time.perf_counter()
+        self.seen_at = now
+        if setup.step:
+            if self.lock.acquire(False):
+                try:
+                    setup.answer(data, now)
+                finally:
+                    self.lock.release()
+            return
+        if self.lost:                       # wieder angesteckt
+            self.lost = False
+            setup.start()
+            return
+        if now - self.idle_at > 0.4:
+            return                          # FL haengt oder zeigt einen Dialog: Pause
+        if not self.needed() or not SMOOTH:
+            return
+        if self.lock.acquire(False):
+            try:
+                if self.needed():
+                    self.tick(now)
+            finally:
+                self.lock.release()
+        if now - self.sent_at > 0.0004:     # nie zwei Anfrage-Ketten gleichzeitig
+            self.ask(now)
+
+    def wake(self, now):
+        """Aus OnIdle: Kette starten oder nach einer Luecke neu anstossen"""
+        self.idle_at = now
+        if setup.step:                      # erst das Geraet einstellen
+            if self.needed():
+                self.tick(now)
+            setup.ask(now)
+            return
+        if AUTO_SETUP and self.sent_at - self.seen_at > 3.0 and now - self.sent_at < 1.0:
+            self.lost = True                # abgesteckt: danach neu einstellen
+        if AUTO_SETUP and now - max(self.seen_at, self.sent_at) > 2.0:
+            self.ask(now)                   # nachsehen, ob das Geraet noch da ist
+        if self.needed():
+            if not SMOOTH or now - self.seen_at > 0.1:
+                self.tick(now)
+            if SMOOTH and now - max(self.seen_at, self.sent_at) > 0.1:
+                self.ask(now)
+
+
+engine = Engine()
+
+
+def make_scene():
+    """Einstellungen des Geraets, dieselben 339 Byte wie aus dem KORG KONTROL Editor"""
+    def control(cc, toggle=0):
+        return [1, toggle, cc, 0, 127, 0]       # CC, Momentary/Toggle, Nummer, Aus, An
+
+    data = [GROUP_CH - 1, 0, 1]                 # globaler Kanal, CC Mode, LED External
+    for i in range(8):
+        data += [16] + control(FADER_CC[i]) + control(KNOB_CC[i])       # 16 = global
+        data += control(SOLO_CC[i], 1) + control(MUTE_CC[i], 1) + control(REC_CC[i], 1)
+    data += [TRANSPORT_CH - 1]
+    for cc in TRACK_CC + [CYCLE_CC] + MARKER_CC + [REW_CC, FF_CC, STOP_CC, PLAY_CC, RECORD_CC]:
+        data += control(cc)
+    return bytes(data + [127] * 5 + [0] * 16)
+
+
+def pack(data):
+    """7 Byte werden 8 MIDI-Byte, das erste sammelt die obersten Bits"""
+    out = bytearray()
+    for i in range(0, len(data), 7):
+        part = data[i:i + 7]
+        out.append(sum((byte >> 7) << bit for bit, byte in enumerate(part)))
+        out += bytes(byte & 127 for byte in part)
+    return bytes(out)
+
+
+def unpack(data):
+    out = bytearray()
+    for i in range(0, len(data), 8):
+        for bit, byte in enumerate(data[i + 1:i + 8]):
+            out.append(byte | ((data[i] >> bit & 1) << 7))
+    return bytes(out)
+
+
+class Setup:
+    """Stellt das Geraet ein: erkennen, auslesen, bei Abweichung senden, nachpruefen.
+    Schreibt nur in den Arbeitsspeicher des Geraets, nie in den festen Speicher."""
+    MODEL = bytes([0x42, 0x13, 0x01])           # KORG nanoKONTROL2
+    USED = 319                                  # danach nur noch Fuellbytes
+    TRIES = 4
+
+    def __init__(self):
+        self.scene = make_scene()
+        self.start()
+
+    def start(self):
+        self.step = "id" if AUTO_SETUP else ""  # "" = fertig
+        self.tries = 0
+        self.sends = 0
+        self.wait_until = 0.0
+        self.header = None
+
+    def ask(self, now):
+        """Aus OnIdle: aktuellen Schritt senden, ohne Antwort mehrmals"""
+        if now < self.wait_until:
+            return
+        if self.tries >= self.TRIES:
+            if self.step == "read" and not self.sends:
+                self.go("send", now)            # Auslesen klappt nicht: direkt senden
+                return
+            self.finish("keine Antwort vom Geraet (Schritt %s)" % self.step)
+            return
+        self.tries += 1
+        self.wait_until = now + 0.5
+        if self.step == "id":
+            device.midiOutSysex(Engine.ASK)
+        elif self.step == "read":
+            device.midiOutSysex(self.header + bytes([0x1F, 0x10, 0x00, 0xF7]))
+        elif self.step == "send":
+            self.sends += 1
+            device.midiOutSysex(self.header + bytes([0x7F, 0x7F, 0x02, 0x03, 0x05, 0x40])
+                                + pack(self.scene) + bytes([0xF7]))
+
+    def go(self, step, now):
+        self.step, self.tries, self.wait_until = step, 0, 0.0
+        self.ask(now)
+
+    def finish(self, problem=None):
+        global refresh_at
+        self.step = ""
+        refresh_at = time.perf_counter() + 0.1  # alle LEDs neu senden
+        if problem:
+            print("OstlerTekkers NanoKonfig: Geraet nicht eingestellt, " + problem)
+        elif self.sends:
+            print("OstlerTekkers NanoKonfig: nanoKONTROL2 eingestellt")
+
+    def answer(self, data, now):
+        data = bytes(data or b"")
+        if self.step == "id" and data[1:2] == b"\x7e" and data[3:5] == b"\x06\x02":
+            if data[5:8] != self.MODEL:
+                self.finish("das ist kein nanoKONTROL2")
+                return
+            self.set_channel(data[2])
+            self.go("read", now)
+        elif data[1:2] != b"\x42" or data[3:7] != b"\x00\x01\x13\x00":
+            return
+        elif self.step == "read" and data[7:8] == b"\x7f" and data[12:13] == b"\x40":
+            if unpack(data[13:-1])[:self.USED] == self.scene[:self.USED]:
+                self.finish()
+            elif self.sends < 3:
+                self.go("send", now)
+            else:
+                self.finish("Einstellungen wurden nicht uebernommen")
+        elif self.step == "send" and data[7:9] in (b"\x5f\x23", b"\x5f\x24"):  # angenommen / Fehler
+            if data[8] == 0x23:
+                self.set_channel(self.scene[0])     # ab jetzt gilt der neue Kanal
+            self.go("read", now)
+
+    def set_channel(self, channel):
+        self.header = bytes([0xF0, 0x42, 0x40 | (channel & 15), 0x00, 0x01, 0x13, 0x00])
+
+
+setup = Setup()
+
+
+def play_outro():
+    """Licht zieht sich von aussen zur Mitte zurueck, eine halbe Sekunde"""
+    for i in range(WIDTH // 2 + 2):
+        for button in buttons.values():
+            lit = button.mode != "E" and abs(button.column - WIDTH // 2) <= WIDTH // 2 - i
+            button.send(127 if lit else 0)
+        time.sleep(0.07)
+
+
+class Button:
+    def __init__(self, setting, channel, cc, toggles):
+        mode, _, division = str(setting).replace(" ", "").partition(":")
+        self.mode = mode.upper()
+        if self.mode not in ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T"):
+            print("OstlerTekkers NanoKonfig: unbekannter Modus '%s' bei CC %d, nehme S" % (setting, cc))
+            self.mode = "S"
+        self.period, self.lit = self.parse(division or "1/4", cc)
+        if self.mode == "D":
+            self.lit = min(PULSE_BEATS, self.period / 2)
+        self.status = 0xB0 | (channel - 1)
+        self.cc = cc
+        self.toggles = toggles  # True: Geraet sendet 1 Nachricht pro Druck (Toggle)
+        self.active = False
+        self.column = None      # Spalte 0-12 im Effekt-Feld
+        self.row = None         # Zeile 0-2 (S, M, R)
+        self.channel = None     # verknuepfter Kanal im Channel Rack
+        self.hits = []          # Steps, auf denen er spielt
+        self.length = 0         # Laenge des Patterns in Steps
+        self.sent = None
+        self.charge = 0.0       # Modus F: angesammelte Helligkeit
+        self.fade_at = 0.0
+
+    @staticmethod
+    def parse(division, cc):
+        if division in DIVISIONS:
+            return DIVISIONS[division]
+        try:
+            beats = float(division.replace(",", "."))
+            if 0.1 <= beats <= 64:
+                return beats, beats / 2
+        except ValueError:
+            pass
+        print("OstlerTekkers NanoKonfig: unbekannte Teilung '%s' bei CC %d, nehme 1/4" % (division, cc))
+        return DIVISIONS["1/4"]
+
+    def wants_light(self, position):
+        """position = Schlaege seit Taktbeginn, None = Wiedergabe steht"""
+        if self.mode == "C":
+            return True
+        if self.mode == "T":
+            if self.cc == PLAY_CC and transport.isPlaying():
+                return True
+            if self.cc == RECORD_CC and transport.isRecording():
+                return True
+            return self.active and self.channel is not None
+        if self.mode == "E" or not self.active:
+            return False
+        if self.mode == "A":
+            return True
+        if position is None:
+            return STOPPED_LIT and self.mode in ("S", "B")
+        if self.mode == "S" and self.hits:
+            return self.on_hit(position * 4)
+        return (position + 1e-6) % self.period < self.lit
+
+    def on_hit(self, step):
+        step = (step + 1e-6) % self.length
+        last = max([h for h in self.hits if h <= step] or [self.hits[-1] - self.length])
+        following = min([h for h in self.hits if h > step] or [self.hits[0] + self.length])
+        return step - last < min(2.0, (following - last) / 2.0)
+
+    def look_up(self):
+        """Welcher Kanal haengt an der Taste, und wann spielt er?"""
+        self.channel, self.hits = None, []
+        event_id = linked_event(self.status & 0x0F, self.cc)
+        if event_id is None or event_id & 0xFFFF != midi.REC_Chan_Mute:
+            return
+        if event_id >> 16 >= channels.channelCount(True):
+            return
+        self.channel = event_id >> 16
+        if self.mode != "S" or transport.getLoopMode() != 0:
+            return
+        self.length = patterns.getPatternLength(patterns.patternNumber())
+        hits = [i for i in range(self.length)
+                if channels.getGridBitWithLoop(self.channel, i, True)]
+        if len(hits) * 16 >= self.length:
+            self.hits = hits
+
+    def follow_channel(self):
+        """LED-Zustand = tatsaechlicher Zustand des Kanals (auch bei Mausklick)"""
+        if self.channel is not None:
+            self.active = not channels.isChannelMuted(self.channel, True)
+
+    def show(self, position):
+        self.send(127 if self.wants_light(position) else 0)
+
+    def fades(self):
+        return self.active and self.mode in ("F", "W", "L")
+
+    def send(self, value):
+        if value != self.sent:
+            device.midiOutMsg(self.status | (self.cc << 8) | (value << 16))
+            self.sent = value
+
+    def fade(self, beats, now):
+        turn = beats / FADE_BEATS
+        level = 0.5 - 0.5 * math.cos(2 * math.pi * turn)
+        if self.mode == "W" or (self.mode == "L" and int(turn) % 2):
+            self.send(127 if beats % 1.0 < level else 0)    # Leuchtdauer waechst und schrumpft
+        elif now >= self.fade_at:
+            self.fade_at = now + 0.05
+            self.charge += level
+            if self.charge >= 1.0:
+                self.charge -= 1.0
+                self.send(127)
+            else:
+                self.send(0)
+
+
+def build():
+    result = {}
+    rows = [(SOLO, SOLO_CC, GROUP_CH, True),
+            (MUTE, MUTE_CC, GROUP_CH, True),
+            (REC, REC_CC, GROUP_CH, True),
+            ([CYCLE, REW, FF, STOP, PLAY, RECORD],
+             [CYCLE_CC, REW_CC, FF_CC, STOP_CC, PLAY_CC, RECORD_CC],
+             TRANSPORT_CH, False)]
+    for row, (settings, ccs, channel, toggles) in enumerate(rows):
+        for column, (setting, cc) in enumerate(zip(settings, ccs)):
+            button = Button(setting, channel, cc, toggles)
+            if toggles:
+                button.row, button.column = row, LEFT + column
+            else:
+                button.row, button.column = TRANSPORT_CELLS[cc]
+            result[(button.status, cc)] = button
+    return result
+
+
+buttons = build()
+intro = None        # laufendes Intro
+chase = make_chase()
+refresh_at = None   # einmaliges Nachsenden kurz nach dem Start
+look_up_at = 0.0    # naechstes Nachsehen von Verknuepfungen und Steps
+
+
+def tempo():
+    bpm = mixer.getCurrentTempo()
+    return bpm / 1000.0 if bpm > 1000 else bpm      # FL liefert BPM * 1000
+
+
+def current_position():
+    """Abspielposition in Schlaegen, None = Wiedergabe steht"""
+    if not transport.isPlaying():
+        return None
+    ticks = transport.getSongPos(midi.SONGLENGTH_ABSTICKS)
+    return ticks / float(general.getRecPPQ()) + LED_EARLY_MS / 60000.0 * tempo()
+
+
+def pick_scene(position):
+    """Was laeuft ueber alle Tasten? None = jede Taste zeigt sich selbst"""
+    global intro
+    if intro is not None:
+        if position is None and not intro.done:
+            return intro
+        intro = None
+    if chase is None or (position is None and not CHASE_WHEN_STOPPED):
+        return None
+    if position is not None and not CHASE_WHEN_PLAYING:
+        return None
+    for button in buttons.values():
+        if button.active and (button.mode != "T" or button.channel is not None):
+            return None
+    return chase
+
+
+def render():
+    if not device.isAssigned():
+        return
+    if engine.lock.acquire(True, 0.02):
+        try:
+            update_buttons()
+        finally:
+            engine.lock.release()
+
+
+def update_buttons():
+    global look_up_at, chase
+    now = time.perf_counter()
+    if now >= look_up_at:
+        look_up_at = now + 0.5
+        for button in buttons.values():
+            button.look_up()
+    position = current_position()
+    engine.clock.sync(position)
+    for button in buttons.values():
+        button.follow_channel()
+    scene = pick_scene(position)
+    if scene is not None and scene is chase and scene is not engine.scene:
+        scene = chase = make_chase()        # nach jeder Pause ein neuer Effekt
+    if scene is not engine.scene:
+        engine.frame_at = 0.0
+    engine.scene = scene
+    if scene is not None:
+        engine.faders = ()
+        engine.forced = [b for b in buttons.values() if b.mode == "T" and b.wants_light(position)]
+    else:
+        engine.faders = [b for b in buttons.values() if b.fades()]
+        for button in buttons.values():
+            if button not in engine.faders:
+                button.show(position)
+    engine.wake(now)
+
+
+def OnInit():
+    global refresh_at, look_up_at, intro
+    engine.reset()
+    setup.start()
+    intro = Intro() if INTRO else None
+    look_up_at = 0.0
+    refresh_at = time.perf_counter() + 1.0
+    for button in buttons.values():
+        button.active = False
+        button.sent = None
+    if not device.isAssigned():
+        print("OstlerTekkers NanoKonfig: Kein MIDI-Ausgang! In den MIDI-Einstellungen beim "
+              "nanoKONTROL2 unter Output dieselbe Portnummer wie unter Input setzen.")
+    render()
+
+
+def OnDeInit():
+    engine.scene, engine.faders = None, ()
+    if device.isAssigned():
+        if OUTRO:
+            play_outro()
+        for button in buttons.values():
+            device.midiOutMsg(button.status | (button.cc << 8))
+
+
+def OnMidiIn(event):
+    if event.status == 0xF0:
+        event.handled = True        # Antwort auf unsere Anfrage, nichts fuer FL
+        engine.answer(getattr(event, 'sysex', None))
+
+
+def find_link(port, channel, cc):
+    event_id = device.findEventID(midi.EncodeRemoteControlID(port, channel, cc), 0)
+    # FL 2026 meldet "nicht verknuepft" als 0xFFFFFFFF, laut Doku 0x7FFFFFFF
+    return None if event_id & 0x7FFFFFFF == 0x7FFFFFFF else event_id
+
+
+def linked_event(channel, cc):
+    """Verknuepfung einer Taste: erst neue (aktueller Port), dann alte (ohne Port)"""
+    event_id = find_link(device.getPortNumber(), channel, cc)
+    for old in [cc] + OLD_CCS.get((channel, cc), []):
+        if event_id is None:
+            event_id = find_link(-1, channel, old)
+    return event_id
+
+
+def follow_old_link(event):
+    """FL merkt sich bei jeder Verknuepfung die Portnummer. Verknuepfungen aus
+    der Zeit ohne Port (Input "---") findet FL nicht mehr, darum hier nachholen.
+    Gibt es eine neue Verknuepfung, gilt nur die, und FL erledigt sie selbst."""
+    if event.status & 0xF0 != 0xB0:
+        return
+    if not event.pmeFlags & midi.PME_System_Safe:
+        return                      # Dialog offen, z.B. "Link to controller"
+    port = device.getPortNumber()
+    channel = event.status & 0x0F
+    if port < 0 or find_link(port, channel, event.data1) is not None:
+        return
+    event_id = linked_event(channel, event.data1)
+    if event_id is not None:
+        value = int(round(event.data2 / 127.0 * midi.FromMIDI_Max))
+        general.processRECEvent(event_id, value, midi.REC_MIDIController)
+
+
+def OnMidiMsg(event):
+    global intro
+    button = buttons.get((event.status, event.data1))
+    if button is not None:
+        intro = None
+        press(button, event)
+    elif event.status == 0xB0 | (GROUP_CH - 1):
+        eye = getattr(engine.scene, "effect", None)
+        for ccs in (FADER_CC, KNOB_CC):
+            if isinstance(eye, Eye) and event.data1 in ccs:
+                eye.watch(ccs.index(event.data1))
+    follow_old_link(event)
+    render()
+
+
+def press(button, event):
+    button.look_up()
+    button.follow_channel()
+    if button.toggles:
+        # Toggle-Taste: genau eine Nachricht pro Druck, beim Loslassen keine.
+        button.active = not button.active
+        value = 127 if button.active else 0
+        if event.data2 != value:    # nur wenn Geraet und Skript auseinanderliegen
+            event.data2 = value
+    elif event.data2 > 0:           # Transport: nur der Druck zaehlt
+        button.active = not button.active
+
+
+def OnUpdateBeatIndicator(value):
+    render()
+
+
+def OnIdle():
+    global refresh_at
+    if refresh_at is not None and time.perf_counter() >= refresh_at:
+        refresh_at = None
+        for button in buttons.values():
+            button.sent = None
+    render()

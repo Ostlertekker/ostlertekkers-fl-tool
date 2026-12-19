@@ -1,0 +1,745 @@
+#pragma once
+#include <JuceHeader.h>
+#include "AppSettings.h"
+#include "Theme.h"
+#include "Text.h"
+#include "Ui.h"
+#include "Media.h"
+#include "Overlay.h"
+#include "NanoPage.h"
+#include "ThemePage.h"
+#include "Updater.h"
+
+inline juce::Point<int> mainScreenSize()
+{
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        return { juce::roundToInt (d->totalArea.getWidth() * d->scale), juce::roundToInt (d->totalArea.getHeight() * d->scale) };
+    return { 1920, 1080 };
+}
+
+// Video/GIF-Datei oder Bild auswaehlen
+inline void chooseFile (std::unique_ptr<juce::FileChooser>& chooser, const juce::String& title, const juce::String& pattern,
+                        juce::File::SpecialLocationType where, std::function<void (juce::File)> done)
+{
+    chooser = std::make_unique<juce::FileChooser> (title, juce::File::getSpecialLocation (where), pattern);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [done] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) done (fc.getResult()); });
+}
+
+// ================================================================ UEBERSICHT
+class StartPage : public Ui::Page
+{
+public:
+    StartPage (AppSettings& s, Updater& u, std::function<void()> launch, std::function<void()> testSplash,
+               std::function<void()> updateNow)
+        : Ui::Page (de ("Übersicht"), de ("Alles bereit? Dann FL Studio starten.")), settings (s), updater (u)
+    {
+        // Dezenter Update-Hinweis (nur wenn es eins gibt)
+        auto& upd = form.section ("Update");
+        updateCard = &upd;
+        updateRow = upd.add (de ("Ein neues Update ist verfügbar"), {}, &updateButtons, 320);
+        later.setButtonText (de ("Später erinnern"));
+        now.setButtonText ("Jetzt aktualisieren");
+        now.getProperties().set ("hot", true);
+        updateButtons.addAndMakeVisible (later);
+        updateButtons.addAndMakeVisible (now);
+        updateButtons.setSize (320, 34);
+        updateButtons.onResize = [this]
+        {
+            auto r = updateButtons.getLocalBounds();
+            now.setBounds (r.removeFromRight (170));
+            r.removeFromRight (8);
+            later.setBounds (r);
+        };
+        later.onClick = [this]
+        {
+            settings.updateSnoozeUntil = juce::Time::currentTimeMillis() + 24LL * 3600 * 1000;    // morgen wieder
+            settings.save();
+            refresh();
+        };
+        now.onClick = std::move (updateNow);
+
+        auto& status = form.section ("Status");
+        flRow = status.add ("FL Studio", {}, &flButton, 130);
+        nanoRow = status.add ("NanoKonfig", {}, &nanoButton, 130);
+        themeRow = status.add ("FL-Design", {}, &themeButton, 130);
+
+        auto& opts = form.section ("Automatik");
+        opts.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
+                  &autoUpdate, 44);
+
+        flButton.setButtonText (de ("Ändern …"));
+        flButton.onClick = [this] { chooseFL(); };
+        nanoButton.onClick = [this]
+        {
+            if (! Nano::install() || ! Nano::writeCfg (settings.nano))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "NanoKonfig",
+                    de ("Konnte nicht in ") + Nano::scriptFolder().getFullPathName() + de (" schreiben."));
+            refresh();
+        };
+        themeButton.setButtonText (de ("Übernehmen"));
+        themeButton.setButtonText (de ("Übernehmen"));
+        themeButton.onClick = [this]
+        {
+            auto r = settings.theme.install (mainScreenSize());
+            themeInstalled = r.wasOk();
+            refresh();
+        };
+        autoUpdate.onClick = [this]
+        {
+            settings.keepScriptUpdated = settings.themeAutoInstall = autoUpdate.getToggleState();
+            settings.save();
+        };
+
+        go.setButtonText ("FL Studio starten");
+        go.getProperties().set ("hot", true);
+        go.onClick = std::move (launch);
+        test.setButtonText ("Startbildschirm testen");
+        test.onClick = std::move (testSplash);
+        Ui::caption (note, 12.5f);
+        note.setText (de ("Nach dem Start bleibt das FL Tool unsichtbar im Hintergrund (für das Wasserzeichen in FL) "
+                          "und kommt automatisch zurück, sobald du FL beendest."), juce::dontSendNotification);
+        footer.addAndMakeVisible (go);
+        footer.addAndMakeVisible (test);
+        footer.addAndMakeVisible (note);
+        footer.onResize = [this]
+        {
+            auto r = footer.getLocalBounds();
+            auto buttons = r.removeFromTop (48);
+            go.setBounds (buttons.removeFromRight (240));
+            buttons.removeFromRight (10);
+            test.setBounds (buttons.removeFromRight (200).reduced (0, 4));
+            r.removeFromTop (10);
+            note.setBounds (r);
+        };
+        form.addFooter (&footer, 96);
+        refresh();
+    }
+
+    void refresh()
+    {
+        bool showUpdate = updater.getState() == Updater::State::available
+                       && juce::Time::currentTimeMillis() > settings.updateSnoozeUntil;
+        updateCard->setVisible (showUpdate);
+        if (showUpdate)
+        {
+            auto& r = updater.getRelease();
+            auto firstLine = r.notes.upToFirstOccurrenceOf ("\n", false, false).trimCharactersAtStart ("#*- ").trim();
+            updateRow->setDescription (de ("Installiert: ") + UpdateConfig::installedVersion() + de ("  ·  Neu: ") + r.version
+                                       + (firstLine.isNotEmpty() ? de ("  ·  ") + firstLine : juce::String()));
+        }
+
+        bool flOk = FLLocator::isValid (settings.flPath);
+        flRow->setDescription (flOk ? settings.flPath.getFullPathName() : de ("Nicht gefunden – bitte auswählen."));
+        flRow->descLabel.setColour (juce::Label::textColourId, flOk ? Theme::dim : Theme::warn);
+        go.setEnabled (flOk);
+
+        auto st = Nano::installState();
+        nanoRow->setDescription (st == Nano::InstallState::current ? de ("Installiert und aktuell.")
+                                 : st == Nano::InstallState::outdated ? de ("Neue Version verfügbar.")
+                                                                       : "Noch nicht installiert.");
+        nanoButton.setButtonText (st == Nano::InstallState::current ? "Neu installieren"
+                                  : st == Nano::InstallState::outdated ? "Aktualisieren" : "Installieren");
+
+        bool themeExists = FLTheme::themeFolder().getChildFile (settings.theme.fileStem() + ".flstheme").existsAsFile();
+        themeRow->setDescription (themeExists ? de ("„") + settings.theme.name + de ("“ ist in FL verfügbar (Options → Theme).")
+                                              : de ("„") + settings.theme.name + de ("“ ist noch nicht in FL."));
+        autoUpdate.setToggleState (settings.keepScriptUpdated && settings.themeAutoInstall, juce::dontSendNotification);
+        relayout();
+    }
+
+private:
+    void chooseFL()
+    {
+        auto startDir = FLLocator::isValid (settings.flPath) ? settings.flPath.getParentDirectory()
+                                                             : juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
+        chooser = std::make_unique<juce::FileChooser> (de ("FL Studio auswählen"), startDir, FLLocator::wildcard());
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::canSelectDirectories,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  if (FLLocator::isValid (fc.getResult())) { settings.flPath = fc.getResult(); settings.save(); }
+                                  refresh();
+                              });
+    }
+
+    struct Footer : juce::Component
+    {
+        std::function<void()> onResize;
+        void resized() override { if (onResize) onResize(); }
+    };
+
+    AppSettings& settings;
+    Updater& updater;
+    Ui::Card* updateCard = nullptr;
+    Ui::Row* updateRow = nullptr;
+    juce::TextButton later, now;
+    Ui::Row *flRow = nullptr, *nanoRow = nullptr, *themeRow = nullptr;
+    juce::TextButton flButton, nanoButton, themeButton, go, test;
+    juce::ToggleButton autoUpdate;
+    juce::Label note;
+    Footer footer, updateButtons;
+    bool themeInstalled = false;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ================================================================ STARTBILDSCHIRM
+class SplashPage : public Ui::Page
+{
+public:
+    SplashPage (AppSettings& s, std::function<void()> testSplash)
+        : Ui::Page ("Startbildschirm", de ("Was beim Öffnen von FL Studio zu sehen und zu hören ist.")), settings (s)
+    {
+        auto& bg = form.section ("Hintergrund");
+        bgKind.addItemList ({ "Standard", "Bild", "Video oder GIF", "Link" }, 1);
+        bg.add ("Art", {}, &bgKind, 240);
+        fileRow = bg.add ("Datei", {}, &file, 360);
+        linkRow = bg.add ("Link", Media::supportedLinksText(), &link, 0);
+
+        auto& snd = form.section ("Ton");
+        soundKind.addItemList ({ "Eingebaut", "Eigene Datei", "Aus" }, 1);
+        snd.add ("Startton", {}, &soundKind, 240);
+        soundFileRow = snd.add ("Datei", "WAV, AIFF, FLAC, OGG oder MP3", &soundFile, 360);
+        volumeRow = snd.add (de ("Lautstärke"), {}, &volume, 260);
+
+        auto& view = form.section ("Anzeige");
+        view.add ("Dauer", "Sekunden, bis der Startbildschirm ausgeblendet wird.", &seconds, 260);
+        view.add ("Vollbild", {}, &fullscreen, 44);
+
+        test.setButtonText ("Startbildschirm testen");
+        test.onClick = std::move (testSplash);
+        testHolder.addAndMakeVisible (test);
+        testHolder.onResize = [this] { test.setBounds (testHolder.getLocalBounds().removeFromRight (220)); };
+        form.addFooter (&testHolder, 40);
+
+        bgKind.onChange = [this]
+        {
+            settings.splashBackground = bgKind.getSelectedId() - 1;
+            settings.save();
+            bool needsFile = (settings.splashBackground == 1 && ! settings.splashImage.existsAsFile())
+                          || (settings.splashBackground == 2 && ! juce::File (settings.splashMediaFile).existsAsFile());
+            if (needsFile) pickBackground();
+            refresh();
+        };
+        file.button.onClick = [this] { pickBackground(); };
+        link.setTextToShowWhenEmpty ("https://", Theme::dim);
+        link.onTextChange = [this] { settings.splashLink = link.getText().trim(); Media::markLink (link); settings.save(); };
+
+        soundKind.onChange = [this]
+        {
+            int k = soundKind.getSelectedId() - 1;
+            settings.soundOn = k != 2;
+            if (k == 0) settings.sound = juce::File();
+            settings.save();
+            if (k == 1 && ! settings.sound.existsAsFile()) pickSound();
+            refresh();
+        };
+        soundFile.button.onClick = [this] { pickSound(); };
+
+        for (auto* sl : { &volume, &seconds })
+        {
+            sl->setSliderStyle (juce::Slider::LinearHorizontal);
+            sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+        }
+        volume.setRange (0.0, 100.0, 1.0);
+        volume.setTextValueSuffix (" %");
+        volume.onValueChange = [this] { settings.volume = (float) volume.getValue() / 100.0f; settings.save(); };
+        seconds.setRange (3.0, 30.0, 1.0);
+        seconds.setTextValueSuffix (" s");
+        seconds.onValueChange = [this] { settings.seconds = seconds.getValue(); settings.save(); };
+        fullscreen.onClick = [this] { settings.fullscreen = fullscreen.getToggleState(); settings.save(); };
+        refresh();
+    }
+
+    void refresh()
+    {
+        int bgK = settings.splashBackground;
+        bgKind.setSelectedId (bgK + 1, juce::dontSendNotification);
+        fileRow->setVisible (bgK == 1 || bgK == 2);
+        linkRow->setVisible (bgK == 3);
+        if (bgK == 1) file.name.setText (settings.splashImage.existsAsFile() ? settings.splashImage.getFileName() : "Kein Bild", juce::dontSendNotification);
+        if (bgK == 2) file.name.setText (juce::File (settings.splashMediaFile).existsAsFile() ? juce::File (settings.splashMediaFile).getFileName()
+                                                                                               : "Keine Datei", juce::dontSendNotification);
+        link.setText (settings.splashLink, false);
+        Media::markLink (link);
+
+        int sk = ! settings.soundOn ? 2 : settings.sound.existsAsFile() ? 1 : 0;
+        soundKind.setSelectedId (sk + 1, juce::dontSendNotification);
+        soundFileRow->setVisible (sk == 1);
+        volumeRow->setVisible (sk != 2);
+        soundFile.name.setText (settings.sound.existsAsFile() ? settings.sound.getFileName() : "Keine Datei", juce::dontSendNotification);
+        volume.setValue (settings.volume * 100.0, juce::dontSendNotification);
+        seconds.setValue (settings.seconds, juce::dontSendNotification);
+        fullscreen.setToggleState (settings.fullscreen, juce::dontSendNotification);
+        relayout();
+    }
+
+private:
+    void pickBackground()
+    {
+        if (settings.splashBackground == 2)
+            chooseFile (chooser, de ("Video oder GIF wählen"), "*.mp4;*.mov;*.m4v;*.webm;*.gif", juce::File::userMoviesDirectory,
+                        [this] (juce::File f) { settings.splashMediaFile = f.getFullPathName(); settings.save(); refresh(); });
+        else
+            chooseFile (chooser, de ("Bild wählen"), "*.png;*.jpg;*.jpeg", juce::File::userPicturesDirectory,
+                        [this] (juce::File f) { settings.splashImage = f; settings.splashBackground = 1; settings.save(); refresh(); });
+    }
+
+    void pickSound()
+    {
+        chooseFile (chooser, de ("Startton wählen"), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3", juce::File::userMusicDirectory,
+                    [this] (juce::File f) { settings.sound = f; settings.soundOn = true; settings.save(); refresh(); });
+    }
+
+    struct Holder : juce::Component
+    {
+        std::function<void()> onResize;
+        void resized() override { if (onResize) onResize(); }
+    };
+
+    AppSettings& settings;
+    juce::ComboBox bgKind, soundKind;
+    Ui::FilePickRow file, soundFile;
+    juce::TextEditor link;
+    juce::Slider volume, seconds;
+    juce::ToggleButton fullscreen;
+    juce::TextButton test;
+    Holder testHolder;
+    Ui::Row *fileRow = nullptr, *linkRow = nullptr, *soundFileRow = nullptr, *volumeRow = nullptr;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ================================================================ UEBER FL
+class OverlayPage : public Ui::Page
+{
+public:
+    OverlayPage (AppSettings& s, std::function<void()> changed, std::function<void()> preview)
+        : Ui::Page (de ("Über FL"), de ("Was das FL Tool über dem FL-Fenster einblendet. Klicks gehen durch, FL bleibt normal bedienbar.")),
+          settings (s), onChanged (std::move (changed))
+    {
+        auto& wm = form.section ("Wasserzeichen");
+        Ui::caption (alwaysOn, 13.0f);
+        alwaysOn.setText ("Immer an", juce::dontSendNotification);
+        alwaysOn.setJustificationType (juce::Justification::centredRight);
+        wm.add ("OstlerTekker-Logo unten rechts", "Dezent eingeblendet, solange FL im Vordergrund ist.", &alwaysOn, 120);
+
+        auto& video = form.section (de ("Video über FL"));
+        if (OverlayWindow::mediaSupported())
+        {
+            video.add ("Video abspielen", de ("Bewegter Hintergrund für FL auf dem Mac (FL selbst kann das dort nicht)."), &mediaOn, 44);
+            mediaSrc.addItemList ({ "Wie im FL-Design", "Datei", "Link" }, 1);
+            srcRow = video.add ("Quelle", {}, &mediaSrc, 240);
+            fileRow = video.add ("Datei", {}, &mediaFile, 360);
+            linkRow = video.add ("Link", Media::supportedLinksText(), &mediaLink, 0);
+            opacityRow = video.add ("Deckkraft", {}, &opacity, 260);
+        }
+        else
+        {
+            Ui::caption (winNote, 13.0f);
+            winNote.setText ("Unter Windows zeigt FL Videos, GIFs und YouTube selbst als Hintergrund.", juce::dontSendNotification);
+            video.add ("Video-Hintergrund", de ("Einstellen unter FL-Design → Hintergrund in FL."), nullptr, 0);
+        }
+
+        auto& retro = form.section ("Retro-Filter");
+        retro.add ("Retro-Filter", "Feine Bildschirm-Streifen und dunklere Ecken.", &retroOn, 44);
+        strengthRow = retro.add (de ("Stärke"), {}, &strength, 260);
+
+        test.setButtonText ("8 Sekunden testen");
+        test.onClick = std::move (preview);
+        holder.addAndMakeVisible (test);
+        holder.onResize = [this] { test.setBounds (holder.getLocalBounds().removeFromRight (200)); };
+        form.addFooter (&holder, 40);
+
+        mediaOn.onClick = [this] { store(); };
+        mediaSrc.onChange = [this]
+        {
+            store();
+            if (settings.overlay.mediaSource == 0 && ! juce::File (settings.overlay.mediaFile).existsAsFile()) pickMedia();
+        };
+        mediaFile.button.onClick = [this] { pickMedia(); };
+        mediaLink.setTextToShowWhenEmpty ("https://", Theme::dim);
+        mediaLink.onTextChange = [this] { settings.overlay.mediaLink = mediaLink.getText().trim(); Media::markLink (mediaLink); store(); };
+        for (auto* sl : { &opacity, &strength })
+        {
+            sl->setSliderStyle (juce::Slider::LinearHorizontal);
+            sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+            sl->setRange (5.0, 100.0, 1.0);
+            sl->setTextValueSuffix (" %");
+            sl->onValueChange = [this] { store(); };
+        }
+        retroOn.onClick = [this] { store(); };
+        refresh();
+    }
+
+    void refresh()
+    {
+        loading = true;
+        auto& o = settings.overlay;
+        mediaOn.setToggleState (o.mediaOn, juce::dontSendNotification);
+        // Quelle: Combo 1 = wie im FL-Design (2), 2 = Datei (0), 3 = Link (1)
+        mediaSrc.setSelectedId (o.mediaSource == 2 ? 1 : o.mediaSource == 0 ? 2 : 3, juce::dontSendNotification);
+        mediaLink.setText (o.mediaLink, false);
+        Media::markLink (mediaLink);
+        mediaFile.name.setText (juce::File (o.mediaFile).existsAsFile() ? juce::File (o.mediaFile).getFileName() : "Keine Datei", juce::dontSendNotification);
+        opacity.setValue (o.mediaOpacity * 100.0, juce::dontSendNotification);
+        retroOn.setToggleState (o.enabled, juce::dontSendNotification);
+        strength.setValue (juce::jlimit (5.0, 100.0, (double) o.vignette * 100.0), juce::dontSendNotification);
+        if (srcRow != nullptr)
+        {
+            srcRow->setVisible (o.mediaOn);
+            fileRow->setVisible (o.mediaOn && o.mediaSource == 0);
+            linkRow->setVisible (o.mediaOn && o.mediaSource == 1);
+            opacityRow->setVisible (o.mediaOn);
+            srcRow->setDescription (o.mediaSource == 2 ? (settings.theme.hasMovingBackground()
+                                                              ? "Aus dem FL-Design: " + Media::kindName (Media::kindOf (settings.theme.backgroundMediaSource()))
+                                                              : de ("Im FL-Design ist noch kein Video, GIF oder Link gewählt."))
+                                                       : juce::String());
+        }
+        strengthRow->setVisible (o.enabled);
+        loading = false;
+        relayout();
+    }
+
+private:
+    void store()
+    {
+        if (loading) return;
+        auto& o = settings.overlay;
+        o.mediaOn = mediaOn.getToggleState();
+        int id = mediaSrc.getSelectedId();
+        o.mediaSource = id == 1 ? 2 : id == 2 ? 0 : 1;
+        o.mediaOpacity = (float) opacity.getValue() / 100.0f;
+        o.enabled = retroOn.getToggleState();
+        float st = (float) strength.getValue() / 100.0f;
+        o.vignette = st;
+        o.scanlines = st * 0.6f;
+        settings.save();
+        if (onChanged) onChanged();
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<OverlayPage> (this)] { if (safe) safe->refresh(); });
+    }
+
+    void pickMedia()
+    {
+        chooseFile (chooser, de ("Video oder GIF wählen"), "*.mp4;*.mov;*.m4v;*.webm;*.gif", juce::File::userMoviesDirectory,
+                    [this] (juce::File f) { settings.overlay.mediaFile = f.getFullPathName(); settings.overlay.mediaSource = 0; refresh(); store(); });
+    }
+
+    struct Holder : juce::Component
+    {
+        std::function<void()> onResize;
+        void resized() override { if (onResize) onResize(); }
+    };
+
+    AppSettings& settings;
+    std::function<void()> onChanged;
+    juce::Label alwaysOn, winNote;
+    juce::ToggleButton mediaOn, retroOn;
+    juce::ComboBox mediaSrc;
+    Ui::FilePickRow mediaFile;
+    juce::TextEditor mediaLink;
+    juce::Slider opacity, strength;
+    juce::TextButton test;
+    Holder holder;
+    Ui::Row *srcRow = nullptr, *fileRow = nullptr, *linkRow = nullptr, *opacityRow = nullptr, *strengthRow = nullptr;
+    bool loading = false;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ================================================================ UPDATES
+class UpdatesPage : public Ui::Page, private juce::ChangeListener
+{
+public:
+    UpdatesPage (AppSettings& s, Updater& u, std::function<void()> installNow)
+        : Ui::Page ("Updates", de ("Neue Versionen kommen über GitHub. Das FL Tool prüft bei jedem Start.")),
+          settings (s), updater (u), onInstall (std::move (installNow))
+    {
+        auto& ver = form.section ("Version");
+        for (auto* l : { &installed, &latest, &state, &checked })
+        {
+            Ui::caption (*l, 13.5f, Theme::chrome);
+            l->setJustificationType (juce::Justification::centredRight);
+        }
+        ver.add ("Installiert", {}, &installed, 360);
+        ver.add ("Neueste Version", {}, &latest, 360);
+        ver.add ("Status", {}, &state, 420);
+        ver.add (de ("Zuletzt geprüft"), {}, &checked, 360);
+        progressRow = ver.add ("Fortschritt", {}, &bar, 360);
+
+        auto& act = form.section ("Aktionen");
+        check.setButtonText ("Nach Updates suchen");
+        install.setButtonText ("Update installieren");
+        install.getProperties().set ("hot", true);
+        act.add ("Nach Updates suchen", "Fragt GitHub nach einer neueren Version.", &check, 200);
+        installRow = act.add ("Update installieren", de ("Lädt das Update herunter, prüft es und installiert es. "
+                                                         "Das FL Tool wird dafür kurz geschlossen und startet danach neu."), &install, 200);
+
+        notesCard = &form.section (de ("Änderungen"));
+        Ui::caption (notes, 13.0f, Theme::chrome);
+        notesCard->addCustom (&notes, 60);
+        notesRow = dynamic_cast<Ui::Row*> (notes.getParentComponent());
+
+        auto& log = form.section ("Protokoll");
+        logBtn.setButtonText (de ("Öffnen"));
+        log.add ("Technische Details", de ("Protokoll-Datei mit Fehlermeldungen, für die Fehlersuche."), &logBtn, 140);
+
+        bar.setColour (juce::ProgressBar::foregroundColourId, Theme::red);
+        bar.setColour (juce::ProgressBar::backgroundColourId, Theme::control);
+        bar.setSize (360, 10);
+
+        check.onClick = [this] { updater.checkNow(); };
+        install.onClick = [this] { if (onInstall) onInstall(); };
+        logBtn.onClick = []
+        {
+            if (auto* l = dynamic_cast<juce::FileLogger*> (juce::Logger::getCurrentLogger()))
+                l->getLogFile().startAsProcess();
+        };
+        updater.addChangeListener (this);
+        refresh();
+    }
+
+    ~UpdatesPage() override { updater.removeChangeListener (this); }
+
+    void refresh()
+    {
+        using S = Updater::State;
+        auto st = updater.getState();
+        auto& r = updater.getRelease();
+        installed.setText (UpdateConfig::installedVersion(), juce::dontSendNotification);
+        latest.setText (r.version.isNotEmpty() ? r.version : juce::String (de ("–")), juce::dontSendNotification);
+        state.setText (st == S::idle ? juce::String (de ("Noch nicht geprüft")) : updater.getMessage(), juce::dontSendNotification);
+        state.setColour (juce::Label::textColourId, st == S::upToDate || st == S::ready ? Theme::ok
+                                                    : st == S::error || st == S::offline ? Theme::warn : Theme::chrome);
+        auto last = updater.getLastCheck();
+        if (last.toMilliseconds() == 0 && settings.updateLastCheck > 0) last = juce::Time (settings.updateLastCheck);
+        checked.setText (last.toMilliseconds() > 0 ? last.formatted ("%d.%m.%Y, %H:%M Uhr") : juce::String (de ("–")), juce::dontSendNotification);
+
+        bool busy = st == S::checking || st == S::downloading || st == S::verifying;
+        progressRow->setVisible (st == S::downloading || st == S::verifying);
+        check.setEnabled (! busy);
+        installRow->setVisible (updater.updateAvailable());
+        install.setEnabled (st == S::available || st == S::ready || st == S::error);
+        install.setButtonText (st == S::ready ? "Jetzt installieren" : st == S::downloading ? de ("Wird geladen …") : "Update installieren");
+
+        bool hasNotes = updater.updateAvailable() && r.notes.isNotEmpty();
+        notesCard->setVisible (hasNotes);
+        if (hasNotes)
+        {
+            auto text = plainNotes (r.notes);
+            notes.setText (text, juce::dontSendNotification);
+            int lines = juce::StringArray::fromLines (text).size();
+            notesRow->height = juce::jlimit (60, 400, lines * 19 + 24);
+        }
+        relayout();
+    }
+
+private:
+    // Markdown der Release-Beschreibung lesbar machen
+    static juce::String plainNotes (const juce::String& md)
+    {
+        juce::StringArray out;
+        for (auto line : juce::StringArray::fromLines (md))
+        {
+            line = line.trimEnd();
+            if (line.startsWith ("#")) line = line.trimCharactersAtStart ("# ");
+            if (line.startsWith ("- ") || line.startsWith ("* ")) line = de ("•  ") + line.substring (2);
+            out.add (line.replace ("**", "").replace ("`", ""));
+        }
+        return out.joinIntoString ("\n").trim();
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        settings.updateLastCheck = updater.getLastCheck().toMilliseconds();
+        refresh();
+    }
+
+    AppSettings& settings;
+    Updater& updater;
+    std::function<void()> onInstall;
+    juce::Label installed, latest, state, checked, notes;
+    juce::ProgressBar bar { updater.progressRef() };
+    juce::TextButton check, install, logBtn;
+    Ui::Row *progressRow = nullptr, *installRow = nullptr, *notesRow = nullptr;
+    Ui::Card* notesCard = nullptr;
+};
+
+// ================================================================ Hauptfenster mit Seitenleiste
+class MainComponent : public juce::Component, private juce::ChangeListener
+{
+public:
+    MainComponent (AppSettings& s, std::function<void()> launch, std::function<void()> testSplash,
+                   std::function<void()> overlayChanged, std::function<void()> overlayPreview)
+        : settings (s),
+          start (s, updater, launch, testSplash, [this] { updateNow(); }), splash (s, testSplash),
+          overlay (s, std::move (overlayChanged), std::move (overlayPreview)),
+          look (s), nano (s), updates (s, updater, [this] { updateNow(); })
+    {
+        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "Updates" };
+        pages = { &start, &splash, &look, &nano, &overlay, &updates };
+        for (int i = 0; i < 6; ++i)
+        {
+            auto* b = nav.add (new NavButton (de (names[i])));
+            b->onClick = [this, i] { show (i); };
+            addAndMakeVisible (b);
+            addChildComponent (pages[(size_t) i]);
+        }
+        show (0);
+        setSize (1180, 780);
+        disableWheel (*this);
+
+        // Beim Start leise nach Updates suchen
+        updater.setLastCheck (juce::Time (settings.updateLastCheck));
+        updater.addChangeListener (this);
+        juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe != nullptr) safe->updater.checkNow();
+        });
+    }
+
+    ~MainComponent() override { updater.removeChangeListener (this); }
+
+    // "Jetzt aktualisieren": herunterladen, pruefen, nachfragen, installieren
+    void updateNow()
+    {
+        show (5);
+        installWhenReady = true;
+        if (updater.getState() == Updater::State::ready) changeListenerCallback (&updater);
+        else updater.download();
+    }
+
+    // Mausrad scrollt die Seite, statt Regler oder Auswahlfelder zu verstellen
+    static void disableWheel (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* s = dynamic_cast<juce::Slider*> (child)) s->setScrollWheelEnabled (false);
+            if (auto* b = dynamic_cast<juce::ComboBox*> (child)) b->setScrollWheelEnabled (false);
+            disableWheel (*child);
+        }
+    }
+
+    void refresh() { start.refresh(); }
+
+    void show (int index)
+    {
+        for (int i = 0; i < (int) pages.size(); ++i)
+        {
+            pages[(size_t) i]->setVisible (i == index);
+            nav[i]->selected = i == index;
+            nav[i]->repaint();
+        }
+        if (index == 0) start.refresh();
+        if (index == 4) overlay.refresh();
+        if (index == 5) updates.refresh();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (Theme::bg);
+        auto side = getLocalBounds().removeFromLeft (sidebarWidth);
+        g.setColour (Theme::sidebar);
+        g.fillRect (side);
+        g.setColour (Theme::line);
+        g.fillRect (side.getRight() - 1, 0, 1, getHeight());
+        auto logoArea = side.reduced (22, 0).withHeight (60).withY (24).toFloat();
+        g.drawImage (Theme::logo(), logoArea, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+        g.setColour (Theme::dim);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText ("FL TOOL", side.getX() + 24, 86, side.getWidth() - 40, 16, juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (11.5f));
+        g.drawText ("Version " + juce::JUCEApplication::getInstance()->getApplicationVersion(),
+                    side.getX() + 24, getHeight() - 34, side.getWidth() - 40, 16, juce::Justification::centredLeft);
+    }
+
+    // festes Wasserzeichen auch im Launcher
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().removeFromBottom (26.0f).removeFromRight (140.0f);
+        g.setOpacity (0.2f);
+        g.drawImage (Theme::logo(), r.reduced (12.0f, 6.0f), juce::RectanglePlacement::xRight | juce::RectanglePlacement::yBottom);
+        g.setOpacity (1.0f);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        auto side = r.removeFromLeft (sidebarWidth);
+        side.removeFromTop (124);
+        for (int i = 0; i < nav.size(); ++i)
+        {
+            if (i == 5) side.removeFromTop (16);              // Updates etwas abgesetzt
+            nav[i]->setBounds (side.removeFromTop (40).reduced (12, 2));
+        }
+        for (auto* p : pages) p->setBounds (r);
+    }
+
+private:
+    struct NavButton : juce::Button
+    {
+        explicit NavButton (const juce::String& t) : juce::Button (t) {}
+        void paintButton (juce::Graphics& g, bool over, bool) override
+        {
+            auto r = getLocalBounds().toFloat();
+            if (selected || over)
+            {
+                g.setColour (selected ? Theme::control : Theme::control.withAlpha (0.5f));
+                g.fillRoundedRectangle (r, 7.0f);
+            }
+            if (selected)
+            {
+                g.setColour (Theme::red);
+                g.fillRoundedRectangle (r.getX() + 2, r.getCentreY() - 8, 3, 16, 1.5f);
+            }
+            g.setColour (selected ? Theme::chrome : Theme::dim);
+            g.setFont (juce::FontOptions (14.0f, selected ? juce::Font::bold : juce::Font::plain));
+            g.drawText (getButtonText(), r.withTrimmedLeft (16), juce::Justification::centredLeft);
+            if (badge)
+            {
+                g.setColour (Theme::red);
+                g.fillEllipse (r.getRight() - 20, r.getCentreY() - 4, 8, 8);
+            }
+        }
+        bool selected = false, badge = false;
+    };
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        settings.updateLastCheck = updater.getLastCheck().toMilliseconds();
+        settings.save();
+        nav[5]->badge = updater.updateAvailable();
+        nav[5]->repaint();
+        if (start.isVisible()) start.refresh();
+
+        if (installWhenReady && updater.getState() == Updater::State::ready)
+        {
+            installWhenReady = false;
+            auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::NoIcon,
+                               de ("Update installieren?"),
+                               de ("Version ") + updater.getRelease().version + de (" ist bereit. Das FL Tool wird dafür kurz geschlossen und startet danach neu."),
+                               "Installieren", "Abbrechen", this);
+            juce::AlertWindow::showAsync (options, [this] (int result)
+            {
+                if (result != 1) return;
+                auto r = updater.install();
+                if (r.wasOk()) juce::JUCEApplication::getInstance()->systemRequestedQuit();
+                else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "Update", r.getErrorMessage());
+            });
+        }
+        if (installWhenReady && (updater.getState() == Updater::State::error || updater.getState() == Updater::State::offline))
+            installWhenReady = false;
+    }
+
+    static constexpr int sidebarWidth = 210;
+    AppSettings& settings;
+    Updater updater;
+    bool installWhenReady = false;
+    StartPage start;
+    SplashPage splash;
+    OverlayPage overlay;
+    ThemePage look;
+    NanoPage nano;
+    UpdatesPage updates;
+    std::vector<juce::Component*> pages;
+    juce::OwnedArray<NavButton> nav;
+    juce::TooltipWindow tips { this, 500 };
+};

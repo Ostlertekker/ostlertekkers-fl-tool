@@ -1,0 +1,603 @@
+#pragma once
+#include <JuceHeader.h>
+#include "AppSettings.h"
+#include "FLTheme.h"
+#include "Theme.h"
+#include "Text.h"
+#include "ThemePreview.h"
+#include "Media.h"
+#include "Ui.h"
+
+// Farbfeld: Klick oeffnet einen Farbwaehler
+class ColourField : public juce::Component, private juce::ChangeListener
+{
+public:
+    ColourField (const juce::String& title, juce::Colour& target, std::function<void()> changed)
+        : name (title), colour (target), onChange (std::move (changed)) {}
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        auto sw = r.removeFromLeft (r.getHeight() * 1.6f).reduced (2.0f);
+        g.setColour (colour);
+        g.fillRoundedRectangle (sw, 3.0f);
+        g.setColour (isMouseOver() ? Theme::chrome : Theme::line.brighter (0.4f));
+        g.drawRoundedRectangle (sw, 3.0f, 1.0f);
+        g.setColour (Theme::dim);
+        g.setFont (juce::FontOptions (12.0f));
+        g.drawText (name, r.withTrimmedLeft (6), juce::Justification::centredLeft, true);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        auto sel = std::make_unique<juce::ColourSelector> (juce::ColourSelector::showColourAtTop
+                                                           | juce::ColourSelector::showSliders
+                                                           | juce::ColourSelector::showColourspace);
+        sel->setName (name);
+        sel->setCurrentColour (colour);
+        sel->setSize (300, 380);
+        sel->setColour (juce::ColourSelector::backgroundColourId, Theme::panel);
+        sel->addChangeListener (this);
+        juce::CallOutBox::launchAsynchronously (std::move (sel), getScreenBounds(), nullptr);
+    }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster* source) override
+    {
+        if (auto* sel = dynamic_cast<juce::ColourSelector*> (source))
+        {
+            colour = sel->getCurrentColour().withAlpha (1.0f);
+            repaint();
+            if (onChange) onChange();
+        }
+    }
+
+    juce::String name;
+    juce::Colour& colour;
+    std::function<void()> onChange;
+};
+
+// Inhalt der Einstellungsliste links (scrollbar)
+class ThemeControls : public juce::Component
+{
+public:
+    using F = ThemeFocus;
+
+    ThemeControls (FLTheme& t, std::function<void()> changed, std::function<void (const ThemeFocus&)> focused)
+        : theme (t), onChange (std::move (changed)), onFocus (std::move (focused))
+    {
+        addHeading ("GRUNDEINSTELLUNG (wie die Regler im FL-Theme-Editor)");
+        addIntSlider ("Farbton (Hue)", theme.hue, -128, 128, { F::overview, F::none, 0, de ("Farbton (ganze Oberfläche)") });
+        addIntSlider (de ("Sättigung (Saturation)"), theme.saturation, -128, 128, { F::overview, F::none, 0, de ("Sättigung (ganze Oberfläche)") });
+        addIntSlider ("Helligkeit (Lightness)", theme.lightness, -128, 128, { F::overview, F::none, 0, de ("Helligkeit (ganze Oberfläche)") });
+        addIntSlider ("Kontrast (Contrast)", theme.contrast, -128, 128, { F::overview, F::none, 0, "Kontrast zwischen den Bereichen" });
+        addIntSlider (de ("Textstärke (Text)"), theme.text, -128, 128, { F::toolbar, F::text, 0, de ("Textstärke") });
+
+        addHeading ("FARBEN");
+        addColour ("Auswahl (Selection)", theme.selected, { F::mixer, F::selected, 0, de ("Auswahl – ausgewählter Mixer-Kanal / Track") });
+        addColour ("Highlight / Buttons", theme.highlight, { F::toolbar, F::highlightButton, 0, "Highlight der Buttons" });
+        addColour ("Mute-LEDs", theme.mute, { F::rack, F::mute, 0, "Mute-LEDs (stummer Kanal)" });
+        addColour ("Option-LEDs", theme.option, { F::rack, F::option, 0, de ("Option-LEDs (aktive Kanäle)") });
+        addColour ("Steps (gerade)", theme.stepEven, { F::rack, F::stepsEven, 0, "Steps 1-4 und 9-12" });
+        addColour ("Steps (ungerade)", theme.stepOdd, { F::rack, F::stepsOdd, 0, "Steps 5-8 und 13-16" });
+        addColour ("Textfarbe", theme.textColour, { F::toolbar, F::text, 0, "Textfarbe" });
+        addColour ("Hintergrundfarbe", theme.backColour, { F::playlist, F::background, 0, "Hintergrundfarbe" });
+
+        addHeading (de ("METER (leise → laut)"));
+        for (int i = 0; i < 6; ++i)
+            addColour ("Meter " + juce::String (i + 1), theme.meters[i],
+                       { F::mixer, F::meter, i, "Meter-Farbe " + juce::String (i + 1) + (i == 0 ? " (leise)" : i == 5 ? " (laut)" : "") });
+
+        addHeading (de ("WELLENFORM-FARBEN (in FL: General Settings → Colorful waveforms: Color map)"));
+        for (int i = 0; i < 6; ++i)
+            addColour (de ("Wellenform ") + juce::String (i + 1), theme.waveColours[i],
+                       { F::waveform, F::wave, i, "Wellenform-Farbe " + juce::String (i + 1) });
+        for (int i = 0; i < 6; ++i)
+            addFloatSlider (de ("Position Wellenform ") + juce::String (i + 1), theme.waveSpots[i],
+                            { F::waveform, F::wave, i, "Position von Wellenform-Farbe " + juce::String (i + 1) });
+
+        addHeading ("RASTER");
+        struct G { const char* label; FLTheme::Grid* grid; F::Scene scene; };
+        for (auto& gr : { G { "Piano Roll", &theme.pianoRoll, F::pianoRoll }, G { "Playlist", &theme.playlist, F::playlist },
+                          G { "Event-Editor", &theme.eventEditor, F::eventEditor } })
+        {
+            juce::String l (gr.label);
+            ThemeFocus f { gr.scene, F::grid, 0, "Raster " + l };
+            addColour (l + ": Rasterfarbe", gr.grid->back, f);
+            addToggle (l + ": eigene Rasterfarbe benutzen", gr.grid->custom, f);
+            addIntSlider (l + ": Raster-Kontrast", gr.grid->contrast, 0, 100, f);
+        }
+
+        addHeading ("OPTIONEN");
+        addToggle ("Light Mode", theme.lightMode, { F::overview, F::none, 0, "Light Mode" });
+        addToggle (de ("Audio- und Automation-Clips nutzen Notenfarben"), theme.clipsUseNoteColours,
+                   { F::playlist, F::clips, 0, "Clip-Farben" });
+        layout();
+    }
+
+    void refresh()
+    {
+        for (auto& r : refreshers) r();
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (Theme::chrome);
+        g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        for (auto& h : headings) g.drawText (h.first, h.second, juce::Justification::bottomLeft, true);
+    }
+
+    void resized() override { layout(); }
+
+private:
+    struct Item { juce::Component* comp; int height; bool halfWidth; };
+
+    void addHeading (const juce::String& t) { items.push_back ({ nullptr, 30, false }); headingTexts.add (t); }
+
+    // Meldet bei Hover / Klick / Ziehen, was bearbeitet wird
+    struct FocusRelay : juce::MouseListener
+    {
+        FocusRelay (ThemeFocus f, std::function<void (const ThemeFocus&)>& cb) : focus (std::move (f)), callback (cb) {}
+        void mouseEnter (const juce::MouseEvent&) override { if (callback) callback (focus); }
+        void mouseDown (const juce::MouseEvent&) override  { if (callback) callback (focus); }
+        ThemeFocus focus;
+        std::function<void (const ThemeFocus&)>& callback;
+    };
+
+    void watch (juce::Component* c, const ThemeFocus& f)
+    {
+        auto* relay = relays.add (new FocusRelay (f, onFocus));
+        c->addMouseListener (relay, true);
+    }
+
+    void touched (const ThemeFocus& f)
+    {
+        if (onFocus) onFocus (f);
+        if (onChange) onChange();
+    }
+
+    void addIntSlider (const juce::String& label, int& value, int lo, int hi, ThemeFocus f)
+    {
+        auto* box = new SliderBox (label);
+        owned.add (box);
+        box->slider.setRange (lo, hi, 1);
+        box->slider.setValue (value, juce::dontSendNotification);
+        box->slider.onValueChange = [this, box, &value, f] { value = (int) box->slider.getValue(); touched (f); };
+        watch (box, f);
+        refreshers.push_back ([box, &value] { box->slider.setValue (value, juce::dontSendNotification); });
+        add (box, 42, false);
+    }
+
+    void addFloatSlider (const juce::String& label, float& value, ThemeFocus f)
+    {
+        auto* box = new SliderBox (label);
+        owned.add (box);
+        box->slider.setRange (0.0, 1.0, 0.005);
+        box->slider.setValue (value, juce::dontSendNotification);
+        box->slider.onValueChange = [this, box, &value, f] { value = (float) box->slider.getValue(); touched (f); };
+        watch (box, f);
+        refreshers.push_back ([box, &value] { box->slider.setValue (value, juce::dontSendNotification); });
+        add (box, 42, true);
+    }
+
+    void addColour (const juce::String& label, juce::Colour& c, ThemeFocus focus)
+    {
+        auto* f = new ColourField (label, c, [this, focus] { touched (focus); });
+        owned.add (f);
+        watch (f, focus);
+        refreshers.push_back ([f] { f->repaint(); });
+        add (f, 26, true);
+    }
+
+    void addToggle (const juce::String& label, bool& value, ThemeFocus f)
+    {
+        auto* t = new juce::ToggleButton (label);
+        owned.add (t);
+        t->setToggleState (value, juce::dontSendNotification);
+        t->onClick = [this, t, &value, f] { value = t->getToggleState(); touched (f); };
+        watch (t, f);
+        refreshers.push_back ([t, &value] { t->setToggleState (value, juce::dontSendNotification); });
+        add (t, 26, false);
+    }
+
+    void add (juce::Component* c, int h, bool half)
+    {
+        addAndMakeVisible (c);
+        items.push_back ({ c, h, half });
+    }
+
+    void layout()
+    {
+        headings.clear();
+        int w = juce::jmax (300, getWidth() - 12);
+        int y = 4, col = 0, headingIndex = 0;
+        for (auto& it : items)
+        {
+            if (it.comp == nullptr)
+            {
+                if (col == 1) { y += 28; col = 0; }
+                headings.push_back ({ headingTexts[headingIndex++], { 0, y, w, it.height - 6 } });
+                y += it.height;
+                continue;
+            }
+            if (it.halfWidth)
+            {
+                int hw = (w - 12) / 2;
+                it.comp->setBounds (col == 0 ? 0 : hw + 12, y, hw, it.height);
+                if (col == 1) { y += it.height + 4; col = 0; } else col = 1;
+            }
+            else
+            {
+                if (col == 1) { y += it.height + 4; col = 0; }
+                it.comp->setBounds (0, y, w, it.height);
+                y += it.height + 4;
+            }
+        }
+        if (col == 1) y += 30;
+        setSize (getWidth(), y + 10);
+    }
+
+    struct SliderBox : juce::Component
+    {
+        explicit SliderBox (const juce::String& t)
+        {
+            label.setText (t, juce::dontSendNotification);
+            label.setFont (juce::FontOptions (12.0f));
+            label.setColour (juce::Label::textColourId, Theme::dim);
+            slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 18);
+            addAndMakeVisible (label);
+            addAndMakeVisible (slider);
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            label.setBounds (r.removeFromTop (16));
+            slider.setBounds (r);
+        }
+        juce::Label label;
+        juce::Slider slider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    };
+
+    FLTheme& theme;
+    std::function<void()> onChange;
+    std::function<void (const ThemeFocus&)> onFocus;
+    juce::OwnedArray<FocusRelay> relays;           // vor owned: wird nach den Komponenten geloescht
+    juce::OwnedArray<juce::Component> owned;
+    std::vector<Item> items;
+    juce::StringArray headingTexts;
+    std::vector<std::pair<juce::String, juce::Rectangle<int>>> headings;
+    std::vector<std::function<void()>> refreshers;
+};
+
+// Farbfeld als Bedienelement in einer Zeile: Farbe + Hex-Wert, Klick oeffnet Farbwaehler
+class SwatchButton : public juce::Component, private juce::ChangeListener
+{
+public:
+    SwatchButton (std::function<juce::Colour()> getter, std::function<void (juce::Colour)> setter)
+        : get (std::move (getter)), set (std::move (setter)) { setSize (150, 30); }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (isMouseOver() ? Theme::control.brighter (0.08f) : Theme::control);
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (Theme::line.brighter (0.1f));
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        auto sw = r.reduced (5.0f).removeFromLeft (r.getHeight() - 10.0f);
+        g.setColour (get());
+        g.fillRoundedRectangle (sw, 4.0f);
+        g.setColour (Theme::dim);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText ("#" + get().toDisplayString (false), r.withTrimmedLeft (sw.getRight() + 4), juce::Justification::centredLeft);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); if (onHover) onHover(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        auto sel = std::make_unique<juce::ColourSelector> (juce::ColourSelector::showColourAtTop
+                                                           | juce::ColourSelector::showSliders
+                                                           | juce::ColourSelector::showColourspace);
+        sel->setCurrentColour (get());
+        sel->setSize (300, 380);
+        sel->setColour (juce::ColourSelector::backgroundColourId, Theme::panel);
+        sel->addChangeListener (this);
+        juce::CallOutBox::launchAsynchronously (std::move (sel), getScreenBounds(), nullptr);
+    }
+
+    std::function<void()> onHover;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster* source) override
+    {
+        if (auto* sel = dynamic_cast<juce::ColourSelector*> (source))
+        {
+            set (sel->getCurrentColour().withAlpha (1.0f));
+            repaint();
+        }
+    }
+
+    std::function<juce::Colour()> get;
+    std::function<void (juce::Colour)> set;
+};
+
+// ================================================================ FL-DESIGN
+class ThemePage : public Ui::Page, private juce::Timer
+{
+public:
+    explicit ThemePage (AppSettings& s)
+        : Ui::Page ("FL-Design", de ("Farben und Hintergrund für FL Studio. Wird als FL-Theme gespeichert.")),
+          settings (s), preview (s.theme),
+          controls (s.theme, [this] { changed(); }, [this] (const ThemeFocus& f) { preview.setFocus (f); })
+    {
+        auto& t = settings.theme;
+        using F = ThemeFocus;
+
+        // --- Vorlage
+        auto& tpl = form.section ("Vorlage");
+        presetBox.addItemList (FLTheme::presetNames(), 1);
+        presetBox.setTextWhenNothingSelected (de ("Eigene Einstellungen"));
+        tpl.add ("Vorlage", {}, &presetBox, 240);
+        tpl.add ("Name", de ("So heißt das Theme in FL."), &nameEdit, 240);
+        tpl.add ("Vorhandenes Theme", de ("Eine .flstheme-Datei öffnen und weiter bearbeiten."), &loadBtn, 140);
+
+        // --- Farben (einfach)
+        auto& col = form.section ("Farben");
+        accent = std::make_unique<SwatchButton> ([&t] { return t.selected; },
+                                                 [this, &t] (juce::Colour c) { t.selected = t.mute = t.stepEven = c; changed(); });
+        second = std::make_unique<SwatchButton> ([&t] { return t.highlight; },
+                                                 [this, &t] (juce::Colour c) { t.highlight = t.option = t.stepOdd = c; changed(); });
+        textCol = std::make_unique<SwatchButton> ([&t] { return t.textColour; },
+                                                  [this, &t] (juce::Colour c) { t.textColour = c; changed(); });
+        accent->onHover = [this] { preview.setFocus ({ F::rack, F::stepsEven, 0, "Akzentfarbe" }); };
+        second->onHover = [this] { preview.setFocus ({ F::toolbar, F::highlightButton, 0, "Zweitfarbe" }); };
+        textCol->onHover = [this] { preview.setFocus ({ F::toolbar, F::text, 0, "Textfarbe" }); };
+        col.add ("Akzentfarbe", de ("Auswahl, Mute-LEDs und Steps"), accent.get(), 150);
+        col.add ("Zweitfarbe", "Buttons, Option-LEDs und jeder zweite Step-Block", second.get(), 150);
+        col.add ("Textfarbe", {}, textCol.get(), 150);
+        col.add ("Helligkeit", {}, &lightness, 260);
+        col.add ("Kontrast", {}, &contrast, 260);
+
+        // --- Hintergrund
+        auto& bg = form.section ("Hintergrund in FL");
+        bgBox.addItemList ({ "Logo auf dunklem Grund", "Logo auf Schwarz", "Logo leuchtend", "Eigenes Bild",
+                             "Nur Farbe", "Video oder GIF", "Link" }, 1);
+        bg.add ("Art", {}, &bgBox, 240);
+        bgFileRow = bg.add ("Datei", {}, &bgFile, 300);
+        bgLinkRow = bg.add ("Link", Media::supportedLinksText(), &bgLink, 0);
+        bgNoteRow = bg.add ("Hinweis", {}, nullptr, 0);
+
+        // --- Erweitert
+        auto& adv = form.section ("Erweitert");
+        adv.add ("Alle Einstellungen zeigen", "Meter, Wellenformen, Raster, einzelne Farben, Light Mode.", &showAll, 44);
+        advancedRow = dynamic_cast<Ui::Row*> (adv.addCustom (&controls, 400)->getParentComponent());
+
+        // --- Projektvorlagen
+        auto& prj = form.section ("Projektvorlagen");
+        prj.add ("Projekt als Vorlage", de ("Ein .flp-Projekt hinzufügen. In FL unter File → New from template."), &templateBtn, 140);
+
+        // --- rechte Spalte
+        install.setButtonText (de ("In FL übernehmen"));
+        install.getProperties().set ("hot", true);
+        Ui::caption (hint, 12.5f);
+        Ui::caption (status, 12.5f, Theme::chrome);
+        addAndMakeVisible (preview);
+        addAndMakeVisible (install);
+        addAndMakeVisible (hint);
+        addAndMakeVisible (status);
+
+        // --- Verhalten
+        presetBox.onChange = [this]
+        {
+            if (presetBox.getSelectedId() <= 0) return;
+            auto keepImage = settings.theme.backgroundImage;
+            auto keepMedia = settings.theme.backgroundMediaFile;
+            auto keepLink = settings.theme.backgroundLink;
+            settings.theme = FLTheme::preset (presetBox.getSelectedId() - 1);
+            settings.theme.backgroundImage = keepImage;
+            settings.theme.backgroundMediaFile = keepMedia;
+            settings.theme.backgroundLink = keepLink;
+            refreshAll();
+            changed();
+        };
+        nameEdit.setInputRestrictions (40);
+        nameEdit.onTextChange = [this] { settings.theme.name = nameEdit.getText(); changed (false); };
+        loadBtn.setButtonText (de ("Öffnen …"));
+        loadBtn.onClick = [this] { loadTheme(); };
+        for (auto* sl : { &lightness, &contrast })
+        {
+            sl->setSliderStyle (juce::Slider::LinearHorizontal);
+            sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+            sl->setRange (-128, 128, 1);
+        }
+        lightness.onValueChange = [this] { settings.theme.lightness = (int) lightness.getValue(); preview.setFocus ({ ThemeFocus::overview, ThemeFocus::none, 0, "Helligkeit" }); controls.refresh(); changed(); };
+        contrast.onValueChange = [this] { settings.theme.contrast = (int) contrast.getValue(); preview.setFocus ({ ThemeFocus::overview, ThemeFocus::none, 0, "Kontrast" }); controls.refresh(); changed(); };
+
+        bgBox.onChange = [this]
+        {
+            settings.theme.backgroundSource = bgBox.getSelectedId() - 1;
+            preview.setFocus ({ ThemeFocus::playlist, ThemeFocus::background, 0, "Hintergrund in FL" });
+           #if JUCE_MAC
+            if (settings.theme.backgroundSource >= 5) { settings.overlay.mediaOn = true; settings.overlay.mediaSource = 2; }
+           #endif
+            if (settings.theme.backgroundSource == 3 && ! settings.theme.backgroundImage.existsAsFile()) pickBackground();
+            if (settings.theme.backgroundSource == 5 && ! juce::File (settings.theme.backgroundMediaFile).existsAsFile()) pickBackground();
+            refreshAll();
+            changed();
+        };
+        bgFile.button.onClick = [this] { pickBackground(); };
+        bgLink.setTextToShowWhenEmpty ("https://", Theme::dim);
+        bgLink.onTextChange = [this] { settings.theme.backgroundLink = bgLink.getText().trim(); Media::markLink (bgLink); changed(); };
+
+        showAll.onClick = [this] { refreshAll(); };
+        install.onClick = [this] { installNow(); };
+        templateBtn.setButtonText (de ("Hinzufügen …"));
+        templateBtn.onClick = [this] { installTemplate(); };
+
+        refreshAll();
+    }
+
+    void resized() override
+    {
+        Ui::Page::resized();
+        auto right = getLocalBounds().withTrimmedTop (96).withTrimmedBottom (24).removeFromRight (rightWidth()).withTrimmedRight (32);
+        preview.setBounds (right.removeFromTop ((int) (right.getWidth() * 0.66f)));
+        right.removeFromTop (16);
+        install.setBounds (right.removeFromTop (46));
+        right.removeFromTop (10);
+        hint.setBounds (right.removeFromTop (70));
+        status.setBounds (right.removeFromTop (60));
+    }
+
+private:
+    // Vorschau-Spalte waechst und schrumpft mit dem Fenster
+    int rightWidth() const { return juce::jlimit (330, 500, (int) (getWidth() * 0.42f)); }
+
+    juce::Rectangle<int> contentArea() const override
+    {
+        return getLocalBounds().withTrimmedTop (96).withTrimmedLeft (32).withTrimmedRight (rightWidth() + 6).withTrimmedBottom (8);
+    }
+
+    void refreshAll()
+    {
+        auto& t = settings.theme;
+        nameEdit.setText (t.name, false);
+        lightness.setValue (t.lightness, juce::dontSendNotification);
+        contrast.setValue (t.contrast, juce::dontSendNotification);
+        bgBox.setSelectedId (t.backgroundSource + 1, juce::dontSendNotification);
+        int src = t.backgroundSource;
+        bgFileRow->setVisible (src == 3 || src == 5);
+        bgLinkRow->setVisible (src == 6);
+        if (src == 3) bgFile.name.setText (t.backgroundImage.existsAsFile() ? t.backgroundImage.getFileName() : "Kein Bild", juce::dontSendNotification);
+        if (src == 5) bgFile.name.setText (juce::File (t.backgroundMediaFile).existsAsFile() ? juce::File (t.backgroundMediaFile).getFileName()
+                                                                                             : "Keine Datei", juce::dontSendNotification);
+        bgLink.setText (t.backgroundLink, false);
+        Media::markLink (bgLink);
+        bgNoteRow->setVisible (src >= 5);
+       #if JUCE_WINDOWS
+        bgNoteRow->setDescription (de ("In FL: View → Background → Set dynamic wallpaper / HTML document → die index.html aus dem Theme-Ordner wählen."));
+       #else
+        bgNoteRow->setDescription (de ("FL für Mac zeigt hier ein Standbild. Das Video spielt das FL Tool über FL ab (siehe „Über FL“)."));
+       #endif
+        hint.setText (de ("Danach in FL: Options → Theme (F10) → Theme anklicken → Accept.\n"
+                          "Nach Änderungen dort einmal neu anklicken."), juce::dontSendNotification);
+        accent->repaint(); second->repaint(); textCol->repaint();
+        controls.refresh();
+        advancedRow->setVisible (showAll.getToggleState());
+        preview.refreshBackground();
+        updateAdvancedHeight();
+    }
+
+    void updateAdvancedHeight()
+    {
+        int w = juce::jmax (300, contentArea().getWidth() - 14 - 32);
+        controls.setSize (w, controls.getHeight());
+        advancedRow->height = controls.getHeight() + 20;
+        relayout();
+    }
+
+    void changed (bool background = true)
+    {
+        presetDirty = true;
+        pendingBackground = pendingBackground || background;
+        accent->repaint(); second->repaint(); textCol->repaint();
+        preview.repaint();
+        startTimer (250);
+    }
+
+    void timerCallback() override
+    {
+        stopTimer();
+        if (pendingBackground) preview.refreshBackground();
+        pendingBackground = false;
+        settings.save();
+    }
+
+    void installNow()
+    {
+        settings.save();
+        auto result = settings.theme.install (mainSize());
+        status.setColour (juce::Label::textColourId, result.wasOk() ? Theme::ok : Theme::warn);
+        status.setText (result.wasOk() ? de ("✓ „") + settings.theme.name + de ("“ ist jetzt in FL verfügbar.") : result.getErrorMessage(),
+                        juce::dontSendNotification);
+    }
+
+    static juce::Point<int> mainSize()
+    {
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            return { juce::roundToInt (d->totalArea.getWidth() * d->scale), juce::roundToInt (d->totalArea.getHeight() * d->scale) };
+        return { 1920, 1080 };
+    }
+
+    void pickBackground()
+    {
+        bool video = settings.theme.backgroundSource == 5;
+        chooser = std::make_unique<juce::FileChooser> (video ? de ("Video oder GIF wählen") : de ("Bild wählen"),
+                     juce::File::getSpecialLocation (video ? juce::File::userMoviesDirectory : juce::File::userPicturesDirectory),
+                     video ? "*.mp4;*.mov;*.m4v;*.webm;*.gif" : "*.png;*.jpg;*.jpeg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this, video] (const juce::FileChooser& fc)
+            {
+                if (! fc.getResult().existsAsFile()) return;
+                if (video) settings.theme.backgroundMediaFile = fc.getResult().getFullPathName();
+                else       settings.theme.backgroundImage = fc.getResult();
+                refreshAll();
+                changed();
+            });
+    }
+
+    void loadTheme()
+    {
+        chooser = std::make_unique<juce::FileChooser> (de ("Theme öffnen"), FLTheme::themeFolder(), "*.flstheme");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                auto f = fc.getResult();
+                if (! f.existsAsFile()) return;
+                settings.theme.fromFileText (f.loadFileAsString());
+                settings.theme.name = f.getFileNameWithoutExtension();
+                presetBox.setSelectedId (0, juce::dontSendNotification);
+                refreshAll();
+                changed();
+            });
+    }
+
+    void installTemplate()
+    {
+        chooser = std::make_unique<juce::FileChooser> (de ("Projekt wählen"),
+                     juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.flp");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                auto src = fc.getResult();
+                if (! src.existsAsFile()) return;
+                auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                               .getChildFile ("Image-Line/FL Studio/Projects/Templates").getChildFile (src.getFileNameWithoutExtension());
+                dir.createDirectory();
+                bool ok = src.copyFileTo (dir.getChildFile (src.getFileName()));
+                status.setColour (juce::Label::textColourId, ok ? Theme::ok : Theme::warn);
+                status.setText (ok ? de ("✓ Vorlage „") + src.getFileNameWithoutExtension() + de ("“ hinzugefügt.")
+                                   : de ("Konnte die Vorlage nicht kopieren."), juce::dontSendNotification);
+            });
+    }
+
+    AppSettings& settings;
+    ThemePreview preview;
+    ThemeControls controls;
+    juce::ComboBox presetBox, bgBox;
+    juce::TextEditor nameEdit, bgLink;
+    juce::TextButton loadBtn, install, templateBtn;
+    std::unique_ptr<SwatchButton> accent, second, textCol;
+    juce::Slider lightness, contrast;
+    Ui::FilePickRow bgFile;
+    juce::ToggleButton showAll;
+    juce::Label hint, status;
+    Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr;
+    bool pendingBackground = false, presetDirty = false;
+    std::unique_ptr<juce::FileChooser> chooser;
+};

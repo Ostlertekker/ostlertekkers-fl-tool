@@ -1,0 +1,364 @@
+#pragma once
+#include <JuceHeader.h>
+#include "Theme.h"
+#include "Text.h"
+#include "Media.h"
+#include "LocalServer.h"
+#include <array>
+
+// FL-Studio-Theme (.flstheme): Textdatei mit Key=Value, UTF-8 mit BOM, CRLF.
+// Farben sind Delphi-Farbwerte: unterste 24 Bit = Blau/Gruen/Rot, oberstes Byte meist FF.
+// Aufbau wie in echten FL-Themes (z. B. dem Dracula-Theme fuer FL Studio 21).
+struct FLTheme
+{
+    juce::String name = "OSTLERTEKKER";
+
+    int hue = 0, saturation = 0, lightness = 0, contrast = 0, text = 0;     // Regler -128 .. 128
+    juce::Colour selected, highlight, mute, option, stepEven, stepOdd, textColour;
+    juce::Colour meters[6];
+    juce::Colour waveColours[6];
+    float waveSpots[6] { 0.0f, 0.15f, 0.3f, 0.475f, 0.9f, 1.0f };
+    struct Grid { juce::Colour back; bool custom = false; int contrast = 100; };
+    Grid pianoRoll, playlist, eventEditor;
+    bool lightMode = false, clipsUseNoteColours = true;
+    juce::Colour backColour { juce::Colours::black };
+
+    // Hintergrund: 0-2 Logo-Wallpaper (Oel, Schwarz, Pink), 3 eigenes Bild, 4 nur Farbe,
+    // 5 Video/GIF-Datei, 6 Link (YouTube, Vimeo, Giphy, direkte mp4/gif-Links)
+    int backgroundSource = 0;
+    juce::File backgroundImage;
+    juce::String backgroundMediaFile, backgroundLink;
+
+    bool hasMovingBackground() const { return backgroundMediaSource().isNotEmpty(); }
+
+    juce::String backgroundMediaSource() const
+    {
+        if (backgroundSource == 5 && juce::File (backgroundMediaFile).existsAsFile()) return backgroundMediaFile;
+        if (backgroundSource == 6 && backgroundLink.trim().isNotEmpty()) return backgroundLink.trim();
+        return {};
+    }
+
+    struct Blank {};
+    explicit FLTheme (Blank) {}
+    FLTheme() { *this = preset (0); }
+
+    static juce::StringArray presetNames()
+    {
+        return { "OSTLERTEKKER Pink", "Blutrot", "Chrome", "Toxic Green", "Eisblau", "Lila Rave" };
+    }
+
+    static FLTheme preset (int index)
+    {
+        FLTheme t { Blank{} };
+        auto c = [] (juce::uint32 rgb) { return juce::Colour (0xff000000 | rgb); };
+        auto fill = [&] (juce::uint32 a, juce::uint32 b, juce::uint32 cText, std::array<juce::uint32, 6> m,
+                         std::array<juce::uint32, 6> w, juce::uint32 grid)
+        {
+            t.selected = c (a); t.highlight = c (b); t.mute = c (a); t.option = c (b);
+            t.stepEven = c (a); t.stepOdd = c (b); t.textColour = c (cText);
+            for (int i = 0; i < 6; ++i) { t.meters[i] = c (m[(size_t) i]); t.waveColours[i] = c (w[(size_t) i]); }
+            for (auto* g : { &t.pianoRoll, &t.playlist, &t.eventEditor }) { g->back = c (grid); g->custom = true; }
+            t.pianoRoll.contrast = 60; t.playlist.contrast = 40; t.eventEditor.contrast = 60;
+        };
+        switch (index)
+        {
+            default:
+            case 0: // Pink + Chrome auf Schwarz
+                t.name = "OSTLERTEKKER"; t.hue = -10; t.saturation = -70; t.lightness = -80; t.contrast = 20; t.text = 10;
+                fill (0xe4066c, 0xd8dce3, 0xf2f2f5, { 0x5a0230, 0x9c0450, 0xe4066c, 0xff4d9e, 0xffb3d6, 0xffffff },
+                      { 0x7a0338, 0xe4066c, 0xff4d9e, 0xd8dce3, 0xffffff, 0xffb3d6 }, 0x0e0e12);
+                t.backgroundSource = 0; break;
+            case 1: // Blutrot
+                t.name = "OSTLERTEKKER Blutrot"; t.hue = 0; t.saturation = -40; t.lightness = -90; t.contrast = 25; t.text = 5;
+                fill (0xd0101e, 0xff5a3c, 0xf0e6e6, { 0x3a0508, 0x700a10, 0xb0101c, 0xd0101e, 0xff5a3c, 0xffd0c0 },
+                      { 0x500008, 0xb0101c, 0xff3030, 0xff8060, 0xffd0c0, 0xffffff }, 0x120608);
+                t.backgroundSource = 0; break;
+            case 2: // Chrome
+                t.name = "OSTLERTEKKER Chrome"; t.hue = 0; t.saturation = -128; t.lightness = -60; t.contrast = 35; t.text = 20;
+                fill (0xd8dce3, 0x8a8f99, 0xffffff, { 0x3a3d44, 0x5a5e66, 0x8a8f99, 0xb9bec8, 0xe9edf3, 0xffffff },
+                      { 0x4b4f58, 0x8a8f99, 0xb9bec8, 0xe9edf3, 0xffffff, 0xd8dce3 }, 0x141518);
+                t.backgroundSource = 1; break;
+            case 3: // Toxic Green
+                t.name = "OSTLERTEKKER Toxic"; t.hue = 40; t.saturation = -60; t.lightness = -95; t.contrast = 20; t.text = 0;
+                fill (0x39ff14, 0xb6ff00, 0xe8ffe0, { 0x0a3a05, 0x147010, 0x22b014, 0x39ff14, 0xb6ff00, 0xffff80 },
+                      { 0x0a5005, 0x22b014, 0x39ff14, 0xb6ff00, 0xffff80, 0xffffff }, 0x060c06);
+                t.backgroundSource = 1; break;
+            case 4: // Eisblau
+                t.name = "OSTLERTEKKER Ice"; t.hue = -60; t.saturation = -30; t.lightness = -85; t.contrast = 20; t.text = 10;
+                fill (0x1ad1ff, 0x9ce8ff, 0xeaf8ff, { 0x052a3a, 0x0a5070, 0x1090c0, 0x1ad1ff, 0x9ce8ff, 0xffffff },
+                      { 0x053050, 0x1090c0, 0x1ad1ff, 0x9ce8ff, 0xffffff, 0xd0f4ff }, 0x060a10);
+                t.backgroundSource = 1; break;
+            case 5: // Lila Rave
+                t.name = "OSTLERTEKKER Rave"; t.hue = 60; t.saturation = -20; t.lightness = -85; t.contrast = 25; t.text = 10;
+                fill (0x8a2be2, 0xe4066c, 0xf4ecff, { 0x200840, 0x401080, 0x8a2be2, 0xc060ff, 0xe4066c, 0xffffff },
+                      { 0x300a60, 0x8a2be2, 0xc060ff, 0xe4066c, 0xff80c0, 0xffffff }, 0x0c0614);
+                t.backgroundSource = 2; break;
+        }
+        t.backColour = juce::Colours::black;
+        return t;
+    }
+
+    // ---------- Kodierung der Farben
+    static juce::String encode (juce::Colour c, bool opaque)
+    {
+        juce::uint32 v = (opaque ? 0xff000000u : 0u) | ((juce::uint32) c.getBlue() << 16)
+                       | ((juce::uint32) c.getGreen() << 8) | (juce::uint32) c.getRed();
+        return juce::String ((juce::int32) v);
+    }
+
+    static juce::Colour decode (const juce::String& s)
+    {
+        auto v = (juce::uint32) (juce::int32) s.getLargeIntValue();
+        return juce::Colour ((juce::uint8) (v & 0xff), (juce::uint8) ((v >> 8) & 0xff), (juce::uint8) ((v >> 16) & 0xff));
+    }
+
+    // ---------- Datei schreiben
+    juce::String toFileText (const juce::String& backgroundPath, const juce::String& htmlPath = {}) const
+    {
+        juce::StringArray l;
+        auto add = [&l] (const char* k, const juce::String& v) { l.add (juce::String (k) + "=" + v); };
+        add ("Hue", juce::String (hue));
+        add ("Saturation", juce::String (saturation));
+        add ("Lightness", juce::String (lightness));
+        add ("Contrast", juce::String (contrast));
+        add ("Text", juce::String (text));
+        add ("Selected", encode (selected, true));
+        add ("Highlight", encode (highlight, true));
+        add ("Mute", encode (mute, true));
+        add ("Option", encode (option, true));
+        add ("StepEven", encode (stepEven, true));
+        add ("StepOdd", encode (stepOdd, true));
+        add ("Lightmode", lightMode ? "1" : "0");
+        add ("OverrideClips", clipsUseNoteColours ? "1" : "0");
+        add ("TextColor", encode (textColour, false));
+        for (int i = 0; i < 6; ++i)
+            l.add ("Meter" + juce::String (i) + "=" + encode (meters[i], true));
+        for (int i = 0; i < 6; ++i)
+        {
+            l.add ("WaveClr" + juce::String (i) + "=" + encode (waveColours[i], true));
+            l.add ("WaveSpc" + juce::String (i) + "=" + juce::String (waveSpots[i], 3).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
+        }
+        auto grid = [&] (const char* p, const Grid& g)
+        {
+            l.add (juce::String (p) + "Gridback=" + encode (g.back, false));
+            l.add (juce::String (p) + "GridCustom=" + (g.custom ? "1" : "0"));
+            l.add (juce::String (p) + "GridContrast=" + juce::String (g.contrast));
+        };
+        grid ("PR", pianoRoll);
+        grid ("PL", playlist);
+        grid ("EE", eventEditor);
+        add ("BackMode", "2");                         // 2 = Bild (wie in echten Themes)
+        add ("BackPicFilename", backgroundPath);
+        add ("BackHTMLFileName", htmlPath.isNotEmpty() ? htmlPath : juce::String ("Default.txt"));
+        add ("BackColor", encode (backColour, true));
+        return l.joinIntoString ("\r\n") + "\r\n";
+    }
+
+    // ---------- Datei lesen (eigene oder fremde Themes)
+    void fromFileText (const juce::String& content)
+    {
+        for (auto line : juce::StringArray::fromLines (content))
+        {
+            line = line.trim();
+            if (line.startsWithChar (0xfeff)) line = line.substring (1);
+            auto k = line.upToFirstOccurrenceOf ("=", false, false).trim();
+            auto v = line.fromFirstOccurrenceOf ("=", false, false).trim();
+            if (k.isEmpty()) continue;
+            auto num = [&] { return juce::jlimit (-128, 128, v.getIntValue()); };
+            if (k == "Hue") hue = num();               else if (k == "Saturation") saturation = num();
+            else if (k == "Lightness") lightness = num(); else if (k == "Contrast") contrast = num();
+            else if (k == "Text") text = num();
+            else if (k == "Selected") selected = decode (v);   else if (k == "Highlight") highlight = decode (v);
+            else if (k == "Mute") mute = decode (v);           else if (k == "Option") option = decode (v);
+            else if (k == "StepEven") stepEven = decode (v);   else if (k == "StepOdd") stepOdd = decode (v);
+            else if (k == "TextColor") textColour = decode (v);
+            else if (k == "Lightmode") lightMode = v == "1";
+            else if (k == "OverrideClips") clipsUseNoteColours = v == "1";
+            else if (k == "BackColor") backColour = decode (v);
+            else if (k.startsWith ("Meter")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 6) meters[i] = decode (v); }
+            else if (k.startsWith ("WaveClr")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 6) waveColours[i] = decode (v); }
+            else if (k.startsWith ("WaveSpc")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 6) waveSpots[i] = (float) v.getDoubleValue(); }
+            else
+            {
+                for (auto [prefix, g] : { std::pair<const char*, Grid*> { "PR", &pianoRoll }, { "PL", &playlist }, { "EE", &eventEditor } })
+                {
+                    if (k == juce::String (prefix) + "Gridback") g->back = decode (v);
+                    else if (k == juce::String (prefix) + "GridCustom") g->custom = v == "1";
+                    else if (k == juce::String (prefix) + "GridContrast") g->contrast = juce::jlimit (0, 100, v.getIntValue());
+                }
+            }
+        }
+    }
+
+    // Einstellungen des Launchers merken
+    void save (juce::PropertiesFile& p) const
+    {
+        p.setValue ("theme.name", name);
+        p.setValue ("theme.data", toFileText ({}));
+        p.setValue ("theme.bgSource", backgroundSource);
+        p.setValue ("theme.bgImage", backgroundImage.getFullPathName());
+        p.setValue ("theme.bgMedia", backgroundMediaFile);
+        p.setValue ("theme.bgLink", backgroundLink);
+    }
+
+    void load (juce::PropertiesFile& p)
+    {
+        if (! p.containsKey ("theme.data")) return;
+        name = p.getValue ("theme.name", name);
+        fromFileText (p.getValue ("theme.data"));
+        backgroundSource = p.getIntValue ("theme.bgSource", backgroundSource);
+        backgroundImage = juce::File (p.getValue ("theme.bgImage"));
+        backgroundMediaFile = p.getValue ("theme.bgMedia");
+        backgroundLink = p.getValue ("theme.bgLink");
+    }
+
+    // ---------- Installieren
+    static juce::File themeFolder()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Image-Line/FL Studio/Settings/Themes");
+    }
+
+    juce::String fileStem() const
+    {
+        juce::String s;
+        for (auto ch : name)
+            if (juce::CharacterFunctions::isLetterOrDigit (ch) || ch == '-' || ch == '_' || ch == ' ')
+                s += juce::String::charToString (ch);
+        s = s.trim().replaceCharacter (' ', '_');
+        return s.isEmpty() ? "OSTLERTEKKER" : s;
+    }
+
+    // Logo-Wallpaper (Oel, Schwarz, Pink-Glow)
+    static juce::Image renderWallpaper (int w, int h, int style, bool scanlines, juce::Colour accent = Theme::red)
+    {
+        juce::Image img (juce::Image::RGB, juce::jmax (1, w), juce::jmax (1, h), true);
+        juce::Graphics g (img);
+        auto r = img.getBounds().toFloat();
+        Theme::paintOil (g, r, 3.7f, style);
+        auto logo = Theme::logo();
+        auto area = r.withSizeKeepingCentre (r.getWidth() * 0.5f, r.getHeight() * 0.3f);
+        if (style == 2)
+        {
+            g.setColour (accent.withAlpha (0.2f));
+            g.drawImage (logo, area.expanded (r.getWidth() * 0.01f), juce::RectanglePlacement::centred, true);
+        }
+        g.setOpacity (0.92f);
+        g.drawImage (logo, area, juce::RectanglePlacement::centred);
+        g.setOpacity (1.0f);
+        if (scanlines)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.18f));
+            int step = juce::jmax (3, h / 360);
+            for (int y = 0; y < h; y += step) g.fillRect (0, y, w, juce::jmax (1, step / 3));
+        }
+        juce::ColourGradient vig (juce::Colours::transparentBlack, r.getCentreX(), r.getCentreY(),
+                                  juce::Colours::black.withAlpha (0.7f), 0, 0, true);
+        g.setGradientFill (vig);
+        g.fillRect (r);
+        return img;
+    }
+
+    juce::Image backgroundPicture (int w, int h) const
+    {
+        if (backgroundSource <= 2)
+            return renderWallpaper (w, h, backgroundSource, true, selected);
+        if (backgroundSource == 3 && backgroundImage.existsAsFile())
+            return juce::ImageFileFormat::loadFrom (backgroundImage);
+        if (backgroundSource == 5 || backgroundSource == 6)
+        {
+            // Standbild fuer FL auf dem Mac: erstes Bild eines GIFs, sonst das Logo-Wallpaper
+            if (backgroundSource == 5 && Media::kindOf (backgroundMediaFile) == Media::Kind::gif)
+            {
+                auto first = juce::ImageFileFormat::loadFrom (juce::File (backgroundMediaFile));
+                if (first.isValid()) return first;
+            }
+            return renderWallpaper (w, h, 0, true, selected);
+        }
+        juce::Image img (juce::Image::RGB, juce::jmax (1, w), juce::jmax (1, h), false);
+        img.clear (img.getBounds(), backColour);
+        return img;
+    }
+
+    static bool writePng (const juce::Image& img, const juce::File& f)
+    {
+        f.deleteFile();
+        juce::FileOutputStream out (f);
+        return out.openedOk() && juce::PNGImageFormat().writeImageToStream (img, out);
+    }
+
+    // Schreibt Theme, Vorschaubild (thm<name>.jpg) und Hintergrund in den Theme-Ordner von FL
+    juce::Result install (juce::Point<int> screenSize) const
+    {
+        auto dir = themeFolder();
+        if (! dir.createDirectory()) return juce::Result::fail (de ("Theme-Ordner nicht beschreibbar: ") + dir.getFullPathName());
+        auto stem = fileStem();
+
+        auto bg = dir.getChildFile (stem + "_Hintergrund.png");
+        auto pic = backgroundPicture (screenSize.x, screenSize.y);
+        if (! pic.isValid())
+            return juce::Result::fail ("Hintergrundbild konnte nicht erstellt werden.");
+        pic = pic.convertedToFormat (juce::Image::RGB);
+        {
+            juce::Graphics g (pic);
+            Media::paintWatermark (g, pic.getBounds().toFloat(), 0.3f);     // festes Wasserzeichen
+        }
+        if (! writePng (pic, bg))
+            return juce::Result::fail ("Hintergrundbild konnte nicht gespeichert werden.");
+
+        // Bewegter Hintergrund: HTML-Seite (FL unter Windows: View -> Background -> HTML document)
+        juce::String htmlPath;
+        if (hasMovingBackground())
+        {
+            Media::Options mo;
+            mo.background = backColour;
+            auto source = backgroundMediaSource();
+            auto kind = Media::kindOf (source);
+            auto localDir = dir.getChildFile (stem + "_Hintergrund");
+            if (kind == Media::Kind::youtube || kind == Media::Kind::vimeo)
+            {
+                // YouTube/Vimeo brauchen eine Web-Adresse: Seite kommt vom FL Tool (laeuft neben FL im Hintergrund)
+                auto served = Media::writePage (LocalServer::root().getChildFile ("flbg"), source, mo);
+                auto url = Media::pageUrl (served);
+                localDir.createDirectory();
+                localDir.getChildFile ("index.html").replaceWithText (
+                    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0; url=" + url + "\">"
+                    "<style>html,body{margin:0;background:#000}</style></head><body><script>location.replace('" + url + "');</script></body></html>\n");
+                htmlPath = localDir.getChildFile ("index.html").getFullPathName();
+            }
+            else
+            {
+                htmlPath = Media::writePage (localDir, source, mo).getFullPathName();
+            }
+        }
+
+        // Vorschaubild fuer die Theme-Auswahl in FL (Groesse wie bei echten Themes)
+        juce::Image badge (juce::Image::RGB, 259, 146, true);
+        {
+            juce::Graphics g (badge);
+            g.drawImage (pic, badge.getBounds().toFloat(), juce::RectanglePlacement::fillDestination);
+            for (int i = 0; i < 6; ++i)
+            {
+                g.setColour (meters[i]);
+                g.fillRect (10 + i * 14, 120, 10, 16);
+            }
+            g.setColour (selected);
+            g.fillRect (0, 0, 259, 4);
+        }
+        auto badgeFile = dir.getChildFile ("thm" + stem + ".jpg");
+        badgeFile.deleteFile();
+        {
+            juce::FileOutputStream out (badgeFile);
+            juce::JPEGImageFormat jpg;
+            jpg.setQuality (0.9f);
+            if (out.openedOk()) jpg.writeImageToStream (badge, out);
+        }
+
+        juce::MemoryOutputStream content;
+        content.writeByte ((char) 0xef); content.writeByte ((char) 0xbb); content.writeByte ((char) 0xbf);   // UTF-8 BOM
+        content << toFileText (bg.getFullPathName(), htmlPath);
+        auto file = dir.getChildFile (stem + ".flstheme");
+        if (! file.replaceWithData (content.getData(), content.getDataSize()))
+            return juce::Result::fail ("Theme-Datei konnte nicht geschrieben werden.");
+        return juce::Result::ok();
+    }
+};

@@ -1,0 +1,10 @@
+OstlerTekkers NanoKonfig
+Copyright (c) 2026 OstlerTekker. Alle Rechte vorbehalten.
+
+Du darfst diese Dateien kostenlos fuer dich benutzen und unveraendert
+und kostenlos weitergeben, zusammen mit dieser LIZENZ.txt.
+
+Nicht erlaubt ohne Zustimmung von OstlerTekker:
+- veraenderte Versionen weitergeben oder veroeffentlichen
+- den Namen OstlerTekker oder den Copyright-Hinweis entfernen
+- die Dateien verkaufen oder als eigenes Werk ausgeben

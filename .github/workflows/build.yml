@@ -1,0 +1,114 @@
+name: Release OstlerTekkers FL Tool
+
+# Neue Version veroeffentlichen:  bash release.sh 2.0.3
+# Sobald auf main eine neue Versionsnummer (APP_VERSION in CMakeLists.txt) ankommt, baut GitHub den
+# Windows-Installer und die Mac-DMG, setzt das Tag v<Version> und haengt alles samt SHA256SUMS.txt an das Release.
+# Gibt es das Release fuer diese Nummer schon, passiert nichts. Die installierten FL Tools finden das Update von selbst.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -nE 's/^set\(APP_VERSION "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' CMakeLists.txt | head -1)
+          [ -n "$v" ] || { echo "Keine Version in CMakeLists.txt"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$v gibt es schon - nichts zu tun."; echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Neue Version $v wird gebaut."; echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: windows-latest
+    env:
+      APP_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: WebView2-Paket (Videos, GIFs, Links)
+        shell: pwsh
+        run: |
+          Register-PackageSource -ProviderName NuGet -Name nugetRepository -Location https://www.nuget.org/api/v2 -Force -Trusted
+          Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -RequiredVersion 1.0.1901.177 -Source nugetRepository -Force
+      - name: Bauen
+        run: |
+          cmake -B build -A x64 -DAPP_VERSION=${{ env.APP_VERSION }}
+          cmake --build build --config Release
+      - name: Installer erstellen
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
+          if (-not $iscc) { throw "Inno Setup nicht gefunden" }
+          & $iscc.FullName /DAppVersion=${{ env.APP_VERSION }} installer\windows.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: installer/Output/OstlerTekkers-FL-Tool-Windows-Setup.exe
+
+  mac:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: macos-latest
+    env:
+      APP_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Bauen (Apple Silicon + Intel)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DAPP_VERSION=$APP_VERSION
+          cmake --build build --config Release -j3
+      - name: DMG erstellen
+        run: |
+          APP="build/OstlerTekkersFLTool_artefacts/Release/OstlerTekkers FL Tool.app"
+          codesign --force --deep -s - "$APP"
+          mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Programme
+          hdiutil create -volname "OstlerTekkers FL Tool" -srcfolder dmg -ov -format UDZO OstlerTekkers-FL-Tool-Mac.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: OstlerTekkers-FL-Tool-Mac.dmg
+
+  release:
+    needs: [check, windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Pruefsummen (fuer den Updater)
+        run: |
+          cd dist
+          sha256sum OstlerTekkers-FL-Tool-Windows-Setup.exe OstlerTekkers-FL-Tool-Mac.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.check.outputs.version }}
+          name: Version ${{ needs.check.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/OstlerTekkers-FL-Tool-Windows-Setup.exe
+            dist/OstlerTekkers-FL-Tool-Mac.dmg
+            dist/SHA256SUMS.txt

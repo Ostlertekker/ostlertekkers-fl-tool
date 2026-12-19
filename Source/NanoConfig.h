@@ -1,0 +1,216 @@
+#pragma once
+#include <JuceHeader.h>
+#include <array>
+#include <map>
+
+// Einstellungen der OstlerTekkers NanoKonfig. Die Datei OstlerTekkers_NanoKonfig.cfg
+// wird mit derselben Pruefsumme geschrieben, die das FL-Skript prueft.
+namespace Nano
+{
+    static const char* salt = "OSTLERTEKKER-666-BWK";
+    static const char* cfgName = "OstlerTekkers_NanoKonfig.cfg";
+    static const char* scriptName = "device_OstlerTekkers_NanoKonfig.py";
+
+    struct ModeInfo { const char* code; const char* label; bool hasDivision; };
+    static const ModeInfo modes[] = {
+        { "S", "Sample",    true  }, { "A", "Toggle",    false },
+        { "B", "Blink",     true  }, { "C", "Dauer",     false },
+        { "D", "Pulse",     true  }, { "E", "Aus",       false },
+        { "F", "Fade",      false }, { "W", "Welle",     false },
+        { "L", "Schleife",  false }, { "T", "Transport", false },
+    };
+    [[maybe_unused]] static const char* divisions[] = { "1/1", "1/2", "1/4", "1/8", "1/16", "2x1/4" };
+
+    inline juce::String signature (const juce::StringArray& lines)
+    {
+        juce::uint32 value = 0x811C9DC5u;
+        juce::String all = juce::String (salt) + "\n" + lines.joinIntoString ("\n");
+        for (auto* p = all.toRawUTF8(); *p != 0; ++p)
+            value = (value ^ (juce::uint8) *p) * 0x01000193u;
+        return juce::String::toHexString ((juce::int64) value).paddedLeft ('0', 8);
+    }
+
+    // Nur Zeichen, die das Skript zeichnen kann
+    inline juce::String cleanText (const juce::String& in)
+    {
+        juce::String out;
+        for (auto c : in.toUpperCase())
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.'
+                || c == '-' || c == '!' || c == '?' || c == 0xC4 || c == 0xD6 || c == 0xDC || c == 0xDF)
+                out += juce::String::charToString (c);
+        return out.substring (0, 40).trim();   // das Skript schneidet Leerzeichen am Rand ab
+    }
+
+    struct Settings
+    {
+        juce::StringArray solo, mute, rec;          // je 8, z.B. "S" oder "B:1/8"
+        juce::String cycle = "S", rew = "S", ff = "S", stop = "S", play = "T", record = "T";
+        bool stoppedLit = true, intro = true, outro = true;
+        bool chaseWhenStopped = true, chaseWhenPlaying = false, smooth = true, autoSetup = true;
+        int ledEarlyMs = 15, fadeBeats = 16, gamingBeats = 16, eyeSeconds = 10;
+        double chaseBeats = 0.5;
+        juce::String chase = "GAMING", text = "BWK", introText = "BWK";
+
+        Settings()
+        {
+            for (int i = 0; i < 8; ++i) { solo.add ("S"); mute.add ("S"); rec.add ("S"); }
+            rec.set (7, "L");
+        }
+
+        juce::String* transport (int i)
+        {
+            juce::String* t[] = { &cycle, &rew, &ff, &stop, &play, &record };
+            return t[i];
+        }
+
+        juce::StringArray lines() const
+        {
+            juce::StringArray l;
+            auto b = [] (bool v) { return juce::String (v ? "true" : "false"); };
+            l.add ("SOLO=" + solo.joinIntoString (","));
+            l.add ("MUTE=" + mute.joinIntoString (","));
+            l.add ("REC=" + rec.joinIntoString (","));
+            l.add ("CYCLE=" + cycle);   l.add ("REW=" + rew);   l.add ("FF=" + ff);
+            l.add ("STOP=" + stop);     l.add ("PLAY=" + play); l.add ("RECORD=" + record);
+            l.add ("STOPPED_LIT=" + b (stoppedLit));
+            l.add ("LED_EARLY_MS=" + juce::String (ledEarlyMs));
+            l.add ("FADE_BEATS=" + juce::String (fadeBeats));
+            l.add ("INTRO=" + b (intro));
+            l.add ("OUTRO=" + b (outro));
+            l.add ("CHASE=" + chase);
+            l.add ("TEXT=" + cleanText (text));
+            l.add ("INTRO_TEXT=" + cleanText (introText));
+            l.add ("GAMING_BEATS=" + juce::String (gamingBeats));
+            l.add ("EYE_SECONDS=" + juce::String (eyeSeconds));
+            l.add ("CHASE_WHEN_STOPPED=" + b (chaseWhenStopped));
+            l.add ("CHASE_WHEN_PLAYING=" + b (chaseWhenPlaying));
+            l.add ("CHASE_BEATS=" + juce::String (chaseBeats, 2));
+            l.add ("SMOOTH=" + b (smooth));
+            l.add ("AUTO_SETUP=" + b (autoSetup));
+            return l;
+        }
+
+        juce::String cfgText() const
+        {
+            auto l = lines();
+            return "# Geschrieben von OstlerTekkers FL Tool. Nicht von Hand aendern.\n"
+                   + l.joinIntoString ("\n") + "\nSIGNATUR=" + signature (l) + "\n";
+        }
+
+        void save (juce::PropertiesFile& p) const
+        {
+            p.setValue ("nano.cfg", lines().joinIntoString ("\n"));
+        }
+
+        void load (juce::PropertiesFile& p)
+        {
+            auto stored = juce::StringArray::fromLines (p.getValue ("nano.cfg"));
+            for (auto& line : stored)
+            {
+                auto key = line.upToFirstOccurrenceOf ("=", false, false).trim();
+                auto v = line.fromFirstOccurrenceOf ("=", false, false).trim();
+                auto list = [&] (juce::StringArray& a)
+                {
+                    auto parts = juce::StringArray::fromTokens (v, ",", "");
+                    if (parts.size() == 8) a = parts;
+                };
+                auto flag = [&] { return v == "true"; };
+                if (key == "SOLO") list (solo);          else if (key == "MUTE") list (mute);
+                else if (key == "REC") list (rec);       else if (key == "CYCLE") cycle = v;
+                else if (key == "REW") rew = v;          else if (key == "FF") ff = v;
+                else if (key == "STOP") stop = v;        else if (key == "PLAY") play = v;
+                else if (key == "RECORD") record = v;    else if (key == "STOPPED_LIT") stoppedLit = flag();
+                else if (key == "LED_EARLY_MS") ledEarlyMs = v.getIntValue();
+                else if (key == "FADE_BEATS") fadeBeats = v.getIntValue();
+                else if (key == "INTRO") intro = flag(); else if (key == "OUTRO") outro = flag();
+                else if (key == "CHASE") chase = v;      else if (key == "TEXT") text = v;
+                else if (key == "INTRO_TEXT") introText = v;
+                else if (key == "GAMING_BEATS") gamingBeats = v.getIntValue();
+                else if (key == "EYE_SECONDS") eyeSeconds = v.getIntValue();
+                else if (key == "CHASE_WHEN_STOPPED") chaseWhenStopped = flag();
+                else if (key == "CHASE_WHEN_PLAYING") chaseWhenPlaying = flag();
+                else if (key == "CHASE_BEATS") chaseBeats = v.getDoubleValue();
+                else if (key == "SMOOTH") smooth = flag();
+                else if (key == "AUTO_SETUP") autoSetup = flag();
+            }
+        }
+    };
+
+    // Ordner, in dem FL Studio die Controller-Skripte sucht (Mac und Windows gleich)
+    inline juce::File scriptFolder()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                   .getChildFile ("Image-Line/FL Studio/Settings/Hardware/OstlerTekkers NanoKonfig");
+    }
+
+    enum class InstallState { missing, outdated, current };
+
+    inline InstallState installState()
+    {
+        auto f = scriptFolder().getChildFile (scriptName);
+        if (! f.existsAsFile()) return InstallState::missing;
+        juce::MemoryBlock existing;
+        f.loadFileAsData (existing);
+        juce::MemoryBlock embedded (BinaryData::device_OstlerTekkers_NanoKonfig_py,
+                                    (size_t) BinaryData::device_OstlerTekkers_NanoKonfig_pySize);
+        return existing == embedded ? InstallState::current : InstallState::outdated;
+    }
+
+    inline bool install()
+    {
+        auto dir = scriptFolder();
+        if (! dir.createDirectory()) return false;
+        return dir.getChildFile (scriptName).replaceWithData (BinaryData::device_OstlerTekkers_NanoKonfig_py,
+                                                              (size_t) BinaryData::device_OstlerTekkers_NanoKonfig_pySize)
+            && dir.getChildFile ("LIZENZ.txt").replaceWithData (BinaryData::LIZENZ_txt, (size_t) BinaryData::LIZENZ_txtSize)
+            && dir.getChildFile ("ANLEITUNG.txt").replaceWithData (BinaryData::ANLEITUNG_txt, (size_t) BinaryData::ANLEITUNG_txtSize);
+    }
+
+    inline bool writeCfg (const Settings& s)
+    {
+        auto dir = scriptFolder();
+        if (! dir.isDirectory()) return false;
+        return dir.getChildFile (cfgName).replaceWithText (s.cfgText(), false, false, "\n");
+    }
+
+    // Dieselbe Schrift wie im Skript (3 Zeilen hoch)
+    inline juce::StringArray textRows (const juce::String& raw)
+    {
+        static const std::map<juce::juce_wchar, std::array<const char*, 3>> letters = {
+            {'A',{".#.","###","#.#"}}, {'B',{"##.","###","###"}}, {'C',{"###","#..","###"}},
+            {'D',{"##.","#.#","##."}}, {'E',{"###","##.","###"}}, {'F',{"###","##.","#.."}},
+            {'G',{"####","#...","#.##"}}, {'H',{"#.#","###","#.#"}}, {'I',{"###",".#.","###"}},
+            {'J',{"..#","..#","##."}}, {'K',{"#.#","##.","#.#"}}, {'L',{"#..","#..","###"}},
+            {'M',{"##.##","#.#.#","#...#"}}, {'N',{"##.","#.#","#.#"}}, {'O',{"###","#.#","###"}},
+            {'P',{"###","###","#.."}}, {'Q',{"###.","#.#.","####"}}, {'R',{"##.","##.","#.#"}},
+            {'S',{".##",".#.","##."}}, {'T',{"###",".#.",".#."}}, {'U',{"#.#","#.#","###"}},
+            {'V',{"#.#","#.#",".#."}}, {'W',{"#...#","#.#.#",".#.#."}}, {'X',{"#.#",".#.","#.#"}},
+            {'Y',{"#.#",".#.",".#."}}, {'Z',{"##.",".#.",".##"}},
+            {'0',{"###","#.#","###"}}, {'1',{"##.",".#.","###"}}, {'2',{"##.",".#.","###"}},
+            {'3',{"###",".##","###"}}, {'4',{"#.#","###","..#"}}, {'5',{".##",".#.","##."}},
+            {'6',{"#..","###","###"}}, {'7',{"###","..#","..#"}}, {'8',{"###","###","###"}},
+            {'9',{"###","###","..#"}},
+            {' ',{"..","..",".."}}, {'.',{".",".","#"}}, {'-',{"...","###","..."}},
+            {'!',{"#","#","."}}, {'?',{"##",".#","#."}},
+        };
+        juce::String text;
+        for (auto c : raw.toUpperCase())
+        {
+            if (c == 0xC4) text += "A"; else if (c == 0xD6) text += "O";
+            else if (c == 0xDC) text += "U"; else if (c == 0xDF) text += "SS";
+            else text += juce::String::charToString (c);
+        }
+        if (text.isEmpty()) text = " ";
+        juce::StringArray rows { "", "", "" };
+        bool first = true;
+        for (auto c : text)
+        {
+            auto it = letters.find (c);
+            const auto& g = it != letters.end() ? it->second : letters.at (' ');
+            for (int y = 0; y < 3; ++y)
+                rows.set (y, rows[y] + (first ? "" : ".") + g[(size_t) y]);
+            first = false;
+        }
+        return rows;
+    }
+}

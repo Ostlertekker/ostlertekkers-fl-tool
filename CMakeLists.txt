@@ -1,0 +1,69 @@
+cmake_minimum_required(VERSION 3.22)
+# Windows: Laufzeit fest einbauen, dann braucht niemand extra Visual-C++-Pakete
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+# Version: kommt beim Release aus dem Git-Tag (z. B. v2.0.1), sonst dieser Wert
+set(APP_VERSION "2.0.2" CACHE STRING "Programmversion")
+project(OstlerTekkersFLTool VERSION ${APP_VERSION})
+
+# JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")
+    add_subdirectory(JUCE)
+elseif(DEFINED JUCE_DIR)
+    add_subdirectory(${JUCE_DIR} juce)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+                         GIT_TAG 8.0.4 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(JUCE)
+endif()
+
+juce_add_gui_app(OstlerTekkersFLTool
+    PRODUCT_NAME "OstlerTekkers FL Tool"
+    COMPANY_NAME "OstlerTekker"
+    BUNDLE_ID "de.ostlertekker.fltool"
+    VERSION ${APP_VERSION}
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"
+    NEEDS_WEBVIEW2 TRUE)            # Windows: Web-Ansicht fuer Videos/GIFs/Links (WebView2)
+
+juce_add_binary_data(FLToolData SOURCES
+    Resources/device_OstlerTekkers_NanoKonfig.py
+    Resources/LIZENZ.txt
+    Resources/ANLEITUNG.txt
+    Resources/logo.png
+    Resources/fltool.png
+    Resources/nano_photo.png)
+
+juce_generate_juce_header(OstlerTekkersFLTool)
+target_sources(OstlerTekkersFLTool PRIVATE Source/Main.cpp)
+if(APPLE)
+    target_sources(OstlerTekkersFLTool PRIVATE Source/Platform_mac.mm)
+elseif(WIN32)
+    target_sources(OstlerTekkersFLTool PRIVATE Source/Platform_win.cpp)
+    target_compile_options(OstlerTekkersFLTool PRIVATE /utf-8)
+else()
+    target_sources(OstlerTekkersFLTool PRIVATE Source/Platform_linux.cpp)
+    target_link_libraries(OstlerTekkersFLTool PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)   # nur Linux-Testbuild
+    if(OTFL_LINUX_TEST)
+        target_link_libraries(OstlerTekkersFLTool PRIVATE curl)
+    endif()
+endif()
+
+target_compile_definitions(OstlerTekkersFLTool PRIVATE
+    JUCE_WEB_BROWSER=1
+    JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
+    JUCE_USE_CURL=$<IF:$<AND:$<PLATFORM_ID:Linux>,$<BOOL:${OTFL_LINUX_TEST}>>,1,0>
+    JUCE_USE_MP3AUDIOFORMAT=1
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:OstlerTekkersFLTool,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:OstlerTekkersFLTool,JUCE_VERSION>")
+
+target_link_libraries(OstlerTekkersFLTool PRIVATE
+    FLToolData
+    juce::juce_gui_basics
+    juce::juce_gui_extra
+    juce::juce_audio_utils
+    juce::juce_audio_formats
+    juce::juce_cryptography
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags)

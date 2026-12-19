@@ -1,0 +1,254 @@
+#pragma once
+#include <JuceHeader.h>
+#include "NanoConfig.h"
+#include "Platform.h"
+#include "Text.h"
+
+// Spiegelt die LED-Vorschau live auf den echten nanoKONTROL2 - aber nur solange FL Studio
+// nicht laeuft. Danach gehoert das Geraet wieder dem FL-Skript (OstlerTekkers NanoKonfig).
+// Wie das Skript: Geraet erkennen, Tasten + "LED Mode External" setzen (nur Arbeitsspeicher,
+// die im Geraet gespeicherten Einstellungen bleiben), dann LEDs per CC schalten.
+class NanoLive : private juce::Timer, private juce::MidiInputCallback
+{
+public:
+    enum class Status { off, searching, connected, notFound, paused };
+
+    // levels: 30 Werte 0..1 (0-7 S, 8-15 M, 16-23 R, 24 CYCLE, 25 REW, 26 FF, 27 STOP, 28 PLAY, 29 REC)
+    std::function<const float* ()> getLevels;
+    std::function<void()> onStatusChange;
+
+    ~NanoLive() override { setActive (false); }
+
+    void setActive (bool shouldRun)
+    {
+        if (shouldRun == active) return;
+        active = shouldRun;
+        if (active) { flCheckAt = 0.0; startTimerHz (30); }
+        else { stopTimer(); disconnect(); setStatus (Status::off); }
+    }
+
+    Status getStatus() const { return status; }
+
+    juce::String statusText() const
+    {
+        switch (status)
+        {
+            case Status::connected: return de ("Verbunden – deine nano zeigt live, was du hier einstellst.");
+            case Status::searching: return de ("Suche nanoKONTROL2 …");
+            case Status::notFound:  return de ("Nicht gefunden. Per USB anstecken (KORG KONTROL Editor schließen).");
+            case Status::paused:    return de ("Pausiert, solange FL Studio läuft – dort steuert das Skript die LEDs.");
+            case Status::off:
+            default:                return {};
+        }
+    }
+
+private:
+    // ---------- Zuordnung wie im Skript (MIDI-Kanal 2 fuer die Gruppen, 16 fuer Transport)
+    static constexpr int groupCh = 2, transportCh = 16;
+    static constexpr int soloCC[8] = { 32, 33, 34, 35, 36, 37, 38, 39 };
+    static constexpr int muteCC[8] = { 48, 49, 50, 51, 52, 53, 54, 55 };
+    static constexpr int recCC[8]  = { 102, 103, 104, 105, 106, 107, 108, 109 };
+    static constexpr int faderCC[8] = { 72, 73, 2, 3, 4, 5, 6, 74 };
+    static constexpr int knobCC[8]  = { 16, 17, 18, 19, 20, 21, 22, 7 };
+    // CYCLE, REW, FF, STOP, PLAY, RECORD
+    static constexpr int transportCC[6] = { 46, 43, 44, 42, 41, 45 };
+
+    static juce::MidiMessage ledMessage (int index, bool on)
+    {
+        int value = on ? 127 : 0;
+        if (index < 8)  return juce::MidiMessage::controllerEvent (groupCh, soloCC[index], value);
+        if (index < 16) return juce::MidiMessage::controllerEvent (groupCh, muteCC[index - 8], value);
+        if (index < 24) return juce::MidiMessage::controllerEvent (groupCh, recCC[index - 16], value);
+        return juce::MidiMessage::controllerEvent (transportCh, transportCC[index - 24], value);
+    }
+
+    // Szene wie make_scene() im Skript (gleiche Bytes wie aus dem KORG KONTROL Editor)
+    static juce::MemoryBlock sceneData()
+    {
+        juce::Array<juce::uint8> d;
+        auto control = [&d] (int cc, int toggle) { for (int b : { 1, toggle, cc, 0, 127, 0 }) d.add ((juce::uint8) b); };
+        d.add ((juce::uint8) (groupCh - 1)); d.add (0); d.add (1);                 // globaler Kanal, CC-Modus, LED External
+        for (int i = 0; i < 8; ++i)
+        {
+            d.add (16);                                                          // Gruppenkanal = global
+            control (faderCC[i], 0); control (knobCC[i], 0);
+            control (soloCC[i], 1); control (muteCC[i], 1); control (recCC[i], 1);
+        }
+        d.add ((juce::uint8) (transportCh - 1));
+        for (int cc : { 58, 59, 46, 60, 61, 62, 43, 44, 42, 41, 45 })              // Track < >, Cycle, Marker, Rew ... Rec
+            control (cc, 0);
+        for (int i = 0; i < 5; ++i) d.add (127);
+        for (int i = 0; i < 16; ++i) d.add (0);
+
+        // 7 Byte -> 8 MIDI-Byte, das erste sammelt die obersten Bits
+        juce::MemoryBlock out;
+        for (int i = 0; i < d.size(); i += 7)
+        {
+            juce::uint8 high = 0;
+            for (int b = 0; b < 7 && i + b < d.size(); ++b) high |= (juce::uint8) (((d[i + b] >> 7) & 1) << b);
+            out.append (&high, 1);
+            for (int b = 0; b < 7 && i + b < d.size(); ++b) { juce::uint8 v = d[i + b] & 0x7f; out.append (&v, 1); }
+        }
+        return out;
+    }
+
+    void sendScene (int deviceChannel)
+    {
+        juce::MemoryBlock msg;
+        const juce::uint8 head[] = { 0xF0, 0x42, (juce::uint8) (0x40 | (deviceChannel & 15)), 0x00, 0x01, 0x13, 0x00,
+                                     0x7F, 0x7F, 0x02, 0x03, 0x05, 0x40 };
+        msg.append (head, sizeof (head));
+        msg.append (sceneData().getData(), sceneData().getSize());
+        const juce::uint8 end = 0xF7;
+        msg.append (&end, 1);
+        output->sendMessageNow (juce::MidiMessage (msg.getData(), (int) msg.getSize()));
+    }
+
+    // ---------- Verbindung
+    static juce::String findDevice (const juce::Array<juce::MidiDeviceInfo>& list)
+    {
+        for (auto& d : list)
+            if (d.name.containsIgnoreCase ("nanoKONTROL2")) return d.identifier;
+        return {};
+    }
+
+    void connect()
+    {
+        auto outId = findDevice (juce::MidiOutput::getAvailableDevices());
+        if (outId.isEmpty()) { setStatus (Status::notFound); return; }
+        output = juce::MidiOutput::openDevice (outId);
+        if (output == nullptr) { setStatus (Status::notFound); return; }
+
+        auto inId = findDevice (juce::MidiInput::getAvailableDevices());
+        if (inId.isNotEmpty())
+        {
+            input = juce::MidiInput::openDevice (inId, this);
+            if (input != nullptr) input->start();
+        }
+        setStatus (Status::searching);
+        sent.fill (-1);
+        identityTries = 0;
+        askIdentity();
+    }
+
+    void askIdentity()
+    {
+        const juce::uint8 ask[] = { 0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7 };       // "Wer bist du?"
+        output->sendMessageNow (juce::MidiMessage (ask, sizeof (ask)));
+        askedAt = juce::Time::getMillisecondCounterHiRes();
+        ++identityTries;
+    }
+
+    void disconnect()
+    {
+        if (output != nullptr && status == Status::connected)
+            for (int i = 0; i < 30; ++i) output->sendMessageNow (ledMessage (i, false));    // alles aus
+        if (input != nullptr) input->stop();
+        input.reset();
+        output.reset();
+        configured = false;
+    }
+
+    // Antwort auf die Geraete-Anfrage (kommt aus dem MIDI-Thread)
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+    {
+        if (! m.isSysEx()) return;
+        auto* d = m.getSysExData();
+        int n = m.getSysExDataSize();
+        // 7E <kanal> 06 02 42 13 01 ...
+        if (n >= 7 && d[0] == 0x7E && d[2] == 0x06 && d[3] == 0x02 && d[4] == 0x42 && d[5] == 0x13 && d[6] == 0x01)
+        {
+            int channel = d[1] & 15;
+            juce::MessageManager::callAsync ([safe = juce::WeakReference<NanoLive> (this), channel]
+            {
+                if (safe != nullptr) safe->deviceAnswered (channel);
+            });
+        }
+    }
+
+    void deviceAnswered (int channel)
+    {
+        if (output == nullptr || configured) return;
+        sendScene (channel);
+        configured = true;
+        sent.fill (-1);
+        setStatus (Status::connected);
+    }
+
+    void timerCallback() override
+    {
+        double now = juce::Time::getMillisecondCounterHiRes();
+
+        // Einmal pro Sekunde: laeuft FL? Ist das Geraet noch da?
+        if (now >= flCheckAt)
+        {
+            flCheckAt = now + 1000.0;
+            if (Platform::findFL().running)
+            {
+                if (status != Status::paused) { disconnect(); setStatus (Status::paused); }
+                return;
+            }
+            bool present = findDevice (juce::MidiOutput::getAvailableDevices()).isNotEmpty();
+            if (! present && output != nullptr) disconnect();
+            if (output == nullptr)
+            {
+                if (present || status != Status::notFound) connect();
+                if (output == nullptr) return;
+            }
+        }
+        if (output == nullptr) return;
+
+        // Ohne Antwort (z. B. kein MIDI-Eingang): nach 3 Versuchen auf allen Kanaelen einstellen
+        if (! configured)
+        {
+            if (now - askedAt > 400.0)
+            {
+                if (identityTries < 3) askIdentity();
+                else
+                {
+                    for (int ch = 0; ch < 16; ++ch) sendScene (ch);
+                    configured = true;
+                    sent.fill (-1);
+                    setStatus (Status::connected);
+                }
+            }
+            return;
+        }
+
+        if (! getLevels) return;
+        auto* levels = getLevels();
+        for (int i = 0; i < 30; ++i)
+        {
+            // Zwischenstufen (Fade) per schnellem Ein/Aus wie im Skript
+            charge[(size_t) i] += levels[i];
+            bool on = charge[(size_t) i] >= 1.0f;
+            if (on) charge[(size_t) i] -= 1.0f;
+            if (levels[i] >= 0.99f) { on = true; charge[(size_t) i] = 0.0f; }
+            if (levels[i] <= 0.01f) { on = false; charge[(size_t) i] = 0.0f; }
+            int v = on ? 1 : 0;
+            if (sent[(size_t) i] != v)
+            {
+                output->sendMessageNow (ledMessage (i, on));
+                sent[(size_t) i] = v;
+            }
+        }
+    }
+
+    void setStatus (Status s)
+    {
+        if (s == status) return;
+        status = s;
+        if (onStatusChange) onStatusChange();
+    }
+
+    bool active = false, configured = false;
+    Status status = Status::off;
+    std::unique_ptr<juce::MidiOutput> output;
+    std::unique_ptr<juce::MidiInput> input;
+    std::array<int, 30> sent {};
+    float charge[30] {};
+    double flCheckAt = 0.0, askedAt = 0.0;
+    int identityTries = 0;
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (NanoLive)
+};
