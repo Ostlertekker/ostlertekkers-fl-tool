@@ -28,8 +28,8 @@ public:
         {
             Media::Options o;
             bool own = Media::kindOf (source) != Media::Kind::fx;      // eigenes Video/GIF/Link: kein OstlerTekker-Logo darueber
-            o.logo = ! own;
-            o.shade = ! own;
+            o.logo = false;                                             // grosses OstlerTekker-Logo nur beim Standard-Startbildschirm
+            o.shade = false;
             if (own && Media::kindOf (source) == Media::Kind::gif && settings.splashImageMode != 2)
             {
                 auto first = juce::ImageFileFormat::loadFrom (juce::File (settings.splashMediaFile));
