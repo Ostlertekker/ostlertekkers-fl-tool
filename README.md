@@ -7,6 +7,8 @@ nanoKONTROL2 (OstlerTekkers NanoKonfig, Live-LEDs am Gerät) und automatische Up
 
 ## Installieren
 
+Die fertigen Installer liegen immer unter **Releases**: https://github.com/Ostlertekker/ostlertekkers-fl-tool/releases
+
 | System | Datei | Hinweis beim ersten Start |
 |---|---|---|
 | Windows | `OstlerTekkers-FL-Tool-Windows-Setup.exe` (Assistent DE/EN, Lizenz, Ordnerwahl, Startmenü, Desktop-Verknüpfung optional, „für alle“ oder „nur für mich“) | SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ |
