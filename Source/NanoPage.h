@@ -160,7 +160,7 @@ private:
 
     juce::Rectangle<int> contentArea() const override
     {
-        return getLocalBounds().withTrimmedTop (92 + deviceHeight + 14).withTrimmedLeft (32).withTrimmedRight (18).withTrimmedBottom (8);
+        return getLocalBounds().withTrimmedTop (92 + deviceHeight + 14).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
     }
 
     struct ModeItem { const char* code; const char* label; bool hasDivision; bool transportOnly; };

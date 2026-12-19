@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.18 – Neues Design im macOS-/iOS-Stil
+- Seitenleiste wie die macOS-Systemeinstellungen: farbige Symbole, Auswahl als gefüllte Zeile.
+- Ruhigere Farben, große Seitentitel, abgerundete Gruppen mit feinen, eingerückten Trennlinien.
+- Knöpfe, Auswahlfelder (mit Doppelpfeil), Schalter, Regler und Eingabefelder im Apple-Stil.
+- Unten rechts verdeckt das Wasserzeichen keine Bedienelemente mehr; einzeilige Felder sind mittig.
+- Alle Funktionen unverändert.
+
 ## 2.0.17 – Qualität und Sicherheit
 - **Sicherheit:** Der eingebaute Mini-Server (für YouTube-Hintergründe) liefert nur noch die Hintergrund-Seiten aus und antwortet fremden Webseiten nicht mehr (vorher hätte eine bösartige Webseite unter Windows die Einstellungen lesen können).
 - **Sicherheit:** Updates werden nur noch aus dem offiziellen GitHub-Repository angenommen; die Prüfsumme muss exakt zur Datei passen.

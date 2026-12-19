@@ -128,16 +128,18 @@ namespace Ui
 
         void paint (juce::Graphics& g) override
         {
+            // Gruppe wie in den macOS-Einstellungen / iOS "inset grouped"
             auto r = getLocalBounds().toFloat();
             g.setColour (Theme::panel);
-            g.fillRoundedRectangle (r, 10.0f);
-            g.setColour (Theme::line);
-            g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+            g.fillRoundedRectangle (r, 12.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.055f));
+            g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
+            g.setColour (Theme::line.withAlpha (0.8f));
             bool first = true;
             for (auto* row : rows)
             {
                 if (! row->isVisible()) continue;
-                if (! first) g.fillRect ((float) 16, (float) row->getY(), r.getWidth() - 32.0f, 1.0f);
+                if (! first) g.fillRect (16.0f, (float) row->getY() - 0.5f, r.getWidth() - 16.0f, 0.75f);   // eingerueckte Haarlinie
                 first = false;
             }
         }
@@ -181,10 +183,10 @@ namespace Ui
             {
                 if (! s->card->isVisible()) continue;
                 s->titleY = y;
-                y += s->hint.isNotEmpty() ? 44 : 28;
+                y += s->hint.isNotEmpty() ? 44 : 26;
                 int h = s->card->idealHeight (w);
                 s->card->setBounds (0, y, w, h);
-                y += h + 22;
+                y += h + 26;
             }
             if (footer != nullptr) { footer->setBounds (0, y, w, footerHeight); y += footerHeight + 10; }
             setSize (w, y + 10);
@@ -196,14 +198,14 @@ namespace Ui
             for (auto* s : sections)
             {
                 if (! s->card->isVisible()) continue;
-                g.setColour (Theme::chrome);
-                g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-                g.drawText (Lang::tr (s->title), 4, s->titleY, getWidth() - 8, 20, juce::Justification::centredLeft);
+                g.setColour (Theme::chrome.withAlpha (0.92f));
+                g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+                g.drawText (Lang::tr (s->title), 6, s->titleY, getWidth() - 12, 20, juce::Justification::centredLeft);
                 if (s->hint.isNotEmpty())
                 {
                     g.setColour (Theme::dim);
                     g.setFont (juce::FontOptions (12.5f));
-                    g.drawText (Lang::tr (s->hint), 4, s->titleY + 18, getWidth() - 8, 18, juce::Justification::centredLeft, true);
+                    g.drawText (Lang::tr (s->hint), 6, s->titleY + 19, getWidth() - 12, 18, juce::Justification::centredLeft, true);
                 }
             }
         }
@@ -237,14 +239,15 @@ namespace Ui
 
         void paint (juce::Graphics& g) override
         {
+            // Grosser Titel wie in iOS / macOS
             g.fillAll (Theme::bg);
-            auto r = getLocalBounds().reduced (32, 0);
+            auto r = getLocalBounds().reduced (36, 0);
             g.setColour (Theme::chrome);
-            g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-            g.drawText (Lang::tr (title), r.getX(), 26, r.getWidth(), 30, juce::Justification::centredLeft);
+            g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
+            g.drawText (Lang::tr (title), r.getX(), 24, r.getWidth(), 36, juce::Justification::centredLeft);
             g.setColour (Theme::dim);
             g.setFont (juce::FontOptions (13.5f));
-            g.drawText (Lang::tr (subtitle), r.getX(), 58, r.getWidth(), 20, juce::Justification::centredLeft, true);
+            g.drawText (Lang::tr (subtitle), r.getX(), 60, r.getWidth(), 20, juce::Justification::centredLeft, true);
         }
 
         void resized() override
@@ -258,7 +261,7 @@ namespace Ui
     protected:
         virtual juce::Rectangle<int> contentArea() const
         {
-            return getLocalBounds().withTrimmedTop (96).withTrimmedLeft (32).withTrimmedRight (18).withTrimmedBottom (8);
+            return getLocalBounds().withTrimmedTop (98).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
         }
 
         juce::Viewport viewport;

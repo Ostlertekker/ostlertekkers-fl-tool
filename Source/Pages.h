@@ -671,9 +671,12 @@ public:
     {
         const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "Updates" };
         pages = { &start, &splash, &look, &nano, &overlay, &updates };
+        const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
+                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::update };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xff8e8e93 };
         for (int i = 0; i < 6; ++i)
         {
-            auto* b = nav.add (new NavButton (de (names[i])));
+            auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
             b->onClick = [this, i] { show (i); };
             addAndMakeVisible (b);
             addChildComponent (pages[(size_t) i]);
@@ -712,6 +715,8 @@ public:
         {
             if (auto* s = dynamic_cast<juce::Slider*> (child)) s->setScrollWheelEnabled (false);
             if (auto* b = dynamic_cast<juce::ComboBox*> (child)) b->setScrollWheelEnabled (false);
+            if (auto* e = dynamic_cast<juce::TextEditor*> (child); e != nullptr && ! e->isMultiLine())
+                e->setJustification (juce::Justification::centredLeft);       // Text mittig wie bei macOS-Feldern
             disableWheel (*child);
         }
     }
@@ -736,9 +741,10 @@ public:
     {
         g.fillAll (Theme::bg);
         auto side = getLocalBounds().removeFromLeft (sidebarWidth);
-        g.setColour (Theme::sidebar);
+        juce::ColourGradient grad (Theme::sidebar.brighter (0.03f), 0.0f, 0.0f, Theme::sidebar.darker (0.06f), 0.0f, (float) getHeight(), false);
+        g.setGradientFill (grad);
         g.fillRect (side);
-        g.setColour (Theme::line);
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillRect (side.getRight() - 1, 0, 1, getHeight());
         g.setColour (Theme::dim);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
@@ -761,11 +767,11 @@ public:
     {
         auto r = getLocalBounds();
         auto side = r.removeFromLeft (sidebarWidth);
-        side.removeFromTop (124);
+        side.removeFromTop (120);
         for (int i = 0; i < nav.size(); ++i)
         {
-            if (i == 5) side.removeFromTop (16);              // Updates etwas abgesetzt
-            nav[i]->setBounds (side.removeFromTop (40).reduced (12, 2));
+            if (i == 5) side.removeFromTop (14);              // Updates etwas abgesetzt
+            nav[i]->setBounds (side.removeFromTop (36).reduced (10, 2));
         }
         for (auto* p : pages) p->setBounds (r);
         auto sideAll = getLocalBounds().removeFromLeft (sidebarWidth);
@@ -789,7 +795,7 @@ private:
             auto blurple = juce::Colour (0xff5865f2);
             auto fill = down ? blurple.darker (0.2f) : over ? blurple.brighter (0.12f) : blurple;
             g.setColour (fill);
-            g.fillRoundedRectangle (r, 8.0f);
+            g.fillRoundedRectangle (r, 10.0f);
             auto ic = r.removeFromLeft (r.getHeight()).reduced (r.getHeight() * 0.26f);
             juce::Path face;
             face.addRoundedRectangle (ic.getX(), ic.getY() + ic.getHeight() * 0.12f, ic.getWidth(), ic.getHeight() * 0.76f, ic.getHeight() * 0.32f);
@@ -807,31 +813,38 @@ private:
     DiscordButton discord;
     GlitchLogo glitchLogo;
 
+    // Eintrag der Seitenleiste wie in den macOS-Systemeinstellungen: farbiges Symbol + Text,
+    // Auswahl als gefuellte, abgerundete Zeile in der Akzentfarbe
     struct NavButton : juce::Button
     {
-        explicit NavButton (const juce::String& t) : juce::Button (t) {}
-        void paintButton (juce::Graphics& g, bool over, bool) override
+        NavButton (const juce::String& t, Theme::Symbol s, juce::Colour c) : juce::Button (t), symbol (s), tile (c) {}
+        void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (selected || over)
-            {
-                g.setColour (selected ? Theme::control : Theme::control.withAlpha (0.5f));
-                g.fillRoundedRectangle (r, 7.0f);
-            }
             if (selected)
             {
                 g.setColour (Theme::red);
-                g.fillRoundedRectangle (r.getX() + 2, r.getCentreY() - 8, 3, 16, 1.5f);
+                g.fillRoundedRectangle (r, 8.0f);
             }
-            g.setColour (selected ? Theme::chrome : Theme::dim);
+            else if (over || down)
+            {
+                g.setColour (juce::Colours::white.withAlpha (down ? 0.1f : 0.06f));
+                g.fillRoundedRectangle (r, 8.0f);
+            }
+            auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (22.0f).withSizeKeepingCentre (22.0f, 22.0f);
+            Theme::drawSymbol (g, symbol, icon, tile);
+            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (0.88f));
             g.setFont (juce::FontOptions (14.0f, selected ? juce::Font::bold : juce::Font::plain));
-            g.drawText (Lang::tr (getButtonText()), r.withTrimmedLeft (16), juce::Justification::centredLeft);
+            g.drawText (Lang::tr (getButtonText()), r.withTrimmedLeft (40), juce::Justification::centredLeft);
             if (badge)
             {
-                g.setColour (Theme::red);
-                g.fillEllipse (r.getRight() - 20, r.getCentreY() - 4, 8, 8);
+                auto dot = juce::Rectangle<float> (r.getRight() - 22, r.getCentreY() - 5, 10, 10);
+                g.setColour (selected ? juce::Colours::white : Theme::red);
+                g.fillEllipse (dot);
             }
         }
+        Theme::Symbol symbol;
+        juce::Colour tile;
         bool selected = false, badge = false;
     };
 

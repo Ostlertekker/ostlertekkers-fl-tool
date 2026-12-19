@@ -5,18 +5,87 @@
 // Schwarz, Chrome und Blutrot
 namespace Theme
 {
-    // Neutrales, ruhiges Dunkel mit einer Akzentfarbe (Pink aus dem Logo)
-    const juce::Colour bg      { 0xff161618 };     // Fensterhintergrund
-    const juce::Colour sidebar { 0xff1c1c1f };
-    const juce::Colour panel   { 0xff222226 };     // Karten
-    const juce::Colour control { 0xff2c2c31 };     // Buttons, Felder
-    const juce::Colour line    { 0xff313137 };     // Trennlinien, Rahmen
-    const juce::Colour chrome  { 0xffececf0 };     // Haupttext
-    const juce::Colour dim     { 0xff9a9aa3 };     // Nebentext
+    // Dunkles macOS/iOS-Farbschema mit einer Akzentfarbe (Pink aus dem Logo)
+    const juce::Colour bg      { 0xff1c1c1e };     // Fensterhintergrund (systemBackground)
+    const juce::Colour sidebar { 0xff242426 };     // Seitenleiste
+    const juce::Colour panel   { 0xff2c2c2e };     // Gruppen (secondarySystemBackground)
+    const juce::Colour control { 0xff3a3a3c };     // Buttons, Felder (tertiaryFill)
+    const juce::Colour line    { 0xff3d3d40 };     // Trennlinien (separator)
+    const juce::Colour chrome  { 0xfff5f5f7 };     // Haupttext (label)
+    const juce::Colour dim     { 0xff98989f };     // Nebentext (secondaryLabel)
     const juce::Colour red     { 0xffe4066c };     // Akzent
     const juce::Colour redDark { 0xff8a0441 };
-    const juce::Colour ok      { 0xff3ccf6e };
-    const juce::Colour warn    { 0xffffb020 };
+    const juce::Colour ok      { 0xff30d158 };
+    const juce::Colour warn    { 0xffff9f0a };
+
+    // Kleine Symbole fuer die Seitenleiste (wie in den macOS-Systemeinstellungen):
+    // weisses Zeichen auf farbigem, abgerundetem Quadrat
+    enum class Symbol { home, display, palette, sliders, layers, update };
+
+    inline void drawSymbol (juce::Graphics& g, Symbol s, juce::Rectangle<float> r, juce::Colour tile)
+    {
+        juce::ColourGradient grad (tile.brighter (0.18f), r.getX(), r.getY(), tile.darker (0.12f), r.getX(), r.getBottom(), false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (r, r.getWidth() * 0.24f);
+        auto c = r.reduced (r.getWidth() * 0.22f);
+        float u = c.getWidth();
+        juce::Path p;
+        juce::PathStrokeType stroke (u * 0.12f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+        g.setColour (juce::Colours::white);
+        switch (s)
+        {
+            case Symbol::home:
+                p.startNewSubPath (c.getX(), c.getY() + u * 0.5f);
+                p.lineTo (c.getCentreX(), c.getY() + u * 0.08f);
+                p.lineTo (c.getRight(), c.getY() + u * 0.5f);
+                g.strokePath (p, stroke);
+                g.fillRoundedRectangle (c.getX() + u * 0.18f, c.getY() + u * 0.46f, u * 0.64f, u * 0.5f, u * 0.08f);
+                break;
+            case Symbol::display:
+                g.drawRoundedRectangle (c.getX(), c.getY() + u * 0.1f, u, u * 0.66f, u * 0.1f, u * 0.11f);
+                p.addTriangle (c.getX() + u * 0.42f, c.getY() + u * 0.26f, c.getX() + u * 0.42f, c.getY() + u * 0.6f,
+                               c.getX() + u * 0.68f, c.getY() + u * 0.43f);
+                g.fillPath (p);
+                g.fillRoundedRectangle (c.getX() + u * 0.3f, c.getY() + u * 0.86f, u * 0.4f, u * 0.1f, u * 0.05f);
+                break;
+            case Symbol::palette:
+                g.fillEllipse (c);
+                g.setColour (tile);
+                for (auto d : { juce::Point<float> (0.3f, 0.32f), juce::Point<float> (0.55f, 0.22f),
+                                juce::Point<float> (0.74f, 0.42f), juce::Point<float> (0.28f, 0.6f) })
+                    g.fillEllipse (c.getX() + u * d.x - u * 0.08f, c.getY() + u * d.y - u * 0.08f, u * 0.16f, u * 0.16f);
+                g.fillEllipse (c.getX() + u * 0.55f, c.getY() + u * 0.62f, u * 0.24f, u * 0.24f);
+                break;
+            case Symbol::sliders:
+                for (int i = 0; i < 3; ++i)
+                {
+                    float x = c.getX() + u * (0.18f + 0.32f * (float) i);
+                    g.fillRoundedRectangle (x - u * 0.04f, c.getY(), u * 0.08f, u, u * 0.04f);
+                    float y = c.getY() + u * (i == 1 ? 0.25f : i == 0 ? 0.6f : 0.45f);
+                    g.fillRoundedRectangle (x - u * 0.14f, y - u * 0.08f, u * 0.28f, u * 0.16f, u * 0.06f);
+                }
+                break;
+            case Symbol::layers:
+                for (int i = 2; i >= 0; --i)
+                {
+                    juce::Path d;
+                    float y = c.getY() + u * (0.12f + 0.2f * (float) i);
+                    d.addQuadrilateral (c.getCentreX(), y, c.getRight(), y + u * 0.22f, c.getCentreX(), y + u * 0.44f, c.getX(), y + u * 0.22f);
+                    g.setColour (juce::Colours::white.withAlpha (i == 0 ? 1.0f : 0.55f));
+                    g.fillPath (d);
+                }
+                break;
+            case Symbol::update:
+                g.drawEllipse (c.reduced (u * 0.04f), u * 0.11f);
+                p.startNewSubPath (c.getCentreX(), c.getY() + u * 0.24f);
+                p.lineTo (c.getCentreX(), c.getY() + u * 0.72f);
+                p.startNewSubPath (c.getCentreX() - u * 0.2f, c.getY() + u * 0.52f);
+                p.lineTo (c.getCentreX(), c.getY() + u * 0.72f);
+                p.lineTo (c.getCentreX() + u * 0.2f, c.getY() + u * 0.52f);
+                g.strokePath (p, stroke);
+                break;
+        }
+    }
     const juce::Colour led     { 0xffff2020 };
 
     inline juce::Image logo()
@@ -64,10 +133,11 @@ namespace Theme
             setColour (juce::ComboBox::outlineColourId, line);
             setColour (juce::ComboBox::textColourId, chrome);
             setColour (juce::ComboBox::arrowColourId, dim);
-            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff26262b));
-            setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff3a3a42));
+            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff2c2c2e));
+            setColour (juce::PopupMenu::highlightedBackgroundColourId, red);
+            setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
             setColour (juce::PopupMenu::textColourId, chrome);
-            setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff1b1b1e));
+            setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff1f1f21));
             setColour (juce::TextEditor::outlineColourId, line);
             setColour (juce::TextEditor::focusedOutlineColourId, red);
             setColour (juce::TextEditor::textColourId, chrome);
@@ -102,17 +172,19 @@ namespace Theme
         {
             auto r = b.getLocalBounds().toFloat().reduced (0.5f);
             bool primary = b.getProperties()["hot"];
-            auto fill = primary ? red : control;
-            if (over) fill = fill.brighter (0.08f);
-            if (down) fill = fill.darker (0.12f);
-            if (! b.isEnabled()) fill = fill.withMultipliedAlpha (0.45f);
-            g.setColour (fill);
-            g.fillRoundedRectangle (r, 6.0f);
-            if (! primary)
-            {
-                g.setColour (line.brighter (0.1f));
-                g.drawRoundedRectangle (r, 6.0f, 1.0f);
-            }
+            float radius = primary ? juce::jmin (12.0f, r.getHeight() * 0.3f) : 7.0f;
+            auto fill = primary ? red : juce::Colour (0xff48484b);
+            if (over) fill = fill.brighter (0.1f);
+            if (down) fill = fill.darker (0.15f);
+            if (! b.isEnabled()) fill = fill.withMultipliedAlpha (0.4f);
+            // dezenter Schatten + feiner Glanz oben (wie macOS)
+            g.setColour (juce::Colours::black.withAlpha (b.isEnabled() ? 0.25f : 0.1f));
+            g.fillRoundedRectangle (r.translated (0.0f, 1.0f), radius);
+            juce::ColourGradient grad (fill.brighter (0.06f), 0.0f, r.getY(), fill.darker (0.04f), 0.0f, r.getBottom(), false);
+            g.setGradientFill (grad);
+            g.fillRoundedRectangle (r, radius);
+            g.setColour (juce::Colours::white.withAlpha (b.isEnabled() ? 0.08f : 0.03f));
+            g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
         }
 
         void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
@@ -120,6 +192,7 @@ namespace Theme
             g.setColour (b.isEnabled() ? juce::Colours::white.withAlpha (0.95f) : dim.withAlpha (0.6f));
             bool primary = b.getProperties()["hot"];
             g.setFont (juce::FontOptions (primary ? 15.0f : 13.5f, primary ? juce::Font::bold : juce::Font::plain));
+            if (primary && b.isEnabled()) g.setColour (juce::Colours::white);
             g.drawText (Lang::tr (b.getButtonText()), b.getLocalBounds().reduced (10, 0), juce::Justification::centred, true);
         }
 
@@ -149,22 +222,28 @@ namespace Theme
         void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
         {
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-            g.setColour (box.isEnabled() ? control : control.withMultipliedAlpha (0.5f));
-            g.fillRoundedRectangle (r, 6.0f);
-            g.setColour (box.hasKeyboardFocus (true) ? red : line.brighter (0.1f));
-            g.drawRoundedRectangle (r, 6.0f, 1.0f);
+            auto fill = juce::Colour (0xff48484b).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.5f);
+            g.setColour (juce::Colours::black.withAlpha (0.25f));
+            g.fillRoundedRectangle (r.translated (0.0f, 1.0f), 7.0f);
+            g.setColour (fill);
+            g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (box.hasKeyboardFocus (true) ? red.withAlpha (0.8f) : juce::Colours::white.withAlpha (0.08f));
+            g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, box.hasKeyboardFocus (true) ? 1.5f : 1.0f);
+            // Akzent-Quadrat mit Doppelpfeil rechts
+            auto tile = juce::Rectangle<float> (r.getRight() - (float) h + 4.0f, r.getY() + 4.0f, (float) h - 8.0f, (float) h - 8.0f);
+            g.setColour (box.isEnabled() ? red : dim.withAlpha (0.4f));
+            g.fillRoundedRectangle (tile, 5.0f);
             juce::Path p;
-            float cx = (float) w - 16.0f, cy = h * 0.5f;
-            p.startNewSubPath (cx - 4, cy - 2);
-            p.lineTo (cx, cy + 2);
-            p.lineTo (cx + 4, cy - 2);
-            g.setColour (dim);
-            g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            float cx = tile.getCentreX(), cy = tile.getCentreY();
+            p.startNewSubPath (cx - 3.5f, cy - 1.8f); p.lineTo (cx, cy - 5.0f); p.lineTo (cx + 3.5f, cy - 1.8f);
+            p.startNewSubPath (cx - 3.5f, cy + 1.8f); p.lineTo (cx, cy + 5.0f); p.lineTo (cx + 3.5f, cy + 1.8f);
+            g.setColour (juce::Colours::white);
+            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
         void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override
         {
-            label.setBounds (8, 0, box.getWidth() - 34, box.getHeight());
+            label.setBounds (8, 0, box.getWidth() - box.getHeight() - 10, box.getHeight());
             label.setFont (getComboBoxFont (box));
         }
 
@@ -177,10 +256,13 @@ namespace Theme
             g.fillRoundedRectangle (track, 2.0f);
             g.setColour (s.isEnabled() ? red : dim);
             g.fillRoundedRectangle (track.withRight (pos), 2.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.3f));
-            g.fillEllipse (pos - 8.0f, cy - 7.0f, 16.0f, 16.0f);
+            for (int i = 3; i > 0; --i)
+            {
+                g.setColour (juce::Colours::black.withAlpha (0.08f * (float) i));
+                g.fillEllipse (pos - 8.0f - (float) i * 0.5f, cy - 7.0f - (float) i * 0.5f + 1.0f, 16.0f + (float) i, 16.0f + (float) i);
+            }
             g.setColour (juce::Colours::white);
-            g.fillEllipse (pos - 8.0f, cy - 8.0f, 16.0f, 16.0f);
+            g.fillEllipse (pos - 8.5f, cy - 8.5f, 17.0f, 17.0f);
         }
 
         juce::Slider::SliderLayout getSliderLayout (juce::Slider& s) override
@@ -197,18 +279,20 @@ namespace Theme
         void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
         {
             auto r = b.getLocalBounds().toFloat();
-            auto sw = juce::Rectangle<float> (0, r.getCentreY() - 11, 38, 22);
+            auto sw = juce::Rectangle<float> (0, r.getCentreY() - 12, 40, 24);
             bool on = b.getToggleState();
-            g.setColour ((on ? red : juce::Colour (0xff3a3a41)).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
-            g.fillRoundedRectangle (sw, 11.0f);
-            auto knob = juce::Rectangle<float> (on ? sw.getRight() - 20 : sw.getX() + 2, sw.getY() + 2, 18, 18);
-            g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.95f));
+            g.setColour ((on ? red : juce::Colour (0xff4a4a4e)).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
+            g.fillRoundedRectangle (sw, 12.0f);
+            auto knob = juce::Rectangle<float> (on ? sw.getRight() - 22 : sw.getX() + 2, sw.getY() + 2, 20, 20);
+            g.setColour (juce::Colours::black.withAlpha (0.25f));
+            g.fillEllipse (knob.translated (0.0f, 1.0f).expanded (0.5f));
+            g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.97f));
             g.fillEllipse (knob);
             if (b.getButtonText().isNotEmpty())
             {
                 g.setColour (b.isEnabled() ? chrome : dim);
                 g.setFont (juce::FontOptions (13.5f));
-                g.drawText (Lang::tr (b.getButtonText()), r.withTrimmedLeft (48), juce::Justification::centredLeft, true);
+                g.drawText (Lang::tr (b.getButtonText()), r.withTrimmedLeft (50), juce::Justification::centredLeft, true);
             }
         }
 
@@ -224,8 +308,30 @@ namespace Theme
         void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
         {
             g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
-            g.setColour (line);
+            g.setColour (juce::Colours::white.withAlpha (0.1f));
             g.drawRect (0, 0, w, h);
+        }
+
+        // Eingabefelder: abgerundet, Fokus-Ring in Akzentfarbe (wie macOS)
+        void fillTextEditorBackground (juce::Graphics& g, int w, int h, juce::TextEditor& e) override
+        {
+            g.setColour (e.findColour (juce::TextEditor::backgroundColourId));
+            g.fillRoundedRectangle (juce::Rectangle<float> (0, 0, (float) w, (float) h), 7.0f);
+        }
+
+        void drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::TextEditor& e) override
+        {
+            if (! e.isEnabled()) return;
+            auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.75f);
+            bool focus = e.hasKeyboardFocus (true) && ! e.isReadOnly();
+            auto outline = e.findColour (focus ? juce::TextEditor::focusedOutlineColourId : juce::TextEditor::outlineColourId);
+            g.setColour (focus ? outline.withAlpha (0.9f) : juce::Colours::white.withAlpha (0.1f));
+            g.drawRoundedRectangle (r, 7.0f, focus ? 2.0f : 1.0f);
+            if (! focus && outline != line && outline.getRed() > 200)     // roter Rahmen (ungueltiger Link)
+            {
+                g.setColour (outline);
+                g.drawRoundedRectangle (r, 7.0f, 1.2f);
+            }
         }
 
         // Dialoge: flach, ohne grosses Symbol
@@ -234,10 +340,8 @@ namespace Theme
             auto r = alert.getLocalBounds().toFloat();
             g.setColour (panel);
             g.fillRect (r);
-            g.setColour (line);
+            g.setColour (juce::Colours::white.withAlpha (0.1f));
             g.drawRect (r, 1.0f);
-            g.setColour (red);
-            g.fillRect (r.removeFromTop (3.0f));
             layout.draw (g, textArea.toFloat().withTrimmedTop (6.0f));
         }
 
