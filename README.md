@@ -46,12 +46,12 @@ curl -fL -o /tmp/fltool.pkg https://github.com/Ostlertekker/ostlertekkers-fl-too
 
 | Bereich | Was du machst |
 |---|---|
-| **Übersicht** | Steht bei FL Studio „Nicht gefunden“? → **Ändern …** → FL Studio auswählen. Fertig. |
+| **Übersicht** | Steht bei FL Studio „Nicht gefunden“? → **Ändern …** → FL Studio auswählen. Hier auch: **Setup teilen** (Export/Import als `.otfl`, Doppelklick auf eine `.otfl` lädt sie) und **Sprache / Language** (Deutsch / English). |
 | **Startbildschirm** | Bild, Video, GIF oder ★-Effekt als Startbild. Ton und Dauer einstellen. |
 | **FL-Design** | Oben eine **Vorlage** wählen (z. B. ★ Holo Galaxy oder ★ LIVEGIG) → **In FL übernehmen**. |
 | **nanoKONTROL2** | Taste im Bild anklicken → **Licht** und **Funktion** einstellen (z. B. Kanal stumm, Play, nächstes Pattern). **Pattern-Modus:** TRACK ◀ ▶ = Pattern – / +. Steckt die nano dran, leuchtet sie direkt mit. |
 | **Über FL** | Optional: bewegten ★-Effekt leicht über FL legen. |
-| **Updates** | Neue Versionen installieren – ein Klick. |
+| **Updates** | Neue Versionen installieren – ein Klick. Unter **Hilfe → Problem melden** schickst du einen Fehlerbericht direkt an OSTLERTEKKER. |
 
 Dann auf **FL Studio starten** (Übersicht). Ab jetzt FL Studio **immer über das FL Tool starten**.
 

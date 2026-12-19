@@ -87,6 +87,14 @@ if ! echo "$SECRETS" | grep -q DISCORD_WEBHOOK_URL; then
   if [ -n "$HOOK" ]; then printf '%s' "$HOOK" | $W secret put DISCORD_WEBHOOK_URL >/dev/null; fi
 fi
 
+if ! echo "$SECRETS" | grep -q REPORT_WEBHOOK_URL; then
+  echo ""
+  echo "Problemberichte (optional): in einem PRIVATEN Kanal (nur du) einen zweiten Webhook anlegen"
+  echo "und die URL hier einfuegen (leer lassen = Berichte nur im Dashboard):"
+  read -r -p "Webhook-URL fuer Problemberichte: " RHOOK
+  if [ -n "$RHOOK" ]; then printf '%s' "$RHOOK" | $W secret put REPORT_WEBHOOK_URL >/dev/null; fi
+fi
+
 if [ -n "$URL" ]; then
   # Adresse fuer die Discord-Links festlegen und GitHub-Zaehler einmal holen
   curl -s -o /dev/null "$URL/admin" || true

@@ -198,12 +198,12 @@ namespace Ui
                 if (! s->card->isVisible()) continue;
                 g.setColour (Theme::chrome);
                 g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-                g.drawText (s->title, 4, s->titleY, getWidth() - 8, 20, juce::Justification::centredLeft);
+                g.drawText (Lang::tr (s->title), 4, s->titleY, getWidth() - 8, 20, juce::Justification::centredLeft);
                 if (s->hint.isNotEmpty())
                 {
                     g.setColour (Theme::dim);
                     g.setFont (juce::FontOptions (12.5f));
-                    g.drawText (s->hint, 4, s->titleY + 18, getWidth() - 8, 18, juce::Justification::centredLeft, true);
+                    g.drawText (Lang::tr (s->hint), 4, s->titleY + 18, getWidth() - 8, 18, juce::Justification::centredLeft, true);
                 }
             }
         }
@@ -241,10 +241,10 @@ namespace Ui
             auto r = getLocalBounds().reduced (32, 0);
             g.setColour (Theme::chrome);
             g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-            g.drawText (title, r.getX(), 26, r.getWidth(), 30, juce::Justification::centredLeft);
+            g.drawText (Lang::tr (title), r.getX(), 26, r.getWidth(), 30, juce::Justification::centredLeft);
             g.setColour (Theme::dim);
             g.setFont (juce::FontOptions (13.5f));
-            g.drawText (subtitle, r.getX(), 58, r.getWidth(), 20, juce::Justification::centredLeft, true);
+            g.drawText (Lang::tr (subtitle), r.getX(), 58, r.getWidth(), 20, juce::Justification::centredLeft, true);
         }
 
         void resized() override

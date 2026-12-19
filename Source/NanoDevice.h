@@ -72,7 +72,7 @@ public:
 
         g.setColour (Theme::chrome);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText (caption(), cap, juce::Justification::centred, true);
+        g.drawText (Lang::tr (caption()), cap, juce::Justification::centred, true);
     }
 
 private:

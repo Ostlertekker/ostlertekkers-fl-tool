@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.14")
+set(APP_VERSION "2.0.15")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -24,6 +24,7 @@ juce_add_gui_app(OstlerTekkersFLTool
     COMPANY_NAME "OstlerTekker"
     COMPANY_COPYRIGHT "Copyright 2026 OSTLERTEKKER"
     BUNDLE_ID "de.ostlertekker.fltool"
+    DOCUMENT_EXTENSIONS otfl        # Doppelklick auf eine Setup-Datei oeffnet das FL Tool
     VERSION ${APP_VERSION}
     # macOS: Kategorie im Finder/Launchpad, Mindestversion, Retina, Dunkelmodus
     PLIST_TO_MERGE "<plist><dict>

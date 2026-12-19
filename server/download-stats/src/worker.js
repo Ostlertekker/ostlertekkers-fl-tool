@@ -13,7 +13,10 @@
 //    /api/discord      Discord-Nachricht neu posten/aktualisieren (POST)
 //  Zeitplan (alle 15 Min.): GitHub-Zaehler holen, bei neuer Version Discord-Nachricht posten.
 //
-//  Secrets: ADMIN_PASSWORD (Pflicht), DISCORD_WEBHOOK_URL (optional), GITHUB_TOKEN (optional, mehr API-Limit)
+//    /api/report       Problembericht aus dem FL Tool (POST, oeffentlich, max. 5 pro Stunde je Absender)
+//    /api/reports      Problemberichte ansehen (nur Admin)
+//  Secrets: ADMIN_PASSWORD (Pflicht), DISCORD_WEBHOOK_URL (optional), REPORT_WEBHOOK_URL (optional,
+//           privater Discord-Kanal fuer Problemberichte), GITHUB_TOKEN (optional, mehr API-Limit)
 
 const TZ = "Europe/Berlin";
 const BOT_UA = /bot|crawler|spider|preview|discord|slack|telegram|whatsapp|facebookexternalhit|twitter|curl\/|wget|python-requests|headless/i;
@@ -215,6 +218,37 @@ async function handleDownload(request, env, ctx, target, url) {
   return new Response(null, { status: 302, headers: { location: asset.url, "cache-control": "no-store" } });
 }
 
+// ------------------------------------------------------------------ Problemberichte
+async function handleReport(request, env) {
+  const text = await request.text();
+  if (text.length > 200000) return json({ ok: false, error: "Zu gross" }, 413);
+  let r;
+  try { r = JSON.parse(text); } catch { return json({ ok: false, error: "Ungueltig" }, 400); }
+  const clip = (v, n) => String(v || "").slice(0, n);
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const sender = (await sha256("report|" + ip)).slice(0, 16);
+  const t = now();
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE sender = ? AND ts > ?").bind(sender, t - 3600).first();
+  if (recent && recent.n >= 5) return json({ ok: false, error: "Zu viele Berichte – bitte spaeter nochmal." }, 429);
+  const rep = { version: clip(r.version, 20), os: clip(r.os, 60), lang: clip(r.lang, 5), message: clip(r.message, 2000), log: clip(r.log, 150000) };
+  await env.DB.prepare("INSERT INTO reports (ts, version, os, lang, message, log, sender) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(t, rep.version, rep.os, rep.lang, rep.message, rep.log, sender).run();
+  if (env.REPORT_WEBHOOK_URL) {
+    const form = new FormData();
+    form.append("payload_json", JSON.stringify({
+      username: "FL Tool – Problem",
+      embeds: [{ title: "Problembericht · Version " + (rep.version || "?"), color: 0xff6b3d,
+                 description: (rep.message || "(kein Text)").slice(0, 1800),
+                 fields: [{ name: "System", value: rep.os || "?", inline: true }, { name: "Sprache", value: rep.lang || "?", inline: true }],
+                 timestamp: new Date().toISOString() }],
+      allowed_mentions: { parse: [] },
+    }));
+    if (rep.log) form.append("files[0]", new Blob([rep.log], { type: "text/plain" }), "protokoll.txt");
+    try { await fetch(env.REPORT_WEBHOOK_URL, { method: "POST", body: form }); } catch {}
+  }
+  return json({ ok: true });
+}
+
 // ------------------------------------------------------------------ Statistik
 async function stats(env) {
   const p = periodStarts();
@@ -347,6 +381,7 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <div class="card links"><h2>Deine Links für Discord</h2><div id="links"></div><p class="note" id="dinfo"></p></div></div>
 <div class="card"><h2>Pro Version und Datei</h2><table id="tbl"></table>
 <p class="note">„Gesamt“ = Zähler von GitHub (dort laden auch die Discord-Links und die Updates aus dem Tool). „Discord“ = Klicks auf deine Tracking-Links, Link-Vorschauen und Bots zählen nicht.</p></div>
+<div class="card" style="margin-top:12px"><h2>Problemberichte</h2><div id="reports" class="note">–</div></div>
 <p class="note" id="since"></p>
 </main></div>
 <script>
@@ -379,6 +414,8 @@ async function load(){
  const b=s.links.base||location.origin;
  document.getElementById('links').innerHTML=['/','/dl/windows','/dl/mac','/dl/pkg'].map(p=>'<div><code>'+b+p+'</code></div>').join('');
  const D=s.discordPosted;document.getElementById('dinfo').textContent=D.webhook?('Discord-Nachricht: Version '+(D.version||'–')+' · '+dt(D.at)+'. Bei jeder neuen Version postet der Bot automatisch.'):'Discord-Bot nicht eingerichtet (DISCORD_WEBHOOK_URL fehlt).';
+ try{const R=await api('/api/reports');const esc=x=>String(x||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  document.getElementById('reports').innerHTML=R.length?R.map(r=>'<details style="margin:6px 0"><summary><b>'+dt(r.ts)+'</b> · '+esc(r.version)+' · '+esc(r.os)+' – '+esc((r.message||'(kein Text)').slice(0,90))+'</summary><p>'+esc(r.message)+'</p><pre style="white-space:pre-wrap;max-height:300px;overflow:auto;background:#1a1a1d;padding:10px;border-radius:8px">'+esc(r.log)+'</pre></details>').join(''):'Noch keine Berichte.'}catch(e){}
  document.getElementById('since').textContent='Aufzeichnung seit '+dt(s.trackingSince)+'. Die Seite aktualisiert sich jede Minute.';
 }
 function start(){document.getElementById('login').hidden=true;document.getElementById('app').hidden=false;load();setInterval(load,60000)}
@@ -397,11 +434,14 @@ export default {
       if (path === "/") return html(publicPage(url.search));
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
+      if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
       if (path.startsWith("/api/")) {
         if (!(await isAdmin(request, env))) return json({ error: "Nicht angemeldet" }, 401);
         if (path === "/api/stats") return json(await stats(env));
         if (path === "/api/refresh" && request.method === "POST") return json({ ok: true, ...(await syncGitHub(env)) });
         if (path === "/api/discord" && request.method === "POST") return json(await postDiscord(env, false));
+        if (path === "/api/reports")
+          return json((await env.DB.prepare("SELECT id, ts, version, os, lang, message, log FROM reports ORDER BY ts DESC LIMIT 50").all()).results);
         return json({ error: "Unbekannt" }, 404);
       }
       if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");

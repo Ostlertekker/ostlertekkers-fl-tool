@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "Lang.h"
 
 // Schwarz, Chrome und Blutrot
 namespace Theme
@@ -144,7 +145,30 @@ namespace Theme
             g.setColour (b.isEnabled() ? juce::Colours::white.withAlpha (0.95f) : dim.withAlpha (0.6f));
             bool primary = b.getProperties()["hot"];
             g.setFont (juce::FontOptions (primary ? 15.0f : 13.5f, primary ? juce::Font::bold : juce::Font::plain));
-            g.drawText (b.getButtonText(), b.getLocalBounds().reduced (10, 0), juce::Justification::centred, true);
+            g.drawText (Lang::tr (b.getButtonText()), b.getLocalBounds().reduced (10, 0), juce::Justification::centred, true);
+        }
+
+        // Beschriftungen: beim Anzeigen uebersetzen (nicht bei Eingabefeldern)
+        void drawLabel (juce::Graphics& g, juce::Label& label) override
+        {
+            g.fillAll (label.findColour (juce::Label::backgroundColourId));
+            if (label.isBeingEdited()) return;
+            auto alpha = label.isEnabled() ? 1.0f : 0.5f;
+            auto font = getLabelFont (label);
+            g.setColour (label.findColour (juce::Label::textColourId).withMultipliedAlpha (alpha));
+            g.setFont (font);
+            auto area = getLabelBorderSize (label).subtractedFrom (label.getLocalBounds());
+            auto text = label.isEditable() ? label.getText() : Lang::tr (label.getText());
+            g.drawFittedText (text, area, label.getJustificationType(),
+                              juce::jmax (1, (int) ((float) area.getHeight() / font.getHeight())), label.getMinimumHorizontalScale());
+        }
+
+        void drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
+                                bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
+                                const juce::Drawable* icon, const juce::Colour* textColour) override
+        {
+            juce::LookAndFeel_V4::drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu,
+                                                     Lang::tr (text), shortcutKeyText, icon, textColour);
         }
 
         void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
@@ -209,7 +233,7 @@ namespace Theme
             {
                 g.setColour (b.isEnabled() ? chrome : dim);
                 g.setFont (juce::FontOptions (13.5f));
-                g.drawText (b.getButtonText(), r.withTrimmedLeft (48), juce::Justification::centredLeft, true);
+                g.drawText (Lang::tr (b.getButtonText()), r.withTrimmedLeft (48), juce::Justification::centredLeft, true);
             }
         }
 

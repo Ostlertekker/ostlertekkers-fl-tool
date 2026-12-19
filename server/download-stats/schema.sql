@@ -36,3 +36,15 @@ CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS reports (         -- "Problem melden" aus dem FL Tool
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts      INTEGER NOT NULL,
+  version TEXT,
+  os      TEXT,
+  lang    TEXT,
+  message TEXT,
+  log     TEXT,
+  sender  TEXT                               -- Hash (fuer Spam-Schutz), keine IP
+);
+CREATE INDEX IF NOT EXISTS reports_ts ON reports (ts);

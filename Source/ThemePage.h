@@ -25,7 +25,7 @@ public:
         g.drawRoundedRectangle (sw, 3.0f, 1.0f);
         g.setColour (Theme::dim);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText (name, r.withTrimmedLeft (6), juce::Justification::centredLeft, true);
+        g.drawText (Lang::tr (name), r.withTrimmedLeft (6), juce::Justification::centredLeft, true);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -128,7 +128,7 @@ public:
     {
         g.setColour (Theme::chrome);
         g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
-        for (auto& h : headings) g.drawText (h.first, h.second, juce::Justification::bottomLeft, true);
+        for (auto& h : headings) g.drawText (Lang::tr (h.first), h.second, juce::Justification::bottomLeft, true);
     }
 
     void resized() override { layout(); }
@@ -453,6 +453,8 @@ public:
         hint.setBounds (right.removeFromTop (70));
         status.setBounds (right.removeFromTop (60));
     }
+
+    void reload() { refreshAll(); preview.refreshBackground(); }
 
 private:
     // Vorschau-Spalte waechst und schrumpft mit dem Fenster

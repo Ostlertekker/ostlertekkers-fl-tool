@@ -51,6 +51,14 @@ struct AppSettings
     bool closeAfterLaunch = true;    // ohne Overlay: Tool nach dem FL-Start schliessen
     bool keepScriptUpdated = true;
     bool nanoLive = true;            // Vorschau live auf dem echten nanoKONTROL2 (wenn FL nicht laeuft)
+    juce::String language = "auto";  // "auto" (Systemsprache), "de", "en"
+
+    bool wantsEnglish() const
+    {
+        if (language == "en") return true;
+        if (language == "de") return false;
+        return ! juce::SystemStats::getDisplayLanguage().startsWithIgnoreCase ("de");
+    }
     OverlaySettings overlay;
     juce::int64 updateLastCheck = 0, updateSnoozeUntil = 0;   // Millisekunden seit 1970
     FLTheme theme;
@@ -116,6 +124,7 @@ struct AppSettings
         closeAfterLaunch = p.getBoolValue ("closeAfterLaunch", closeAfterLaunch);
         keepScriptUpdated = p.getBoolValue ("nano.keepUpdated", keepScriptUpdated);
         nanoLive = p.getBoolValue ("nano.live", nanoLive);
+        language = p.getValue ("language", language);
 
         auto& o = overlay;
         o.enabled = p.getBoolValue ("overlay.enabled", o.enabled);
@@ -172,6 +181,7 @@ struct AppSettings
         p.setValue ("closeAfterLaunch", closeAfterLaunch);
         p.setValue ("nano.keepUpdated", keepScriptUpdated);
         p.setValue ("nano.live", nanoLive);
+        p.setValue ("language", language);
 
         auto& o = overlay;
         p.setValue ("overlay.enabled", o.enabled);

@@ -1,5 +1,6 @@
 // OstlerTekkers FL Tool - Launcher fuer FL Studio mit eigenem Startscreen, Startsound,
 // Overlay, FL-Look und den Einstellungen der OstlerTekkers NanoKonfig. (c) 2026 OstlerTekker
+#include "SetupShare.h"
 #include <JuceHeader.h>
 #include "AppSettings.h"
 #include "Theme.h"
@@ -22,8 +23,20 @@ public:
                           "OstlerTekkers FL Tool " + getApplicationVersion(), 256 * 1024));
         juce::Logger::setCurrentLogger (logger.get());
         settings = std::make_unique<AppSettings>();
+        Lang::english() = settings->wantsEnglish();       // Sprache vor dem Aufbau der Oberflaeche festlegen
+        // Setup per Kommandozeile (z. B. Doppelklick auf .otfl): --import-setup <datei> / --export-setup <datei>
+        {
+            auto args = juce::StringArray::fromTokens (commandLine, true);
+            for (int i = 0; i + 1 < args.size(); ++i)
+            {
+                auto f = juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted());
+                if (args[i] == "--export-setup") { auto r = SetupShare::exportTo (*settings, f); juce::Logger::writeToLog ("Export: " + juce::String (r.wasOk() ? "ok" : r.getErrorMessage())); quit(); return; }
+            }
+        }
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         showSettings();                                   // immer zuerst die Einstellungen
+        if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)
+            content->importSetupFile (f);
         if (commandLine.contains ("--splash-test"))
             showSplash (false);
     }
@@ -42,7 +55,25 @@ public:
 
     void systemRequestedQuit() override { quit(); }
 
-    void anotherInstanceStarted (const juce::String&) override { bringBack(); }
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        bringBack();
+        if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)
+            content->importSetupFile (f);
+    }
+
+    // Setup-Datei aus der Kommandozeile: --import-setup <datei> oder direkt eine .otfl (Doppelklick)
+    static juce::File setupFileFrom (const juce::String& commandLine)
+    {
+        auto args = juce::StringArray::fromTokens (commandLine, true);
+        for (int i = 0; i < args.size(); ++i)
+        {
+            auto a = args[i].unquoted();
+            if (a == "--import-setup" && i + 1 < args.size()) return juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted());
+            if (a.endsWithIgnoreCase (".otfl")) return juce::File::getCurrentWorkingDirectory().getChildFile (a);
+        }
+        return {};
+    }
 
 private:
     class MainWindow : public juce::DocumentWindow

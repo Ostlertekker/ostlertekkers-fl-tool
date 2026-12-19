@@ -134,6 +134,8 @@ public:
         refresh();
     }
 
+    void reload() { refresh(); }
+
     void visibilityChanged() override { updateLive(); }
     void parentHierarchyChanged() override { updateLive(); }
 

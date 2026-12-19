@@ -1,4 +1,6 @@
 #pragma once
+#include "SetupShare.h"
+#include "Report.h"
 #include "GlitchLogo.h"
 #include <JuceHeader.h>
 #include "AppSettings.h"
@@ -64,6 +66,44 @@ public:
         flRow = status.add ("FL Studio", {}, &flButton, 130);
         nanoRow = status.add ("NanoKonfig", {}, &nanoButton, 130);
         themeRow = status.add ("FL-Design", {}, &themeButton, 130);
+
+        auto& share = form.section ("Setup teilen");
+        share.add ("Dein Setup als Datei", de ("Theme, Startbildschirm, Effekte und nano-Belegung in einer .otfl-Datei – z. B. für den BWK-Discord."),
+                   &shareButtons, 300);
+        exportBtn.setButtonText (de ("Exportieren …"));
+        importBtn.setButtonText (de ("Importieren …"));
+        shareButtons.addAndMakeVisible (exportBtn);
+        shareButtons.addAndMakeVisible (importBtn);
+        shareButtons.setSize (300, 34);
+        shareButtons.onResize = [this]
+        {
+            auto r = shareButtons.getLocalBounds();
+            exportBtn.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4));
+            r.removeFromLeft (8);
+            importBtn.setBounds (r);
+        };
+        exportBtn.onClick = [this] { exportSetup(); };
+        importBtn.onClick = [this] { importSetup(); };
+
+        auto& lang = form.section ("Sprache / Language");
+        langBox.addItem (de ("Automatisch"), 1);
+        langBox.addItem ("Deutsch", 2);
+        langBox.addItem ("English", 3);
+        langBox.setSelectedId (settings.language == "de" ? 2 : settings.language == "en" ? 3 : 1, juce::dontSendNotification);
+        lang.add ("Sprache / Language", {}, &langBox, 240);
+        langBox.onChange = [this]
+        {
+            const char* codes[] = { "auto", "de", "en" };
+            settings.language = codes[juce::jlimit (0, 2, langBox.getSelectedId() - 1)];
+            settings.save();
+            bool en = settings.wantsEnglish();
+            auto* w = new juce::AlertWindow (en ? "Language" : "Sprache",
+                                             en ? juce::String ("Applies after restarting the FL Tool.") : juce::String::fromUTF8 ("Wird nach einem Neustart des FL Tools übernommen."),
+                                             juce::MessageBoxIconType::NoIcon, this);
+            w->addButton (en ? "Restart now" : juce::String::fromUTF8 ("Jetzt neu starten"), 1);
+            w->addButton (en ? juce::String ("Later") : juce::String::fromUTF8 ("Später"), 0);
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([] (int r) { if (r == 1) restartApp(); }), true);
+        };
 
         auto& opts = form.section ("Automatik");
         opts.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
@@ -149,6 +189,66 @@ public:
         relayout();
     }
 
+    std::function<void()> onSetupImported;
+
+    void exportSetup()
+    {
+        auto suggested = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
+                             .getChildFile (juce::File::createLegalFileName (settings.theme.name.isNotEmpty() ? settings.theme.name : juce::String ("Mein Setup")) + SetupShare::extension);
+        shareChooser = std::make_unique<juce::FileChooser> (de ("Setup speichern"), suggested, "*.otfl");
+        shareChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+            [this] (const juce::FileChooser& fc)
+            {
+                auto f = fc.getResult();
+                if (f == juce::File()) return;
+                auto r = SetupShare::exportTo (settings, f);
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Setup teilen"),
+                    r.wasOk() ? de ("Gespeichert: ") + f.withFileExtension (SetupShare::extension).getFileName()
+                                + de ("\nDie Datei kannst du z. B. im BWK-Discord teilen.")
+                              : r.getErrorMessage());
+                if (r.wasOk()) f.withFileExtension (SetupShare::extension).revealToUser();
+            });
+    }
+
+    void importSetup()
+    {
+        shareChooser = std::make_unique<juce::FileChooser> (de ("Setup laden"), juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.otfl");
+        shareChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc) { importFile (fc.getResult()); });
+    }
+
+    void importFile (const juce::File& f)
+    {
+                if (! f.existsAsFile()) return;
+                auto r = SetupShare::importFrom (settings, f);
+                if (r.wasOk())
+                {
+                    // gleich anwenden: NanoKonfig-Datei und Theme in FL schreiben
+                    if (Nano::installState() != Nano::InstallState::missing) Nano::writeCfg (settings.nano);
+                    themeInstalled = settings.theme.install (mainScreenSize()).wasOk();
+                    if (onSetupImported) onSetupImported();
+                }
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Setup laden"),
+                    r.wasOk() ? de ("„") + f.getFileNameWithoutExtension() + de ("“ ist geladen.\nIn FL: Options → Theme settings → Theme anklicken → Accept.")
+                              : r.getErrorMessage());
+    }
+
+    // FL Tool neu starten (fuer den Sprachwechsel)
+    static void restartApp()
+    {
+        auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile).getFullPathName();
+       #if JUCE_MAC
+        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; open \"" + app + "\"" };
+       #elif JUCE_WINDOWS
+        juce::StringArray cmd { "cmd.exe", "/c", "ping -n 2 127.0.0.1 >nul & start \"\" \"" + app + "\"" };
+       #else
+        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; \"" + app + "\" &" };
+       #endif
+        static juce::ChildProcess launcher;
+        launcher.start (cmd, 0);
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+
 private:
     void chooseFL()
     {
@@ -179,9 +279,11 @@ private:
     juce::TextButton flButton, nanoButton, themeButton, go, test;
     juce::ToggleButton autoUpdate;
     juce::Label note;
-    Footer footer, updateButtons;
+    Footer footer, updateButtons, shareButtons;
+    juce::TextButton exportBtn, importBtn;
+    juce::ComboBox langBox;
     bool themeInstalled = false;
-    std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<juce::FileChooser> chooser, shareChooser;
 };
 
 // ================================================================ STARTBILDSCHIRM
@@ -201,7 +303,7 @@ public:
         imageMode.addItem ("Automatisch", 1);
         imageMode.addItem ("Als Logo in der Mitte", 2);
         imageMode.addItem ("Ganzer Hintergrund", 3);
-        modeRow = bg.add ("Darstellung", "Logos (z. B. PNG mit durchsichtigem Rand) erscheinen in normaler Größe in der Mitte.", &imageMode, 240);
+        modeRow = bg.add ("Darstellung", de ("Logos (z. B. PNG mit durchsichtigem Rand) erscheinen in normaler Größe in der Mitte."), &imageMode, 240);
         imageMode.onChange = [this] { settings.splashImageMode = imageMode.getSelectedId() - 1; settings.save(); };
         linkRow = bg.add ("Link", Media::supportedLinksText(), &link, 0);
 
@@ -468,9 +570,12 @@ public:
         notesCard->addCustom (&notes, 60);
         notesRow = dynamic_cast<Ui::Row*> (notes.getParentComponent());
 
-        auto& log = form.section ("Protokoll");
+        auto& log = form.section ("Hilfe");
+        reportBtn.setButtonText (de ("Melden …"));
+        log.add ("Problem melden", de ("Schickt deine Beschreibung und das Protokoll direkt an OSTLERTEKKER."), &reportBtn, 140);
         logBtn.setButtonText (de ("Öffnen"));
         log.add ("Technische Details", de ("Protokoll-Datei mit Fehlermeldungen, für die Fehlersuche."), &logBtn, 140);
+        reportBtn.onClick = [this] { Report::showDialog (this); };
 
         bar.setColour (juce::ProgressBar::foregroundColourId, Theme::red);
         bar.setColour (juce::ProgressBar::backgroundColourId, Theme::control);
@@ -501,7 +606,7 @@ public:
                                                     : st == S::error || st == S::offline ? Theme::warn : Theme::chrome);
         auto last = updater.getLastCheck();
         if (last.toMilliseconds() == 0 && settings.updateLastCheck > 0) last = juce::Time (settings.updateLastCheck);
-        checked.setText (last.toMilliseconds() > 0 ? last.formatted ("%d.%m.%Y, %H:%M Uhr") : juce::String (de ("–")), juce::dontSendNotification);
+        checked.setText (last.toMilliseconds() > 0 ? last.formatted (Lang::english() ? "%Y-%m-%d, %H:%M" : "%d.%m.%Y, %H:%M Uhr") : juce::String (de ("–")), juce::dontSendNotification);
 
         bool busy = st == S::checking || st == S::downloading || st == S::verifying;
         progressRow->setVisible (st == S::downloading || st == S::verifying);
@@ -548,7 +653,7 @@ private:
     std::function<void()> onInstall;
     juce::Label installed, latest, state, checked, notes;
     juce::ProgressBar bar { updater.progressRef() };
-    juce::TextButton check, install, logBtn;
+    juce::TextButton check, install, logBtn, reportBtn;
     Ui::Row *progressRow = nullptr, *installRow = nullptr, *notesRow = nullptr;
     Ui::Card* notesCard = nullptr;
 };
@@ -573,6 +678,7 @@ public:
             addAndMakeVisible (b);
             addChildComponent (pages[(size_t) i]);
         }
+        start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
         addAndMakeVisible (discord);
         addAndMakeVisible (glitchLogo);
         show (0);
@@ -611,6 +717,7 @@ public:
     }
 
     void refresh() { start.refresh(); }
+    void importSetupFile (const juce::File& f) { show (0); start.importFile (f); }
 
     void show (int index)
     {
@@ -637,7 +744,7 @@ public:
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.drawText ("FL TOOL", side.getX() + 24, 86, side.getWidth() - 40, 16, juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (11.5f));
-        g.drawText ("Version " + juce::JUCEApplication::getInstance()->getApplicationVersion(),
+        g.drawText (Lang::tr ("Version ") + juce::JUCEApplication::getInstance()->getApplicationVersion(),
                     side.getX() + 24, getHeight() - 34, side.getWidth() - 40, 16, juce::Justification::centredLeft);
     }
 
@@ -718,7 +825,7 @@ private:
             }
             g.setColour (selected ? Theme::chrome : Theme::dim);
             g.setFont (juce::FontOptions (14.0f, selected ? juce::Font::bold : juce::Font::plain));
-            g.drawText (getButtonText(), r.withTrimmedLeft (16), juce::Justification::centredLeft);
+            g.drawText (Lang::tr (getButtonText()), r.withTrimmedLeft (16), juce::Justification::centredLeft);
             if (badge)
             {
                 g.setColour (Theme::red);

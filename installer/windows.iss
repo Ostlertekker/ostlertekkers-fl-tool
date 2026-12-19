@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.14"
+  #define AppVersion "2.0.15"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
@@ -43,6 +43,7 @@ DisableWelcomePage=no
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
+ChangesAssociations=yes
 RestartApplications=no
 ShowLanguageDialog=auto
 
@@ -87,6 +88,13 @@ Source: "..\Resources\LIZENZ.txt"; DestDir: "{userdocs}\Image-Line\FL Studio\Set
 Source: "..\Resources\ANLEITUNG.txt"; DestDir: "{userdocs}\Image-Line\FL Studio\Settings\Hardware\OstlerTekkers NanoKonfig"; Flags: ignoreversion
 ; WebView2-Bootstrapper (wird im Build von Microsoft geladen); nur noetig, wenn WebView2 fehlt (altes Windows 10)
 Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist; Check: NeedsWebView2
+
+[Registry]
+; Doppelklick auf eine Setup-Datei (.otfl) laedt sie ins FL Tool
+Root: HKA; Subkey: "Software\Classes\.otfl"; ValueType: string; ValueName: ""; ValueData: "OstlerTekkers.Setup"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\OstlerTekkers.Setup"; ValueType: string; ValueName: ""; ValueData: "OSTLERTEKKER Setup"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\OstlerTekkers.Setup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\OstlerTekkers.Setup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --import-setup ""%1"""
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

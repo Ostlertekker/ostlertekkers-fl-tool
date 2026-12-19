@@ -136,7 +136,7 @@ private:
         g.fillRect (h);
         g.setColour (txt);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText (title, h.withTrimmedLeft (6), juce::Justification::centredLeft);
+        g.drawText (Lang::tr (title), h.withTrimmedLeft (6), juce::Justification::centredLeft);
         if (is (ThemeFocus::text)) mark (h.withWidth (90.0f));
     }
 
@@ -317,7 +317,7 @@ private:
             g.fillRoundedRectangle (r.withSizeKeepingCentre (170, 24), 4.0f);
             g.setColour (Theme::chrome);
             g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-            g.drawText ("Bewegter Hintergrund: " + Media::kindName (Media::kindOf (theme.backgroundMediaSource())),
+            g.drawText (Lang::tr ("Bewegter Hintergrund: ") + Lang::tr (Media::kindName (Media::kindOf (theme.backgroundMediaSource()))),
                         r.withSizeKeepingCentre (170, 24), juce::Justification::centred);
         }
         drawGrid (g, r, theme.playlist, 16, 6);
@@ -430,8 +430,8 @@ private:
         g.setColour (txt.withAlpha (0.7f));
         g.setFont (juce::FontOptions (10.0f));
         auto words = legend.removeFromBottom (12.0f);
-        g.drawText ("leise", words, juce::Justification::left);
-        g.drawText ("laut", words, juce::Justification::right);
+        g.drawText (Lang::tr ("leise"), words, juce::Justification::left);
+        g.drawText (Lang::tr ("laut"), words, juce::Justification::right);
     }
 
     FLTheme& theme;
