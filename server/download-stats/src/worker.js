@@ -1,0 +1,422 @@
+// OstlerTekkers FL Tool – Download-Statistik (Cloudflare Worker + D1)
+//
+//  Oeffentlich:
+//    /                 Download-Seite (erkennt Windows/Mac, zeigt beide Knoepfe) – keine Zahlen
+//    /dl/windows       zaehlt den Klick und leitet auf den Windows-Installer der neuesten Version weiter
+//    /dl/mac           ... Mac-DMG          /dl/pkg  ... Mac-PKG          /dl/msi  ... Windows-MSI (falls vorhanden)
+//    /dl/auto          erkennt das Betriebssystem
+//    Parameter: ?v=2.0.6 (bestimmte Version), ?src=discord (Quelle, Standard: discord)
+//  Nur mit Admin-Passwort (Authorization: Bearer <ADMIN_PASSWORD>):
+//    /admin            Dashboard
+//    /api/stats        alle Zahlen als JSON
+//    /api/refresh      GitHub-Zaehler sofort holen (POST)
+//    /api/discord      Discord-Nachricht neu posten/aktualisieren (POST)
+//  Zeitplan (alle 15 Min.): GitHub-Zaehler holen, bei neuer Version Discord-Nachricht posten.
+//
+//  Secrets: ADMIN_PASSWORD (Pflicht), DISCORD_WEBHOOK_URL (optional), GITHUB_TOKEN (optional, mehr API-Limit)
+
+const TZ = "Europe/Berlin";
+const BOT_UA = /bot|crawler|spider|preview|discord|slack|telegram|whatsapp|facebookexternalhit|twitter|curl\/|wget|python-requests|headless/i;
+
+// ------------------------------------------------------------------ Hilfen
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+const html = (body, status = 200) =>
+  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" } });
+
+const now = () => Math.floor(Date.now() / 1000);
+
+function classify(name) {
+  const n = name.toLowerCase();
+  if (n.endsWith(".exe")) return { os: "windows", kind: "exe" };
+  if (n.endsWith(".msi")) return { os: "windows", kind: "msi" };
+  if (n.endsWith(".dmg")) return { os: "mac", kind: "dmg" };
+  if (n.endsWith(".pkg")) return { os: "mac", kind: "pkg" };
+  return null;                               // SHA256SUMS.txt usw. zaehlen nicht
+}
+
+async function sha256(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function isAdmin(request, env) {
+  if (!env.ADMIN_PASSWORD) return false;
+  const h = request.headers.get("authorization") || "";
+  const given = h.startsWith("Bearer ") ? h.slice(7) : "";
+  const [a, b] = await Promise.all([sha256("otfl:" + given), sha256("otfl:" + env.ADMIN_PASSWORD)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);   // zeitkonstant
+  if (diff !== 0) await new Promise(r => setTimeout(r, 800));                         // Raten bremsen
+  return diff === 0;
+}
+
+// Beginn von heute / dieser Woche (Montag) / diesem Monat in deutscher Zeit, als Unix-Sekunden
+function periodStarts() {
+  const d = new Date();
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, weekday: "short" }).formatToParts(d).map(p => [p.type, p.value]));
+  const hour = parts.hour === "24" ? 0 : +parts.hour;
+  const localAsUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, hour, +parts.minute, +parts.second);
+  const offset = localAsUtc - Math.floor(d.getTime() / 1000) * 1000;                  // Versatz Berlin <-> UTC
+  const midnight = (y, m, day) => Math.floor((Date.UTC(y, m, day) - offset) / 1000);
+  const wd = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday);
+  const today = midnight(+parts.year, +parts.month - 1, +parts.day);
+  return { today, week: today - wd * 86400, month: midnight(+parts.year, +parts.month - 1, 1), offset };
+}
+
+async function meta(env, key, value) {
+  if (value === undefined) {
+    const r = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first();
+    return r ? r.value : null;
+  }
+  await env.DB.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, String(value)).run();
+}
+
+// ------------------------------------------------------------------ GitHub
+async function githubReleases(env) {
+  const headers = { "user-agent": "fltool-downloads", accept: "application/vnd.github+json" };
+  if (env.GITHUB_TOKEN) headers.authorization = "Bearer " + env.GITHUB_TOKEN;
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const api = env.GITHUB_API || "https://api.github.com";       // GITHUB_API nur fuer Tests
+    const r = await fetch(`${api}/repos/${env.GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers });
+    if (!r.ok) throw new Error("GitHub antwortet " + r.status);
+    const list = await r.json();
+    all.push(...list);
+    if (list.length < 100) break;
+  }
+  return all.filter(r => !r.draft);
+}
+
+const versionOf = tag => String(tag || "").replace(/^v/i, "");
+
+// Neueste Version (fuer die Download-Links) – 5 Minuten zwischengespeichert, damit Klicks schnell sind
+async function latestRelease(env, wanted) {
+  const cached = await meta(env, "latest_json");
+  const at = +(await meta(env, "latest_at")) || 0;
+  let releases = null;
+  if (!wanted && cached && now() - at < 300) return JSON.parse(cached);
+  releases = await githubReleases(env);
+  const stable = releases.filter(r => !r.prerelease);
+  const pick = wanted ? releases.find(r => versionOf(r.tag_name) === versionOf(wanted)) : stable[0];
+  if (!pick) return null;
+  const slim = { version: versionOf(pick.tag_name), notes: pick.body || "", url: pick.html_url,
+                 assets: pick.assets.map(a => ({ name: a.name, url: a.browser_download_url })) };
+  if (!wanted) { await meta(env, "latest_json", JSON.stringify(slim)); await meta(env, "latest_at", now()); }
+  return slim;
+}
+
+// Zaehler aller Release-Dateien holen und speichern
+async function syncGitHub(env) {
+  const releases = await githubReleases(env);
+  const t = now();
+  const stmts = [];
+  let total = 0, win = 0, mac = 0;
+  for (const rel of releases) {
+    const v = versionOf(rel.tag_name);
+    for (const a of rel.assets) {
+      const c = classify(a.name);
+      if (!c) continue;
+      total += a.download_count;
+      if (c.os === "windows") win += a.download_count; else mac += a.download_count;
+      stmts.push(env.DB.prepare(`INSERT INTO gh_counts (version, asset, os, kind, count, updated) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(version, asset) DO UPDATE SET count = excluded.count, updated = excluded.updated`).bind(v, a.name, c.os, c.kind, a.download_count, t));
+    }
+  }
+  const last = await env.DB.prepare("SELECT total FROM gh_history ORDER BY ts DESC LIMIT 1").first();
+  const lastHour = await env.DB.prepare("SELECT ts FROM gh_history ORDER BY ts DESC LIMIT 1").first();
+  if (!last || last.total !== total || t - (lastHour ? lastHour.ts : 0) > 3600)
+    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO gh_history (ts, total, win, mac) VALUES (?, ?, ?, ?)").bind(t, total, win, mac));
+  stmts.push(env.DB.prepare("DELETE FROM dedupe WHERE ts < ?").bind(t - 600));
+  if (stmts.length) await env.DB.batch(stmts);
+  await meta(env, "gh_synced", t);
+  const stable = releases.filter(r => !r.prerelease);
+  return { total, win, mac, latest: stable[0] ? versionOf(stable[0].tag_name) : null };
+}
+
+// ------------------------------------------------------------------ Discord (Webhook = Bot-Nachricht im Kanal)
+async function baseUrl(env) { return env.PUBLIC_URL || (await meta(env, "base_url")) || ""; }
+
+async function postDiscord(env, forceNew) {
+  if (!env.DISCORD_WEBHOOK_URL) return { ok: false, error: "Kein DISCORD_WEBHOOK_URL gesetzt." };
+  const rel = await latestRelease(env);
+  if (!rel) return { ok: false, error: "Noch keine Version auf GitHub." };
+  const base = await baseUrl(env);
+  if (!base) return { ok: false, error: "Basis-Adresse unbekannt – einmal /admin öffnen." };
+  const has = k => rel.assets.some(a => classify(a.name)?.kind === k);
+  const lines = [`🪟 **Windows:** ${base}/dl/windows`];
+  if (has("msi")) lines.push(`🪟 **Windows (MSI):** ${base}/dl/msi`);
+  lines.push(`🍎 **Mac (DMG):** ${base}/dl/mac`);
+  if (has("pkg")) lines.push(`🍎 **Mac (Installer-PKG):** ${base}/dl/pkg`);
+  const notes = rel.notes.replace(/\r/g, "").slice(0, 900);
+  const body = {
+    username: "OSTLERTEKKER FL Tool",
+    embeds: [{
+      title: `OstlerTekkers FL Tool ${rel.version}`,
+      url: `${base}/`,
+      color: 0xe4066c,
+      description: lines.join("\n") + (notes ? `\n\n**Neu:**\n${notes}` : ""),
+      footer: { text: "Die Links liefern immer die neueste Version." },
+      timestamp: new Date().toISOString(),
+    }],
+    allowed_mentions: { parse: [] },
+  };
+  const hook = env.DISCORD_WEBHOOK_URL.replace(/\/$/, "");
+  const msgId = await meta(env, "discord_msg_id");
+  const sameVersion = (await meta(env, "discord_version")) === rel.version;
+  let r;
+  if (msgId && sameVersion && !forceNew) {           // gleiche Version: vorhandene Nachricht bearbeiten
+    const { username, ...edit } = body;                // beim Bearbeiten erlaubt Discord keinen Namen
+    r = await fetch(`${hook}/messages/${msgId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(edit) });
+    if (r.status === 404) r = null;                     // Nachricht geloescht -> neu posten
+  }
+  if (!r) {
+    r = await fetch(`${hook}?wait=true`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) { const m = await r.json(); await meta(env, "discord_msg_id", m.id); }
+  }
+  if (!r.ok) return { ok: false, error: "Discord antwortet " + r.status + ": " + (await r.text()).slice(0, 200) };
+  await meta(env, "discord_version", rel.version);
+  await meta(env, "discord_posted", now());
+  return { ok: true, version: rel.version };
+}
+
+// ------------------------------------------------------------------ Download-Link mit Zaehlung
+async function handleDownload(request, env, ctx, target, url) {
+  const ua = request.headers.get("user-agent") || "";
+  if (target === "auto") target = /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "mac" : /Windows/i.test(ua) ? "windows" : null;
+  if (!target) return Response.redirect(new URL("/", url).toString() + url.search, 302);
+  const wantKind = { windows: "exe", win: "exe", exe: "exe", msi: "msi", mac: "dmg", dmg: "dmg", pkg: "pkg" }[target];
+  if (!wantKind) return html("Unbekannter Download.", 404);
+
+  const rel = await latestRelease(env, url.searchParams.get("v"));
+  if (!rel) return html("Diese Version gibt es nicht.", 404);
+  let asset = rel.assets.find(a => classify(a.name)?.kind === wantKind);
+  if (!asset && wantKind === "msi") asset = rel.assets.find(a => classify(a.name)?.kind === "exe");   // kein MSI -> EXE
+  if (!asset && wantKind === "pkg") asset = rel.assets.find(a => classify(a.name)?.kind === "dmg");
+  if (!asset) return html("Für dieses System gibt es in dieser Version keine Datei.", 404);
+  const c = classify(asset.name);
+
+  // Link-Vorschauen (Discord, WhatsApp ...) und Bots nicht mitzaehlen
+  const counted = request.method === "GET" && !BOT_UA.test(ua);
+  if (counted) {
+    const src = (url.searchParams.get("src") || "discord").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) || "discord";
+    const ip = request.headers.get("cf-connecting-ip") || "";
+    ctx.waitUntil((async () => {
+      const t = now();
+      const key = await sha256([ip, ua, c.kind, rel.version, Math.floor(t / 120)].join("|"));   // nur Hash, keine IP gespeichert
+      const dup = await env.DB.prepare("INSERT OR IGNORE INTO dedupe (key, ts) VALUES (?, ?)").bind(key, t).run();
+      if (dup.meta.changes === 0) return;
+      await env.DB.prepare("INSERT INTO events (ts, source, os, kind, version, country) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(t, src, c.os, c.kind, rel.version, request.cf?.country || null).run();
+    })());
+  }
+  return new Response(null, { status: 302, headers: { location: asset.url, "cache-control": "no-store" } });
+}
+
+// ------------------------------------------------------------------ Statistik
+async function stats(env) {
+  const p = periodStarts();
+  const q = (sql, ...b) => env.DB.prepare(sql).bind(...b).all().then(r => r.results);
+  const one = (sql, ...b) => env.DB.prepare(sql).bind(...b).first();
+
+  const gh = await q("SELECT version, asset, os, kind, count, updated FROM gh_counts");
+  const dsc = await q("SELECT version, os, kind, COUNT(*) AS n FROM events GROUP BY version, os, kind");
+  const dscBySrc = await q("SELECT source, COUNT(*) AS n FROM events GROUP BY source");
+
+  const sum = (arr, f, k = "count") => arr.filter(f).reduce((s, r) => s + r[k], 0);
+  const dTotal = sum(dsc, () => true, "n");
+  const ghTotal = Math.max(sum(gh, () => true), dTotal);   // Discord-Links laden von GitHub -> GitHub-Zaehler enthaelt sie
+  const ghWin = sum(gh, r => r.os === "windows"), ghMac = sum(gh, r => r.os === "mac");
+  const dWin = sum(dsc, r => r.os === "windows", "n"), dMac = sum(dsc, r => r.os === "mac", "n");
+
+  // Zeitraeume: Discord exakt aus den Klicks; GitHub aus dem Zaehler-Verlauf (Differenz)
+  const ghAt = async ts => {
+    const before = await one("SELECT total, win, mac FROM gh_history WHERE ts <= ? ORDER BY ts DESC LIMIT 1", ts);
+    if (before) return { ...before, complete: true };
+    const first = await one("SELECT total, win, mac FROM gh_history ORDER BY ts ASC LIMIT 1");
+    return first ? { ...first, complete: false } : { total: ghTotal, win: ghWin, mac: ghMac, complete: false };
+  };
+  const period = async (start) => {
+    const base = await ghAt(start);
+    const d = await q("SELECT os, COUNT(*) AS n FROM events WHERE ts >= ? GROUP BY os", start);
+    const dw = d.filter(r => r.os === "windows").reduce((s, r) => s + r.n, 0), dm = d.filter(r => r.os === "mac").reduce((s, r) => s + r.n, 0);
+    const g = Math.max(0, ghTotal - base.total);
+    return { total: g, github: Math.max(0, g - dw - dm), discord: dw + dm,
+             windows: Math.max(0, ghWin - base.win), mac: Math.max(0, ghMac - base.mac), complete: base.complete };
+  };
+
+  // Versionen
+  const versions = {};
+  for (const r of gh) {
+    const v = versions[r.version] ||= { version: r.version, github: {}, discord: {}, total: 0 };
+    v.github[r.kind] = (v.github[r.kind] || 0) + r.count; v.total += r.count;
+  }
+  for (const r of dsc) {
+    const v = versions[r.version] ||= { version: r.version, github: {}, discord: {}, total: 0 };
+    v.discord[r.kind] = (v.discord[r.kind] || 0) + r.n;
+  }
+  const cmp = (a, b) => b.version.split(".").map(Number).reduce((acc, n, i) => acc || n - (a.version.split(".").map(Number)[i] || 0), 0);
+
+  // Verlauf der letzten 60 Tage (pro Tag, deutsche Zeit)
+  const days = 60, startDay = p.today - (days - 1) * 86400;
+  const hist = await q("SELECT ts, total FROM gh_history WHERE ts >= ? ORDER BY ts", startDay - 86400);
+  const dEv = await q("SELECT ts, os FROM events WHERE ts >= ?", startDay);
+  const history = [];
+  for (let i = 0; i < days; i++) {
+    const a = startDay + i * 86400, b = a + 86400;
+    const inDay = hist.filter(h => h.ts >= a && h.ts < b);
+    const prev = hist.filter(h => h.ts < a).pop();
+    const endVal = inDay.length ? inDay[inDay.length - 1].total : null;
+    const ghDay = endVal !== null && prev ? Math.max(0, endVal - prev.total) : (endVal !== null && inDay.length > 1 ? Math.max(0, endVal - inDay[0].total) : 0);
+    const dd = dEv.filter(e => e.ts >= a && e.ts < b);
+    history.push({ day: new Date((a + 43200) * 1000).toISOString().slice(0, 10), github: ghDay,
+                   discord: dd.length, discordWin: dd.filter(e => e.os === "windows").length, discordMac: dd.filter(e => e.os === "mac").length });
+  }
+
+  const firstHist = await one("SELECT MIN(ts) AS t FROM gh_history");
+  return {
+    generated: now(),
+    githubSynced: +(await meta(env, "gh_synced")) || null,
+    trackingSince: firstHist?.t || null,
+    latest: (JSON.parse((await meta(env, "latest_json")) || "null") || {}).version || null,
+    discordPosted: { version: await meta(env, "discord_version"), at: +(await meta(env, "discord_posted")) || null, webhook: !!env.DISCORD_WEBHOOK_URL },
+    totals: {
+      all: ghTotal,                                   // alle Downloads (Discord-Links laden auch von GitHub -> stecken hier mit drin)
+      github: Math.max(0, ghTotal - dTotal),          // direkt ueber GitHub (inkl. Updates aus dem Tool)
+      discord: dTotal,
+      windows: Math.max(ghWin, dWin), mac: Math.max(ghMac, dMac),
+      discordWindows: dWin, discordMac: dMac,
+      byKind: ["exe", "msi", "dmg", "pkg"].reduce((o, k) => (o[k] = sum(gh, r => r.kind === k), o), {}),
+      bySource: dscBySrc,
+    },
+    periods: { today: await period(p.today), week: await period(p.week), month: await period(p.month) },
+    versions: Object.values(versions).sort(cmp),
+    history,
+    links: { base: await baseUrl(env) },
+  };
+}
+
+// ------------------------------------------------------------------ Seiten
+function publicPage(base) {
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OstlerTekkers FL Tool – Download</title><meta name="robots" content="noindex">
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#161618;color:#ececf0;font:15px -apple-system,'Segoe UI',Arial,sans-serif}
+main{text-align:center;padding:40px}h1{font-size:26px;margin:0 0 6px}p{color:#9a9aa3;margin:0 0 28px}
+a.b{display:inline-block;margin:6px;padding:14px 22px;border-radius:10px;background:#2c2c31;color:#fff;text-decoration:none;font-weight:600;border:1px solid #313137}
+a.b.hot{background:#e4066c;border-color:#e4066c}small{display:block;margin-top:26px;color:#6f6f78}</style></head><body><main>
+<h1>OstlerTekkers FL Tool</h1><p>Neueste Version für dein System herunterladen</p>
+<a class="b" id="w" href="/dl/windows${base}">Windows</a><a class="b" id="m" href="/dl/mac${base}">macOS</a>
+<small>© OSTLERTEKKER</small></main>
+<script>var u=navigator.userAgent;document.getElementById(/Mac/.test(u)?'m':/Win/.test(u)?'w':'x')?.classList.add('hot')</script></body></html>`;
+}
+
+function adminPage() {
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FL Tool – Download-Statistik</title><meta name="robots" content="noindex,nofollow">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#161618;--panel:#222226;--line:#313137;--txt:#ececf0;--dim:#9a9aa3;--acc:#e4066c;--win:#2ee6ff;--mac:#c9b6ff;--dc:#5865f2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px -apple-system,'Segoe UI',Arial,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:18px 28px;border-bottom:1px solid var(--line)}header h1{font-size:17px;margin:0;flex:1}
+header span{color:var(--dim);font-size:12px}button{background:#2c2c31;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button.hot{background:var(--acc);border-color:var(--acc)}main{padding:24px 28px;max-width:1300px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}.card b{display:block;font-size:28px;margin-top:6px}
+.card small{color:var(--dim)}.card i{font-style:normal;color:var(--dim);font-size:12px}
+.row{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:18px}@media(max-width:900px){.row{grid-template-columns:1fr}}
+h2{font-size:13px;margin:0 0 12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+table{width:100%;border-collapse:collapse}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;padding:3px 7px;border-radius:6px}
+#login{max-width:340px;margin:18vh auto;text-align:center}#login input{width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit;margin:14px 0}
+.links div{margin:6px 0}.note{color:var(--dim);font-size:12px;margin-top:8px}.err{color:#ff6b6b}
+</style></head><body>
+<div id="login"><h1>Download-Statistik</h1><p class="note">Nur für OSTLERTEKKER.</p>
+<input id="pw" type="password" placeholder="Admin-Passwort" autofocus><button class="hot" onclick="login()">Anmelden</button><p id="lerr" class="err"></p></div>
+<div id="app" hidden>
+<header><h1>OstlerTekkers FL Tool – Downloads</h1><span id="upd"></span>
+<button onclick="act('/api/refresh')">GitHub jetzt abrufen</button><button onclick="act('/api/discord')">Discord-Nachricht aktualisieren</button>
+<button onclick="sessionStorage.removeItem('pw');location.reload()">Abmelden</button></header>
+<main>
+<div class="grid" id="cards"></div>
+<div class="grid" id="periods"></div>
+<div class="row"><div class="card"><h2>Verlauf (60 Tage)</h2><canvas id="ch1" height="110"></canvas></div>
+<div class="card"><h2>Windows / macOS</h2><canvas id="ch2" height="220"></canvas></div></div>
+<div class="row"><div class="card"><h2>Downloads pro Version</h2><canvas id="ch3" height="120"></canvas></div>
+<div class="card links"><h2>Deine Links für Discord</h2><div id="links"></div><p class="note" id="dinfo"></p></div></div>
+<div class="card"><h2>Pro Version und Datei</h2><table id="tbl"></table>
+<p class="note">„Gesamt“ = Zähler von GitHub (dort laden auch die Discord-Links und die Updates aus dem Tool). „Discord“ = Klicks auf deine Tracking-Links, Link-Vorschauen und Bots zählen nicht.</p></div>
+<p class="note" id="since"></p>
+</main></div>
+<script>
+let pw=sessionStorage.getItem('pw'),charts={};
+const fmt=n=>(n||0).toLocaleString('de-DE'),dt=t=>t?new Date(t*1000).toLocaleString('de-DE'):'–';
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{authorization:'Bearer '+pw}});if(r.status===401)throw 401;return r.json()}
+async function login(){pw=document.getElementById('pw').value;try{await api('/api/stats');sessionStorage.setItem('pw',pw);start()}catch(e){document.getElementById('lerr').textContent='Falsches Passwort.'}}
+document.getElementById('pw').addEventListener('keydown',e=>e.key==='Enter'&&login());
+async function act(p){const r=await api(p,{method:'POST'});alert(r.ok?'Erledigt.':(r.error||'Fehler'));load()}
+function card(t,v,s){return '<div class="card"><small>'+t+'</small><b>'+fmt(v)+'</b>'+(s?'<i>'+s+'</i>':'')+'</div>'}
+function chart(id,cfg){if(typeof Chart==='undefined')return;charts[id]?.destroy();Chart.defaults.color='#9a9aa3';Chart.defaults.borderColor='#313137';charts[id]=new Chart(document.getElementById(id),cfg)}
+async function load(){
+ let s;try{s=await api('/api/stats')}catch(e){if(e===401){sessionStorage.removeItem('pw');location.reload()}return}
+ const T=s.totals;
+ document.getElementById('cards').innerHTML=card('Downloads gesamt',T.all)+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))
+  +card('Windows',T.windows,'EXE '+fmt(T.byKind.exe)+(T.byKind.msi?' · MSI '+fmt(T.byKind.msi):''))+card('macOS',T.mac,'DMG '+fmt(T.byKind.dmg)+' · PKG '+fmt(T.byKind.pkg));
+ const P=s.periods,pc=(t,x)=>card(t,x.total,'GitHub '+fmt(x.github)+' · Discord '+fmt(x.discord)+(x.complete?'':' · Aufzeichnung läuft erst seit kurzem'));
+ document.getElementById('periods').innerHTML=pc('Heute',P.today)+pc('Diese Woche',P.week)+pc('Diesen Monat',P.month);
+ document.getElementById('upd').textContent='GitHub abgerufen: '+dt(s.githubSynced)+' · neueste Version: '+(s.latest||'–');
+ chart('ch1',{type:'line',data:{labels:s.history.map(h=>h.day.slice(5)),datasets:[
+  {label:'GitHub',data:s.history.map(h=>h.github),borderColor:'#e4066c',backgroundColor:'#e4066c33',fill:true,tension:.3},
+  {label:'Discord',data:s.history.map(h=>h.discord),borderColor:'#5865f2',backgroundColor:'#5865f233',fill:true,tension:.3}]},options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+ chart('ch2',{type:'doughnut',data:{labels:['Windows','macOS'],datasets:[{data:[T.windows,T.mac],backgroundColor:['#2ee6ff','#c9b6ff'],borderWidth:0}]},options:{plugins:{legend:{position:'bottom'}}}});
+ const V=[...s.versions].reverse(),k=(v,x)=>(v.github[x]||0);
+ chart('ch3',{type:'bar',data:{labels:V.map(v=>v.version),datasets:[{label:'EXE',data:V.map(v=>k(v,'exe')),backgroundColor:'#2ee6ff'},{label:'MSI',data:V.map(v=>k(v,'msi')),backgroundColor:'#1aa6c0'},
+  {label:'DMG',data:V.map(v=>k(v,'dmg')),backgroundColor:'#c9b6ff'},{label:'PKG',data:V.map(v=>k(v,'pkg')),backgroundColor:'#8a6cff'}]},options:{plugins:{legend:{position:'bottom'}},scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}}});
+ let t='<tr><th>Version</th><th>EXE</th><th>MSI</th><th>DMG</th><th>PKG</th><th>davon Discord</th><th>Gesamt</th></tr>';
+ for(const v of s.versions){const d=Object.values(v.discord).reduce((a,b)=>a+b,0);t+='<tr><td>'+v.version+'</td><td>'+fmt(k(v,'exe'))+'</td><td>'+fmt(k(v,'msi'))+'</td><td>'+fmt(k(v,'dmg'))+'</td><td>'+fmt(k(v,'pkg'))+'</td><td>'+fmt(d)+'</td><td><b>'+fmt(v.total)+'</b></td></tr>'}
+ document.getElementById('tbl').innerHTML=t;
+ const b=s.links.base||location.origin;
+ document.getElementById('links').innerHTML=['/','/dl/windows','/dl/mac','/dl/pkg'].map(p=>'<div><code>'+b+p+'</code></div>').join('');
+ const D=s.discordPosted;document.getElementById('dinfo').textContent=D.webhook?('Discord-Nachricht: Version '+(D.version||'–')+' · '+dt(D.at)+'. Bei jeder neuen Version postet der Bot automatisch.'):'Discord-Bot nicht eingerichtet (DISCORD_WEBHOOK_URL fehlt).';
+ document.getElementById('since').textContent='Aufzeichnung seit '+dt(s.trackingSince)+'. Die Seite aktualisiert sich jede Minute.';
+}
+function start(){document.getElementById('login').hidden=true;document.getElementById('app').hidden=false;load();setInterval(load,60000)}
+if(pw)api('/api/stats').then(start).catch(()=>{sessionStorage.removeItem('pw')});
+</script></body></html>`;
+}
+
+// ------------------------------------------------------------------ Einstieg
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    if (!(await meta(env, "base_url")) && !url.hostname.includes("localhost") && url.protocol === "https:")
+      ctx.waitUntil(meta(env, "base_url", url.origin));
+    try {
+      if (path === "/") return html(publicPage(url.search));
+      if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
+      if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
+      if (path.startsWith("/api/")) {
+        if (!(await isAdmin(request, env))) return json({ error: "Nicht angemeldet" }, 401);
+        if (path === "/api/stats") return json(await stats(env));
+        if (path === "/api/refresh" && request.method === "POST") return json({ ok: true, ...(await syncGitHub(env)) });
+        if (path === "/api/discord" && request.method === "POST") return json(await postDiscord(env, false));
+        return json({ error: "Unbekannt" }, 404);
+      }
+      if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
+      return html("Nicht gefunden.", 404);
+    } catch (e) {
+      return json({ error: String(e && e.message || e) }, 500);
+    }
+  },
+
+  async scheduled(event, env, ctx) {
+    const r = await syncGitHub(env);
+    // neue Version -> automatisch im Discord ankuendigen
+    if (env.DISCORD_WEBHOOK_URL && r.latest && (await meta(env, "discord_version")) !== r.latest) {
+      await meta(env, "latest_at", 0);                 // Zwischenspeicher verwerfen
+      await postDiscord(env, true);
+    }
+  },
+};

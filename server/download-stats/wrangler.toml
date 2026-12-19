@@ -1,0 +1,14 @@
+name = "fltool-downloads"
+main = "src/worker.js"
+compatibility_date = "2024-11-01"
+
+[vars]
+GITHUB_REPO = "Ostlertekker/ostlertekkers-fl-tool"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fltool-downloads"
+database_id = "WIRD_VON_DEPLOY_SH_EINGETRAGEN"
+
+[triggers]
+crons = ["*/15 * * * *"]      # alle 15 Minuten GitHub-Zaehler holen + Discord-Nachricht aktuell halten
