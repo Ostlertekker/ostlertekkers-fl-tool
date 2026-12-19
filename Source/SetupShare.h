@@ -33,7 +33,7 @@ namespace SetupShare
         auto& props = settings.file->getAllProperties();
         juce::XmlElement root ("OSTLERTEKKER_SETUP");
         root.setAttribute ("format", 1);
-        root.setAttribute ("app", "OstlerTekkers FL Tool " + juce::JUCEApplication::getInstance()->getApplicationVersion());
+        root.setAttribute ("app", "OstlerTekkers FL Tool " + juce::String (JUCE_APPLICATION_VERSION_STRING));
         root.setAttribute ("name", settings.theme.name);
 
         juce::ZipFile::Builder zip;
@@ -85,6 +85,12 @@ namespace SetupShare
         auto root = in != nullptr ? juce::parseXML (in->readEntireStreamAsString()) : nullptr;
         if (root == nullptr || ! root->hasTagName ("OSTLERTEKKER_SETUP"))
             return juce::Result::fail (de ("Die Setup-Datei ist beschädigt."));
+
+        // Schutz gegen manipulierte Dateien ("ZIP-Bombe"): Anzahl und entpackte Groesse begrenzen
+        juce::int64 total = 0;
+        for (int i = 0; i < zip.getNumEntries(); ++i) total += zip.getEntry (i)->uncompressedSize;
+        if (zip.getNumEntries() > 64 || total > (juce::int64) 400 * 1024 * 1024)
+            return juce::Result::fail (de ("Die Setup-Datei ist zu groß oder ungültig."));
 
         // Medien in einen eigenen Ordner auspacken (nie ausserhalb davon)
         auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)

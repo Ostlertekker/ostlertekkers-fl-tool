@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.16"
+  #define AppVersion "2.0.17"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
@@ -81,6 +81,7 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Ext
 [Files]
 Source: "..\build\OstlerTekkersFLTool_artefacts\Release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\Resources\LIZENZ.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; DestName: "Drittanbieter.txt"; Flags: ignoreversion
 Source: "..\Resources\ANLEITUNG.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; OstlerTekkers NanoKonfig direkt in FL Studio einrichten (deine Einstellungsdatei .cfg wird nie ueberschrieben)
 Source: "..\Resources\device_OstlerTekkers_NanoKonfig.py"; DestDir: "{userdocs}\Image-Line\FL Studio\Settings\Hardware\OstlerTekkers NanoKonfig"; Flags: ignoreversion

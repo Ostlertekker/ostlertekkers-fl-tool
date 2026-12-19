@@ -33,6 +33,26 @@ namespace UpdateConfig
     }
 
     constexpr const char* checksumName = "SHA256SUMS.txt";
+
+    // Nur Dateien aus dem offiziellen Repository auf github.com
+    inline bool trustedUrl (const juce::String& url, const juce::String& repo)
+    {
+        return url.startsWith ("https://github.com/" + repo + "/releases/download/") && ! url.contains ("..");
+    }
+
+    // Erwartete Pruefsumme fuer genau diese Datei aus SHA256SUMS.txt ("<64 hex>  <name>")
+    inline juce::String expectedHash (const juce::String& sums, const juce::String& file)
+    {
+        for (auto& line : juce::StringArray::fromLines (sums))
+        {
+            auto parts = juce::StringArray::fromTokens (line.trim(), " \t", "");
+            parts.removeEmptyStrings();
+            if (parts.size() == 2 && parts[1].trimCharactersAtStart ("*") == file
+                && parts[0].length() == 64 && parts[0].containsOnly ("0123456789abcdefABCDEF"))
+                return parts[0].toLowerCase();
+        }
+        return {};
+    }
 }
 
 // MAJOR.MINOR.PATCH vergleichen ("v2.1.0" geht auch)
@@ -226,6 +246,15 @@ open "$APP"
                 if (name == UpdateConfig::checksumName) r.checksumUrl = a["browser_download_url"].toString();
             }
 
+        // Nur Dateien aus dem offiziellen Repository auf github.com annehmen
+        auto trusted = [api] (const juce::String& url)
+        {
+            if (api.isNotEmpty()) return true;                                 // Testmodus
+            return UpdateConfig::trustedUrl (url, UpdateConfig::repository());
+        };
+        if (! trusted (r.assetUrl))    r.assetUrl = {};
+        if (! trusted (r.checksumUrl)) r.checksumUrl = {};
+
         bool newer = r.version.isNotEmpty() && compareVersions (UpdateConfig::installedVersion(), r.version) < 0;
         juce::Logger::writeToLog ("Update: installiert " + UpdateConfig::installedVersion() + ", neueste " + r.version);
         post ([this, r, newer, now]
@@ -246,9 +275,7 @@ open "$APP"
         {
             int status = 0;
             auto sums = fetch (release.checksumUrl, status);
-            for (auto& line : juce::StringArray::fromLines (sums))
-                if (line.trim().endsWith (UpdateConfig::assetName()))
-                    expected = line.trim().upToFirstOccurrenceOf (" ", false, false).toLowerCase();
+            expected = UpdateConfig::expectedHash (sums, UpdateConfig::assetName());
         }
         auto actual = juce::SHA256 (downloaded).toHexString().toLowerCase();
         bool ok = expected.isNotEmpty() && expected == actual;

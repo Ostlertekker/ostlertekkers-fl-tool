@@ -1,0 +1,47 @@
+# Änderungen
+
+Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
+
+## 2.0.17 – Qualität und Sicherheit
+- **Sicherheit:** Der eingebaute Mini-Server (für YouTube-Hintergründe) liefert nur noch die Hintergrund-Seiten aus und antwortet fremden Webseiten nicht mehr (vorher hätte eine bösartige Webseite unter Windows die Einstellungen lesen können).
+- **Sicherheit:** Updates werden nur noch aus dem offiziellen GitHub-Repository angenommen; die Prüfsumme muss exakt zur Datei passen.
+- **Sicherheit:** Geteilte Setups (.otfl) werden auf Größe geprüft (Schutz gegen manipulierte Dateien).
+- **Sicherheit:** Download-Server: zusätzliche Schutz-Header, Dashboard maskiert alle Sonderzeichen.
+- **Stabilität:** nano-Live-LEDs: kleine Thread-Unsicherheit beim Verbinden behoben.
+- **Stabilität:** Setup-Export hängt nicht mehr vom laufenden Programmfenster ab.
+- **Leistung:** Glitch-Logo prüft in Ruhe nur noch 5× statt 30× pro Sekunde.
+- **Aufgeräumt:** ungenutzte Funktionen entfernt.
+- **Neu:** automatische Tests (Programm + NanoKonfig-Skript) laufen bei jedem Hochladen; ohne bestandene Tests kein Release.
+
+## 2.0.16
+- Problembericht ersetzt den Benutzernamen nur noch in Ordnerpfaden.
+
+## 2.0.15
+- Setup teilen (.otfl, Doppelklick öffnet es), „Problem melden“, Englisch als Sprache.
+
+## 2.0.14
+- Funktion für jede nano-Taste, Pattern-Modus (TRACK = Pattern −/+), BWK-Discord-Knopf, Glitch-Logo.
+
+## 2.0.13
+- OSTLERTEKKERS ALL-IN-ONE: ein Installer für FL Tool + NanoKonfig (Windows & Mac).
+
+## 2.0.12
+- Großes OstlerTekker-Logo nur noch beim Standard-Startbildschirm.
+
+## 2.0.11
+- Mac-Updates über Apples Installer (PKG) – Updates aus dem Programm funktionieren wieder.
+
+## 2.0.10
+- Startbild mit durchsichtigen Stellen bekommt schwarzen Grund.
+
+## 2.0.9
+- Eigenes Startbild ohne OstlerTekker-Logo, Logos in normaler Größe.
+
+## 2.0.8
+- Einfache Anleitung (README + ANLEITUNG).
+
+## 2.0.7
+- Strenge Lizenz: keine Veränderung erlaubt (auch nicht mit KI).
+
+## 2.0.2 – 2.0.6
+- Erste Versionen mit Auto-Updater, Theme-Editor, NanoKonfig, Startbildschirm, Overlay.

@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.16")
+set(APP_VERSION "2.0.17")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -78,3 +78,27 @@ target_link_libraries(OstlerTekkersFLTool PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------- Automatische Tests (Linux/CI)
+option(OTFL_BUILD_TESTS "Testprogramm bauen" OFF)
+if(OTFL_BUILD_TESTS)
+    juce_add_console_app(OstlerTekkersFLToolTests PRODUCT_NAME "OstlerTekkersFLToolTests" VERSION ${APP_VERSION})
+    juce_generate_juce_header(OstlerTekkersFLToolTests)
+    target_sources(OstlerTekkersFLToolTests PRIVATE tests/cpp/Tests.cpp)
+    if(APPLE)
+        target_sources(OstlerTekkersFLToolTests PRIVATE Source/Platform_mac.mm)
+    elseif(WIN32)
+        target_sources(OstlerTekkersFLToolTests PRIVATE Source/Platform_win.cpp)
+        target_compile_options(OstlerTekkersFLToolTests PRIVATE /utf-8)
+    else()
+        target_sources(OstlerTekkersFLToolTests PRIVATE Source/Platform_linux.cpp)
+        target_link_libraries(OstlerTekkersFLToolTests PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+    endif()
+    target_compile_definitions(OstlerTekkersFLToolTests PRIVATE
+        JUCE_WEB_BROWSER=1 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_UNIT_TESTS=1
+        JUCE_APPLICATION_NAME_STRING="OstlerTekkers FL Tool"
+        JUCE_APPLICATION_VERSION_STRING="${APP_VERSION}")
+    target_link_libraries(OstlerTekkersFLToolTests PRIVATE
+        FLToolData juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_utils
+        juce::juce_audio_formats juce::juce_cryptography juce::juce_recommended_config_flags)
+endif()

@@ -289,5 +289,4 @@ namespace Ui
         juce::TextButton button;
     };
 
-    inline void openFolder (const juce::File& dir) { dir.createDirectory(); dir.startAsProcess(); }
 }

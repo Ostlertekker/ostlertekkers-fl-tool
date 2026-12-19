@@ -53,31 +53,6 @@ namespace Theme
         }
     }
 
-    inline void chromeText (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
-                            float height, float shimmer = 0.0f)
-    {
-        juce::Font f (juce::FontOptions (height, juce::Font::bold));
-        juce::GlyphArrangement ga;
-        ga.addFittedText (f, text, area.getX(), area.getY(), area.getWidth(), area.getHeight(),
-                          juce::Justification::centred, 1, 0.7f);
-        juce::Path p;
-        ga.createPath (p);
-        auto b = p.getBounds();
-        float s = b.getHeight() * shimmer;
-        juce::ColourGradient cg (juce::Colour (0xfff6f8fb), b.getX(), b.getY() - s,
-                                 juce::Colour (0xff3a3d44), b.getX(), b.getBottom() - s, false);
-        cg.addColour (0.42, juce::Colour (0xffb9bec8));
-        cg.addColour (0.50, juce::Colour (0xff4b4f58));
-        cg.addColour (0.56, juce::Colour (0xffe9edf3));
-        cg.addColour (0.80, juce::Colour (0xff8c919b));
-        g.setColour (juce::Colours::black.withAlpha (0.7f));
-        g.fillPath (p, juce::AffineTransform::translation (3.0f, 4.0f));
-        g.setGradientFill (cg);
-        g.fillPath (p);
-        g.setColour (juce::Colours::white.withAlpha (0.35f));
-        g.strokePath (p, juce::PathStrokeType (1.0f));
-    }
-
     class LookAndFeel : public juce::LookAndFeel_V4
     {
     public:

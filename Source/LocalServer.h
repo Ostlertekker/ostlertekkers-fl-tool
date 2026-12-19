@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <thread>
+#include <atomic>
 
 // Kleiner Web-Server nur auf diesem Rechner (127.0.0.1). Liefert die Hintergrund-Seiten aus,
 // damit YouTube & Co. eine echte Web-Adresse als Herkunft sehen (von lokalen Dateien aus
@@ -57,6 +58,15 @@ public:
 
     static constexpr int preferredPort = 47666;
 
+    // Nur die Hintergrund-Seiten und ihre Medien ausliefern - nie Einstellungen, Protokolle oder Setups
+    static bool servable (const juce::String& relPath, const juce::File& file)
+    {
+        auto top = relPath.upToFirstOccurrenceOf ("/", false, false);
+        if (! (top == "startscreen" || top == "overlay" || top == "flbg")) return false;
+        if (! relPath.containsChar ('/') || relPath.contains ("..") || relPath.containsChar ('\\')) return false;
+        return mimeFor (file.getFileExtension()).isNotEmpty();
+    }
+
     ~LocalServer() override { stop(); }
 
 private:
@@ -68,7 +78,10 @@ private:
         {
             std::unique_ptr<juce::StreamingSocket> client (listener->waitForNextConnection());
             if (client == nullptr) continue;
-            std::thread ([c = std::shared_ptr<juce::StreamingSocket> (std::move (client))] { serve (*c); }).detach();
+            if (active.load() >= maxClients) continue;            // Schutz gegen Ueberflutung
+            ++active;
+            std::thread ([c = std::shared_ptr<juce::StreamingSocket> (std::move (client))]
+                         { serve (*c); --active; }).detach();
         }
     }
 
@@ -83,8 +96,9 @@ private:
         if (e == ".mp4" || e == ".m4v") return "video/mp4";
         if (e == ".mov")  return "video/quicktime";
         if (e == ".webm") return "video/webm";
-        return "application/octet-stream";
+        return {};
     }
+
 
     static void sendText (juce::StreamingSocket& s, const juce::String& t)
     {
@@ -112,10 +126,24 @@ private:
             sendText (s, "HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
             return;
         }
+        // Nur Anfragen an 127.0.0.1/localhost (schuetzt vor "DNS-Rebinding" fremder Webseiten)
+        bool hostOk = false;
+        for (auto& l : lines)
+            if (l.startsWithIgnoreCase ("Host:"))
+            {
+                auto h = l.fromFirstOccurrenceOf (":", false, false).trim().upToLastOccurrenceOf (":", false, false).toLowerCase();
+                hostOk = (h == "127.0.0.1" || h == "localhost");
+            }
+        if (! hostOk)
+        {
+            sendText (s, "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+            return;
+        }
         auto path = juce::URL::removeEscapeChars (first[1].upToFirstOccurrenceOf ("?", false, false)).trimCharactersAtStart ("/");
         if (path.isEmpty() || path.endsWithChar ('/')) path += "index.html";
         auto file = root().getChildFile (path);
-        if (path.contains ("..") || ! file.isAChildOf (root()) || ! file.existsAsFile())
+        if (path.contains ("..") || path.containsChar ('\\') || ! file.isAChildOf (root())
+            || ! servable (path, file) || ! file.existsAsFile())
         {
             sendText (s, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
             return;
@@ -143,7 +171,7 @@ private:
              << "Content-Length: " << juce::String (to - from + 1) << "\r\n"
              << "Accept-Ranges: bytes\r\n"
              << "Cache-Control: no-cache\r\n"
-             << "Access-Control-Allow-Origin: *\r\n"
+             << "X-Content-Type-Options: nosniff\r\n"
              << "Connection: close\r\n";
         if (partial) head << "Content-Range: bytes " << juce::String (from) << "-" << juce::String (to) << "/" << juce::String (size) << "\r\n";
         head << "\r\n";
@@ -163,6 +191,8 @@ private:
         }
     }
 
+    static constexpr int maxClients = 24;
+    static inline std::atomic<int> active { 0 };
     std::unique_ptr<juce::StreamingSocket> listener;
     int port = 0;
 };

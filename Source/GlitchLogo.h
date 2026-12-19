@@ -12,7 +12,7 @@ public:
         setInterceptsMouseClicks (true, false);
         prepare();
         scheduleNext();
-        startTimerHz (30);
+        startTimerHz (5);                                     // in Ruhe selten pruefen, beim Glitch schnell
     }
 
     void mouseEnter (const juce::MouseEvent&) override { burst (0.45); }
@@ -91,6 +91,7 @@ private:
         if (glitching) return;
         glitching = true;
         endAt = now() + seconds;
+        startTimerHz (30);
         newFrame();
     }
 
@@ -116,7 +117,7 @@ private:
         auto t = now();
         if (glitching)
         {
-            if (t >= endAt) { glitching = false; scheduleNext(); repaint(); return; }
+            if (t >= endAt) { glitching = false; scheduleNext(); startTimerHz (5); repaint(); return; }
             if (rnd.nextFloat() < 0.55f) newFrame();          // ruckelig, nicht jedes Bild neu
         }
         else if (t >= nextAt && isShowing())

@@ -23,10 +23,11 @@ const BOT_UA = /bot|crawler|spider|preview|discord|slack|telegram|whatsapp|faceb
 
 // ------------------------------------------------------------------ Hilfen
 const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 const html = (body, status = 200) =>
-  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" } });
+  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer",
+                                     "x-frame-options": "DENY", "x-content-type-options": "nosniff" } });
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -414,7 +415,7 @@ async function load(){
  const b=s.links.base||location.origin;
  document.getElementById('links').innerHTML=['/','/dl/windows','/dl/mac','/dl/pkg'].map(p=>'<div><code>'+b+p+'</code></div>').join('');
  const D=s.discordPosted;document.getElementById('dinfo').textContent=D.webhook?('Discord-Nachricht: Version '+(D.version||'–')+' · '+dt(D.at)+'. Bei jeder neuen Version postet der Bot automatisch.'):'Discord-Bot nicht eingerichtet (DISCORD_WEBHOOK_URL fehlt).';
- try{const R=await api('/api/reports');const esc=x=>String(x||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+ try{const R=await api('/api/reports');const esc=x=>String(x||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   document.getElementById('reports').innerHTML=R.length?R.map(r=>'<details style="margin:6px 0"><summary><b>'+dt(r.ts)+'</b> · '+esc(r.version)+' · '+esc(r.os)+' – '+esc((r.message||'(kein Text)').slice(0,90))+'</summary><p>'+esc(r.message)+'</p><pre style="white-space:pre-wrap;max-height:300px;overflow:auto;background:#1a1a1d;padding:10px;border-radius:8px">'+esc(r.log)+'</pre></details>').join(''):'Noch keine Berichte.'}catch(e){}
  document.getElementById('since').textContent='Aufzeichnung seit '+dt(s.trackingSince)+'. Die Seite aktualisiert sich jede Minute.';
 }
@@ -431,7 +432,7 @@ export default {
     if (!(await meta(env, "base_url")) && !url.hostname.includes("localhost") && url.protocol === "https:")
       ctx.waitUntil(meta(env, "base_url", url.origin));
     try {
-      if (path === "/") return html(publicPage(url.search));
+      if (path === "/") return html(publicPage(url.search.replace(/[^A-Za-z0-9_=&%.\-?]/g, "")));
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);

@@ -95,8 +95,6 @@ public:
         devices.closeAudioDevice();
     }
 
-    double lengthSeconds() const { return transport.getLengthInSeconds(); }
-
 private:
     juce::AudioFormatManager formats;
     juce::AudioDeviceManager devices;

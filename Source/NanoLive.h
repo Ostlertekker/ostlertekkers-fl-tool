@@ -27,8 +27,6 @@ public:
         else { stopTimer(); disconnect(); setStatus (Status::off); }
     }
 
-    Status getStatus() const { return status; }
-
     juce::String statusText() const
     {
         switch (status)
@@ -123,6 +121,7 @@ private:
         if (inId.isNotEmpty())
         {
             input = juce::MidiInput::openDevice (inId, this);
+            selfRef = juce::WeakReference<NanoLive> (this);   // im Haupt-Thread anlegen, nicht im MIDI-Thread
             if (input != nullptr) input->start();
         }
         setStatus (Status::searching);
@@ -159,7 +158,7 @@ private:
         if (n >= 7 && d[0] == 0x7E && d[2] == 0x06 && d[3] == 0x02 && d[4] == 0x42 && d[5] == 0x13 && d[6] == 0x01)
         {
             int channel = d[1] & 15;
-            juce::MessageManager::callAsync ([safe = juce::WeakReference<NanoLive> (this), channel]
+            juce::MessageManager::callAsync ([safe = selfRef, channel]
             {
                 if (safe != nullptr) safe->deviceAnswered (channel);
             });
@@ -250,5 +249,6 @@ private:
     double flCheckAt = 0.0, askedAt = 0.0;
     int identityTries = 0;
 
+    juce::WeakReference<NanoLive> selfRef;
     JUCE_DECLARE_WEAK_REFERENCEABLE (NanoLive)
 };

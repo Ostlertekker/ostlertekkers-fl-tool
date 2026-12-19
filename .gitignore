@@ -5,3 +5,6 @@ dmg/
 installer/Output/
 .DS_Store
 build.log
+build-tests/
+__pycache__/
+*.pyc

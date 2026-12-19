@@ -72,7 +72,23 @@ Die Beschreibung des Releases (auf GitHub bearbeitbar) erscheint im Tool unter �
 - JUCE 8.0.4 / C++17, ein Fenster mit Seitenleiste. Bausteine für alle Seiten in `Source/Ui.h`.
 - Logik getrennt von der Oberfläche: `Updater.h`, `FLTheme.h`, `NanoConfig.h`, `Media.h`, `LocalServer.h`,
   `Platform_*.{mm,cpp}`; Seiten in `Pages.h`, `ThemePage.h`, `NanoPage.h`.
-- Version kommt beim Release aus dem Git-Tag (`-DAPP_VERSION`).
+- Version: einzige Quelle ist `set(APP_VERSION "x.y.z")` in `CMakeLists.txt` (der Windows-Installer bekommt sie vom Build).
+- Änderungen pro Version: `CHANGELOG.md`. Fremde Bausteine und Lizenzen: `THIRD_PARTY_NOTICES.md`.
+
+## Tests
+
+Laufen automatisch bei jedem Hochladen (GitHub Actions, Job „tests“). Schlägt ein Test fehl, wird kein Release gebaut.
+
+```
+python3 tests/python/test_nanokonfig.py                       # FL-Skript (FL wird nachgebildet)
+cmake -S . -B build-tests -DOTFL_BUILD_TESTS=ON && cmake --build build-tests --target OstlerTekkersFLToolTests
+build-tests/OstlerTekkersFLToolTests_artefacts/Release/OstlerTekkersFLToolTests   # Programm-Logik
+```
+
+Geprüft werden: Versionsvergleich, Update-Sicherheit (nur offizielles Repo, exakte Prüfsumme),
+lokaler Server (keine Einstellungen/Setups ausliefern, fremde Hosts abweisen), Setup-Export/-Import
+(inkl. manipulierter Dateien), Anonymisierung im Problembericht, Übersetzung, NanoKonfig-Funktionen,
+Pattern-Modus und Signaturprüfung der Skript-Einstellungen.
 - Testen des Updaters ohne GitHub: `OTFL_UPDATE_API=<url-zu-latest.json>` und `OTFL_FAKE_VERSION=1.0.0`.
 
 (c) 2026 OstlerTekker. Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.

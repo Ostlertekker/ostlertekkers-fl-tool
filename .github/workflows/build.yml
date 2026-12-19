@@ -1,6 +1,6 @@
 name: Release OstlerTekkers FL Tool
 
-# Neue Version veroeffentlichen:  bash release.sh 2.0.3
+# Neue Version veroeffentlichen:  bash release.sh 2.0.3  (vorher laufen automatisch alle Tests)
 # Sobald auf main eine neue Versionsnummer (APP_VERSION in CMakeLists.txt) ankommt, baut GitHub den
 # Windows-Installer und die Mac-DMG, setzt das Tag v<Version> und haengt alles samt SHA256SUMS.txt an das Release.
 # Gibt es das Release fuer diese Nummer schon, passiert nichts. Die installierten FL Tools finden das Update von selbst.
@@ -31,8 +31,31 @@ jobs:
             echo "Neue Version $v wird gebaut."; echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
+  tests:
+    # Automatische Tests bei jedem Hochladen. Schlaegt einer fehl, wird KEIN Release gebaut.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pakete
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libasound2-dev libfreetype-dev libfontconfig1-dev libgtk-3-dev \
+               libwebkit2gtk-4.1-dev libcurl4-openssl-dev xvfb
+      - name: NanoKonfig-Skript
+        run: python3 tests/python/test_nanokonfig.py
+      - name: Server-Code (Syntax)
+        run: node --check server/download-stats/src/worker.js
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Testprogramm bauen
+        run: |
+          cmake -S . -B build-tests -DOTFL_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --target OstlerTekkersFLToolTests -j4
+      - name: Tests ausfuehren
+        run: HOME=$(mktemp -d) xvfb-run -a build-tests/OstlerTekkersFLToolTests_artefacts/Release/OstlerTekkersFLToolTests
+
   windows:
-    needs: check
+    needs: [check, tests]
     if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
     env:
@@ -65,7 +88,7 @@ jobs:
           path: installer/Output/OstlerTekkers-FL-Tool-Windows-Setup.exe
 
   mac:
-    needs: check
+    needs: [check, tests]
     if: needs.check.outputs.build == 'true'
     runs-on: macos-latest
     env:
