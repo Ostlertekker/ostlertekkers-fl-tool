@@ -1,4 +1,5 @@
 #pragma once
+#include "GlitchLogo.h"
 #include <JuceHeader.h>
 #include "AppSettings.h"
 #include "Theme.h"
@@ -572,6 +573,8 @@ public:
             addAndMakeVisible (b);
             addChildComponent (pages[(size_t) i]);
         }
+        addAndMakeVisible (discord);
+        addAndMakeVisible (glitchLogo);
         show (0);
         setSize (1180, 780);
         disableWheel (*this);
@@ -630,8 +633,6 @@ public:
         g.fillRect (side);
         g.setColour (Theme::line);
         g.fillRect (side.getRight() - 1, 0, 1, getHeight());
-        auto logoArea = side.reduced (22, 0).withHeight (60).withY (24).toFloat();
-        g.drawImage (Theme::logo(), logoArea, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
         g.setColour (Theme::dim);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.drawText ("FL TOOL", side.getX() + 24, 86, side.getWidth() - 40, 16, juce::Justification::centredLeft);
@@ -660,9 +661,45 @@ public:
             nav[i]->setBounds (side.removeFromTop (40).reduced (12, 2));
         }
         for (auto* p : pages) p->setBounds (r);
+        auto sideAll = getLocalBounds().removeFromLeft (sidebarWidth);
+        glitchLogo.setBounds (sideAll.reduced (22, 0).withHeight (60).withY (24));
+        discord.setBounds (sideAll.removeFromBottom (92).removeFromTop (44).reduced (14, 4));
     }
 
 private:
+    // Knopf zum BWK-Discord (oeffnet die Einladung im Browser / in der Discord-App)
+    struct DiscordButton : juce::Button
+    {
+        DiscordButton() : juce::Button ("BWK Discord")
+        {
+            setTooltip ("https://discord.gg/wZ3f8gzppN");
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            onClick = [] { juce::URL ("https://discord.gg/wZ3f8gzppN").launchInDefaultBrowser(); };
+        }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat();
+            auto blurple = juce::Colour (0xff5865f2);
+            auto fill = down ? blurple.darker (0.2f) : over ? blurple.brighter (0.12f) : blurple;
+            g.setColour (fill);
+            g.fillRoundedRectangle (r, 8.0f);
+            auto ic = r.removeFromLeft (r.getHeight()).reduced (r.getHeight() * 0.26f);
+            juce::Path face;
+            face.addRoundedRectangle (ic.getX(), ic.getY() + ic.getHeight() * 0.12f, ic.getWidth(), ic.getHeight() * 0.76f, ic.getHeight() * 0.32f);
+            g.setColour (juce::Colours::white);
+            g.fillPath (face);
+            g.setColour (fill);
+            float e = ic.getWidth() * 0.16f;
+            g.fillEllipse (ic.getX() + ic.getWidth() * 0.24f, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
+            g.fillEllipse (ic.getRight() - ic.getWidth() * 0.24f - e, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
+            g.setColour (juce::Colours::white);
+            g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+            g.drawText ("BWK Discord", r.withTrimmedRight (10), juce::Justification::centredLeft, false);
+        }
+    };
+    DiscordButton discord;
+    GlitchLogo glitchLogo;
+
     struct NavButton : juce::Button
     {
         explicit NavButton (const juce::String& t) : juce::Button (t) {}

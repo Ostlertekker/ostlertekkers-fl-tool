@@ -13,7 +13,7 @@ class NanoPage : public Ui::Page
 {
 public:
     explicit NanoPage (AppSettings& s)
-        : Ui::Page ("nanoKONTROL2", de ("Licht-Einstellungen für die OstlerTekkers NanoKonfig. Gilt ab dem nächsten FL-Start.")),
+        : Ui::Page ("nanoKONTROL2", de ("Licht und Funktion jeder Taste für die OstlerTekkers NanoKonfig. Gilt ab dem nächsten FL-Start.")),
           settings (s), device (s.nano)
     {
         addAndMakeVisible (device);
@@ -31,6 +31,8 @@ public:
         keyCard = &key;
         modeRow = key.add ("Licht", {}, &mode, 280);
         divRow = key.add ("Takt", {}, &division, 280);
+        fnRow = key.add ("Funktion", de ("Was die Taste in FL macht. „Wie in FL verknüpft“ = über Rechtsklick → Link to controller."), &fnBox, 280);
+        numRow = key.add ("Nummer", {}, &fnNumber, 200);
         applyRow = key.add (de ("Auch verwenden für"), {}, &applyHolder, 280);
         applyRow_ = applyRow;
         rowBtn.setButtonText ("Ganze Reihe");
@@ -45,6 +47,12 @@ public:
             r.removeFromLeft (8);
             allBtn.setBounds (r);
         };
+
+        // --- Pattern-Modus
+        auto& pat = form.section ("Pattern-Modus");
+        pat.add (de ("Pattern + / – mit TRACK"), de ("Zum Live-Spielen: TRACK ◀ = vorheriges, TRACK ▶ = nächstes Pattern. Leere Patterns werden übersprungen."),
+                 &patternMode, 44);
+        patternMode.onClick = [this] { settings.nano.patternMode = patternMode.getToggleState(); saveAll(); refreshButton(); };
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
@@ -87,6 +95,25 @@ public:
         const char* divs[] = { "Ganze Note (1/1)", "Halbe Note (1/2)", "Viertel (1/4)", "Achtel (1/8)", "Sechzehntel (1/16)", "Jede zweite Viertel" };
         for (int i = 0; i < 6; ++i) division.addItem (divs[i], i + 1);
         mode.onChange = division.onChange = [this] { storeButton(); };
+        for (auto& f : fnItems) fnBox.addItem (de (f.label), (int) (&f - fnItems) + 1);
+
+        fnBox.onChange = [this]
+        {
+            if (loading) return;
+            auto& f = fnItems[juce::jlimit (0, (int) std::size (fnItems) - 1, fnBox.getSelectedId() - 1)];
+            int i = device.getSelected();
+            int def = f.numbered == 1 ? (i < 24 ? i % 8 + 1 : 1) : (i < 24 ? i % 8 + 1 : 1);   // S/M/R: Spalte = Kanal
+            *settings.nano.function (i) = f.numbered ? juce::String (f.code) + ":" + juce::String (def) : juce::String (f.code);
+            saveAll();
+            refreshButton();
+        };
+        fnNumber.onChange = [this]
+        {
+            if (loading) return;
+            auto& v = *settings.nano.function (device.getSelected());
+            v = v.upToFirstOccurrenceOf (":", false, false) + ":" + juce::String (fnNumber.getValue());
+            saveAll();
+        };
         rowBtn.onClick = [this] { applyTo (true); };
         allBtn.onClick = [this] { applyTo (false); };
 
@@ -149,13 +176,27 @@ private:
     };
     static constexpr const char* divCodes[] = { "1/1", "1/2", "1/4", "1/8", "1/16", "2x1/4" };
 
-    static juce::String buttonName (int i)
-    {
-        const char* t[] = { "CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD" };
-        if (i >= 24) return t[i - 24];
-        const char* rows[] = { "S", "M", "R" };
-        return juce::String (rows[i / 8]) + juce::String (i % 8 + 1);
-    }
+    static juce::String buttonName (int i) { return NanoDevice::buttonName (i); }
+
+    // Funktionen einer Taste (Code wie im Skript; numbered: 1 = Kanal 1-999, 2 = Mixer-Spur 0-125)
+    struct FnItem { const char* code; const char* label; int numbered; };
+    static constexpr FnItem fnItems[] = {
+        { "LINK",     "Wie in FL verknüpft (Standard)", 0 },
+        { "CHMUTE",   "Kanal stumm schalten",           1 },
+        { "CHSOLO",   "Kanal solo",                     1 },
+        { "MXMUTE",   "Mixer-Spur stumm schalten",      2 },
+        { "MXSOLO",   "Mixer-Spur solo",                2 },
+        { "PLAY",     "Play / Pause",                   0 },
+        { "STOP",     "Stop",                           0 },
+        { "REC",      "Aufnahme an/aus",                0 },
+        { "PAT+",     "Nächstes Pattern",               0 },
+        { "PAT-",     "Vorheriges Pattern",             0 },
+        { "LOOPMODE", "Song / Pattern umschalten",      0 },
+        { "METRO",    "Metronom an/aus",                0 },
+        { "TOSTART",  "Zum Anfang springen",            0 },
+        { "UNDO",     "Rückgängig",                     0 },
+        { "NONE",     "Nichts",                         0 },
+    };
 
     juce::String& modeRef (int i)
     {
@@ -170,6 +211,34 @@ private:
     {
         loading = true;
         int i = device.getSelected();
+        bool hasLed = i < 30;
+        modeRow->setVisible (hasLed);
+        applyRow->setVisible (true);
+        // Funktion
+        auto fn = *settings.nano.function (i);
+        auto fnCode = fn.upToFirstOccurrenceOf (":", false, false).toUpperCase();
+        int fid = 1;
+        for (int k = 0; k < (int) std::size (fnItems); ++k) if (fnCode == fnItems[k].code) fid = k + 1;
+        fnBox.setSelectedId (fid, juce::dontSendNotification);
+        auto& fi = fnItems[fid - 1];
+        numRow->setVisible (fi.numbered != 0);
+        fnNumber.setRange (fi.numbered == 2 ? 0 : 1, fi.numbered == 2 ? 125 : 999);
+        fnNumber.setValue (fn.fromFirstOccurrenceOf (":", false, false).getIntValue(), false);
+        numRow->setDescription (fi.numbered == 2 ? de ("Mixer-Spur (0 = Master)") : de ("Kanal im Channel Rack (1 = erster Kanal)"));
+        bool patternTaken = settings.nano.patternMode && (i == 30 || i == 31);
+        fnBox.setEnabled (! patternTaken);
+        fnRow->setDescription (patternTaken ? de ("Im Pattern-Modus: ") + (i == 30 ? de ("vorheriges Pattern.") : de ("nächstes Pattern."))
+                                            : de ("Was die Taste in FL macht. „Wie in FL verknüpft“ = über Rechtsklick → Link to controller."));
+        fnRow->titleLabel.setText ("Taste " + buttonName (i) + ": Funktion", juce::dontSendNotification);
+        patternMode.setToggleState (settings.nano.patternMode, juce::dontSendNotification);
+        if (! hasLed)
+        {
+            divRow->setVisible (false);
+            rowBtn.setButtonText ("Alle ohne LED");
+            loading = false;
+            relayout();
+            return;
+        }
         bool transport = i >= 24, canT = i == 28 || i == 29;
         auto value = modeRef (i);
         auto code = value.upToFirstOccurrenceOf (":", false, false).toUpperCase();
@@ -227,6 +296,19 @@ private:
     void applyTo (bool rowOnly)
     {
         int i = device.getSelected();
+        // Funktion uebertragen: bei Kanal-/Mixer-Nummern zaehlt die Nummer mit der Spalte weiter
+        auto fn = *settings.nano.function (i);
+        auto fnCode = fn.upToFirstOccurrenceOf (":", false, false);
+        int fnNum = fn.fromFirstOccurrenceOf (":", false, false).getIntValue();
+        bool numbered = fn.containsChar (':');
+        for (int k = 0; k < 35; ++k)
+        {
+            bool sameGroup = i >= 30 ? k >= 30 : (i >= 24 ? (k >= 24 && k < 30) : (k < 24 && k / 8 == i / 8));
+            if (rowOnly && ! sameGroup) continue;
+            if (numbered && k >= 24) continue;                          // Kanal-Nummern nur fuer S/M/R
+            *settings.nano.function (k) = numbered ? fnCode + ":" + juce::String (juce::jmax (0, fnNum + (k % 8) - (i % 8))) : fn;
+        }
+        if (i >= 30) { saveAll(); refreshButton(); status.setText (de ("Funktion übernommen."), juce::dontSendNotification); return; }
         auto v = modeRef (i);
         bool vIsTransportOnly = v.startsWithIgnoreCase ("T");
         for (int k = 0; k < 30; ++k)
@@ -297,7 +379,47 @@ private:
     Ui::Card* keyCard = nullptr;
     Ui::Row *modeRow = nullptr, *divRow = nullptr, *applyRow = nullptr, *applyRow_ = nullptr, *textRow = nullptr, *introTextRow = nullptr;
     juce::Array<Ui::Row*> advancedRows;
-    juce::ComboBox mode, division, chase;
+    juce::ComboBox mode, division, chase, fnBox;
+    // Zahlenfeld:  [ - ] [ 12 ] [ + ]
+    struct NumberField : juce::Component
+    {
+        NumberField()
+        {
+            for (auto* b : { &minus, &plus }) addAndMakeVisible (b);
+            minus.setButtonText ("-"); plus.setButtonText ("+");
+            minus.onClick = [this] { setValue (value - 1, true); };
+            plus.onClick  = [this] { setValue (value + 1, true); };
+            addAndMakeVisible (edit);
+            edit.setJustification (juce::Justification::centred);
+            edit.setInputRestrictions (3, "0123456789");
+            edit.onReturnKey = edit.onFocusLost = [this] { setValue (edit.getText().getIntValue(), true); };
+            setSize (200, 30);
+        }
+        void setRange (int lo, int hi) { low = lo; high = hi; setValue (value, false); }
+        void setValue (int v, bool notify)
+        {
+            v = juce::jlimit (low, high, v);
+            bool changed = v != value;
+            value = v;
+            edit.setText (juce::String (value), false);
+            if (notify && changed && onChange) onChange();
+        }
+        int getValue() const { return value; }
+        void resized() override
+        {
+            auto r = getLocalBounds().withSizeKeepingCentre (getWidth(), 30);
+            minus.setBounds (r.removeFromLeft (44));
+            plus.setBounds (r.removeFromRight (44));
+            edit.setBounds (r.reduced (6, 0));
+        }
+        std::function<void()> onChange;
+        juce::TextButton minus, plus;
+        juce::TextEditor edit;
+        int value = 1, low = 1, high = 999;
+    };
+    NumberField fnNumber;
+    juce::ToggleButton patternMode;
+    Ui::Row *fnRow = nullptr, *numRow = nullptr;
     Holder applyHolder;
     juce::TextButton rowBtn, allBtn, reset;
     juce::TextEditor text, introText;

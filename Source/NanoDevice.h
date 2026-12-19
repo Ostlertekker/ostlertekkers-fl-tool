@@ -47,6 +47,7 @@ public:
     {
         if (view == View::intro) return "Intro: " + Nano::cleanText (settings.introText);
         if (view == View::text) return "Laufschrift: \"" + Nano::cleanText (settings.text) + "\"";
+        if (view == View::button && focusIndex >= 30) return buttonName (focusIndex) + de (": keine LED   ·   Funktion unten einstellen");
         if (view == View::button && focusIndex >= 0) return buttonName (focusIndex) + ": " + modeText (modeOf (focusIndex))
                                                         + de ("   ·   Taste am Gerät anklicken, um sie einzustellen");
         auto c = settings.chase.toUpperCase();
@@ -113,6 +114,12 @@ private:
             return { (770.0f + (float) (i % 8) * 221.7f) / W, rowY[i / 8] / H, 74.0f / W, 71.0f / H };
         }
         if (i == 24) return { 83.0f / W, 397.0f / H, 97.0f / W, 40.0f / H };          // CYCLE
+        if (i >= 30)                                                                    // ohne LED
+        {
+            const float bx[] = { 86.0f, 211.0f, 336.0f, 461.0f, 586.0f };              // TRACK< TRACK> SET MARKER< MARKER>
+            const float by[] = { 294.0f, 294.0f, 392.0f, 392.0f, 392.0f };
+            return { bx[i - 30] / W, by[i - 30] / H, 98.0f / W, 40.0f / H };
+        }
         const float tx[] = { 83.0f, 208.0f, 333.0f, 458.0f, 583.0f };                  // REW FF STOP PLAY REC
         return { tx[i - 25] / W, 491.0f / H, 95.0f / W, 87.0f / H };
     }
@@ -128,13 +135,13 @@ private:
         g.drawImage (img, b, juce::RectanglePlacement::stretchToFit);
 
         hitAreas.clear();
-        for (int i = 0; i < 30; ++i)
+        for (int i = 0; i < 35; ++i)
         {
             auto n = photoButton (i);
             auto r = juce::Rectangle<float> (b.getX() + n.getX() * b.getWidth(), b.getY() + n.getY() * b.getHeight(),
                                              n.getWidth() * b.getWidth(), n.getHeight() * b.getHeight());
             hitAreas[i] = r.expanded (r.getHeight() * 0.15f);
-            drawPhotoLed (g, r, ledLevel[i], i);
+            drawPhotoLed (g, r, i < 30 ? ledLevel[i] : 0.0f, i);
         }
     }
 
@@ -179,19 +186,19 @@ private:
     {
         // ---- linker Teil: Transport
         auto left = juce::Rectangle<float> (b.getX() + 6 * u, b.getY() + 8 * u, 70 * u, b.getHeight() - 14 * u);
-        auto smallBtn = [&] (float x, float y, float bw, float bh, const juce::String& label, int led)
+        auto smallBtn = [&] (float x, float y, float bw, float bh, const juce::String& label, int idx)
         {
             auto r = juce::Rectangle<float> (left.getX() + x * u, left.getY() + y * u, bw * u, bh * u);
-            drawButton (g, r, label, led >= 0 ? ledLevel[led] : 0.0f, led >= 0 && led == focusIndex, u, led);
+            drawButton (g, r, label, idx >= 0 && idx < 30 ? ledLevel[idx] : 0.0f, idx >= 0 && idx == focusIndex, u, idx);
         };
         textLabel (g, { left.getX(), left.getY() - 1 * u, 30 * u, 4 * u }, "TRACK", u);
-        smallBtn (0, 4, 9, 5, "<", -1);
-        smallBtn (11, 4, 9, 5, ">", -1);
+        smallBtn (0, 4, 9, 5, "<", 30);
+        smallBtn (11, 4, 9, 5, ">", 31);
         smallBtn (0, 15, 12, 6, "CYCLE", 24);
         textLabel (g, { left.getX() + 24 * u, left.getY() + 11 * u, 40 * u, 4 * u }, "MARKER", u);
-        smallBtn (24, 15, 10, 5, "SET", -1);
-        smallBtn (36, 15, 9, 5, "<", -1);
-        smallBtn (47, 15, 9, 5, ">", -1);
+        smallBtn (24, 15, 10, 5, "SET", 32);
+        smallBtn (36, 15, 9, 5, "<", 33);
+        smallBtn (47, 15, 9, 5, ">", 34);
         const char* tlabels[] = { "<<", ">>", "STOP", "PLAY", "REC" };
         for (int i = 0; i < 5; ++i)
             smallBtn (i * 13.0f, 32, 11, 9, tlabels[i], 25 + i);
@@ -288,10 +295,11 @@ private:
     }
 
     // ------------------------------------------------------------------ Simulation
+public:
     static juce::String buttonName (int i)
     {
-        const char* t[] = { "CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD" };
-        if (i >= 24) return t[i - 24];
+        const char* t[] = { "CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD", "TRACK <", "TRACK >", "SET", "MARKER <", "MARKER >" };
+        if (i >= 24) return t[juce::jlimit (0, 10, i - 24)];
         const char* rows[] = { "S", "M", "R" };
         return juce::String (rows[i / 8]) + juce::String (i % 8 + 1);
     }

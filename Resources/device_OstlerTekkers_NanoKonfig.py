@@ -101,6 +101,16 @@ SMOOTH = True
 # die im Geraet gespeicherten Einstellungen bleiben erhalten.
 AUTO_SETUP = True
 
+# Funktion jeder Taste (im FL Tool einstellbar). "LINK" = wie bisher ueber "Link to controller" in FL.
+# Moeglich: LINK, NONE, PLAY, STOP, REC, LOOPMODE, METRO, PAT+, PAT-, TOSTART, UNDO,
+#           CHMUTE:n / CHSOLO:n (Kanal n im Channel Rack), MXMUTE:n / MXSOLO:n (Mixer-Spur n, 0 = Master)
+FN_SOLO = ["LINK"] * 8
+FN_MUTE = ["LINK"] * 8
+FN_REC = ["LINK"] * 8
+FN_CYCLE = FN_REW = FN_FF = FN_STOP = FN_PLAY = FN_RECORD = "LINK"
+FN_TRACK_L = FN_TRACK_R = FN_SET = FN_MARKER_L = FN_MARKER_R = "LINK"
+PATTERN_MODE = False        # True: TRACK <  > springen zum vorherigen / naechsten Pattern
+
 # =====================================================================
 #  Einstellungen aus dem FL Tool laden
 # =====================================================================
@@ -110,10 +120,14 @@ MODES = ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T")
 MODE_KEYS = ("CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD")
 LIST_KEYS = ("SOLO", "MUTE", "REC")
 BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
-             "SMOOTH", "AUTO_SETUP")
+             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
                "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4)}
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
+FN_LIST_KEYS = ("FN_SOLO", "FN_MUTE", "FN_REC")
+FN_KEYS = ("FN_CYCLE", "FN_REW", "FN_FF", "FN_STOP", "FN_PLAY", "FN_RECORD",
+           "FN_TRACK_L", "FN_TRACK_R", "FN_SET", "FN_MARKER_L", "FN_MARKER_R")
+FN_SIMPLE = ("LINK", "NONE", "PLAY", "STOP", "REC", "LOOPMODE", "METRO", "PAT+", "PAT-", "TOSTART", "UNDO")
 
 
 def signature(lines):
@@ -147,6 +161,17 @@ def valid_mode(value):
     return mode.upper() in MODES and len(value) <= 12
 
 
+def valid_fn(value):
+    kind, _, number = value.upper().partition(":")
+    if not number:
+        return kind in FN_SIMPLE
+    if kind in ("CHMUTE", "CHSOLO"):
+        return number.isdigit() and 1 <= int(number) <= 999
+    if kind in ("MXMUTE", "MXSOLO"):
+        return number.isdigit() and 0 <= int(number) <= 125
+    return False
+
+
 def apply_config(text, target):
     """Liest die Datei, prueft die Signatur und setzt nur bekannte, gueltige Werte"""
     lines, sig = [], None
@@ -167,6 +192,12 @@ def apply_config(text, target):
             parts = [p.strip() for p in value.split(",")]
             if len(parts) == 8 and all(valid_mode(p) for p in parts):
                 target[key] = parts
+        elif key in FN_LIST_KEYS:
+            parts = [p.strip().upper() for p in value.split(",")]
+            if len(parts) == 8 and all(valid_fn(p) for p in parts):
+                target[key] = parts
+        elif key in FN_KEYS and valid_fn(value):
+            target[key] = value.strip().upper()
         elif key in MODE_KEYS and valid_mode(value):
             target[key] = value
         elif key in BOOL_KEYS and value.lower() in ("true", "false", "1", "0", "an", "aus"):
@@ -847,7 +878,13 @@ class Button:
     def look_up(self):
         """Welcher Kanal haengt an der Taste, und wann spielt er?"""
         self.channel, self.hits = None, []
-        event_id = linked_event(self.status & 0x0F, self.cc)
+        own = fn_channel(functions.get((self.status, self.cc)) if "functions" in globals() else None)
+        if own is not None:
+            if own >= channels.channelCount(True):
+                return
+            event_id = (own << 16) | midi.REC_Chan_Mute     # wie eine Verknuepfung behandeln
+        else:
+            event_id = linked_event(self.status & 0x0F, self.cc)
         if event_id is None or event_id & 0xFFFF != midi.REC_Chan_Mute:
             return
         if event_id >> 16 >= channels.channelCount(True):
@@ -1050,8 +1087,111 @@ def follow_old_link(event):
         general.processRECEvent(event_id, value, midi.REC_MIDIController)
 
 
+# =====================================================================
+#  Eigene Funktionen der Tasten (ohne "Link to controller")
+# =====================================================================
+def build_functions():
+    result = {}
+    group = 0xB0 | (GROUP_CH - 1)
+    for codes, ccs in ((FN_SOLO, SOLO_CC), (FN_MUTE, MUTE_CC), (FN_REC, REC_CC)):
+        for code, cc in zip(codes, ccs):
+            result[(group, cc)] = code
+    trans = 0xB0 | (TRANSPORT_CH - 1)
+    for code, cc in ((FN_CYCLE, CYCLE_CC), (FN_REW, REW_CC), (FN_FF, FF_CC), (FN_STOP, STOP_CC),
+                     (FN_PLAY, PLAY_CC), (FN_RECORD, RECORD_CC), (FN_TRACK_L, TRACK_CC[0]),
+                     (FN_TRACK_R, TRACK_CC[1]), (FN_SET, MARKER_CC[0]), (FN_MARKER_L, MARKER_CC[1]),
+                     (FN_MARKER_R, MARKER_CC[2])):
+        result[(trans, cc)] = code
+    if PATTERN_MODE:                                    # Pattern-Modus: TRACK < > = Pattern - / +
+        result[(trans, TRACK_CC[0])] = "PAT-"
+        result[(trans, TRACK_CC[1])] = "PAT+"
+    return result
+
+
+def fn_channel(code):
+    """Kanal (0-basiert), wenn die Taste einen Kanal steuert - fuer die LED"""
+    kind, _, number = (code or "").partition(":")
+    if kind in ("CHMUTE", "CHSOLO") and number.isdigit():
+        return int(number) - 1
+    return None
+
+
+def call(fn, *args):
+    """Neue FL-Versionen kennen den globalen Kanal-Index, alte nicht"""
+    try:
+        return fn(*args, -1, True) if fn in (channels.muteChannel, channels.soloChannel) else fn(*args)
+    except TypeError:
+        return fn(*args)
+
+
+def jump_pattern(step):
+    count = patterns.patternCount()
+    if count < 1:
+        return
+    current = patterns.patternNumber()
+    target = current
+    for _ in range(count):                              # leere Patterns ueberspringen
+        target = (target - 1 + step) % count + 1
+        try:
+            if not patterns.isPatternDefault(target):
+                break
+        except Exception:
+            break
+    if target != current:
+        patterns.jumpToPattern(target)
+
+
+def run_function(code):
+    kind, _, number = code.partition(":")
+    n = int(number) if number.isdigit() else None
+    if kind == "CHMUTE" and n and n - 1 < channels.channelCount(True):
+        call(channels.muteChannel, n - 1)
+    elif kind == "CHSOLO" and n and n - 1 < channels.channelCount(True):
+        call(channels.soloChannel, n - 1)
+    elif kind == "MXMUTE" and n is not None:
+        mixer.muteTrack(n)
+    elif kind == "MXSOLO" and n is not None:
+        mixer.soloTrack(n)
+    elif kind == "PLAY":
+        transport.start()
+    elif kind == "STOP":
+        transport.stop()
+    elif kind == "REC":
+        transport.record()
+    elif kind == "LOOPMODE":
+        transport.setLoopMode()
+    elif kind == "METRO":
+        transport.globalTransport(midi.FPT_Metronome, 1)
+    elif kind == "PAT+":
+        jump_pattern(1)
+    elif kind == "PAT-":
+        jump_pattern(-1)
+    elif kind == "TOSTART":
+        transport.setSongPos(0)
+    elif kind == "UNDO":
+        general.undoUp()
+
+
+functions = build_functions()
+
+
 def OnMidiMsg(event):
     global intro
+    code = functions.get((event.status, event.data1), "LINK")
+    if code != "LINK":
+        button = buttons.get((event.status, event.data1))
+        toggles = button is not None and button.toggles
+        if toggles or event.data2 > 0:                  # Toggle: jede Nachricht = ein Druck
+            try:
+                run_function(code)
+            except Exception as error:
+                print("OstlerTekkers NanoKonfig: Funktion %s ging nicht (%s)" % (code, error))
+        event.handled = True                            # FL soll die Taste nicht zusaetzlich verarbeiten
+        if button is not None:
+            intro = None
+            press(button, event)
+        render()
+        return
     button = buttons.get((event.status, event.data1))
     if button is not None:
         intro = None

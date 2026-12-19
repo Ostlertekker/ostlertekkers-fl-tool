@@ -51,9 +51,31 @@ namespace Nano
         double chaseBeats = 0.5;
         juce::String chase = "GAMING", text = "BWK", introText = "BWK";
 
+        // Funktion jeder Taste: "LINK" = wie bisher ueber "Link to controller" in FL
+        juce::StringArray fnSolo, fnMute, fnRec;
+        juce::String fnOther[11];                   // CYCLE REW FF STOP PLAY RECORD TRACK< TRACK> SET MARKER< MARKER>
+        bool patternMode = false;                   // TRACK < > = Pattern - / +
+
+        static const char* const* otherKeys()
+        {
+            static const char* k[] = { "FN_CYCLE", "FN_REW", "FN_FF", "FN_STOP", "FN_PLAY", "FN_RECORD",
+                                       "FN_TRACK_L", "FN_TRACK_R", "FN_SET", "FN_MARKER_L", "FN_MARKER_R" };
+            return k;
+        }
+
+        // Taste 0-7 S, 8-15 M, 16-23 R, 24-29 CYCLE..REC, 30-34 TRACK< TRACK> SET MARKER< MARKER>
+        juce::String* function (int i)
+        {
+            if (i < 8) return &fnSolo.getReference (i);
+            if (i < 16) return &fnMute.getReference (i - 8);
+            if (i < 24) return &fnRec.getReference (i - 16);
+            return &fnOther[juce::jlimit (0, 10, i - 24)];
+        }
+
         Settings()
         {
-            for (int i = 0; i < 8; ++i) { solo.add ("S"); mute.add ("S"); rec.add ("S"); }
+            for (int i = 0; i < 8; ++i) { solo.add ("S"); mute.add ("S"); rec.add ("S"); fnSolo.add ("LINK"); fnMute.add ("LINK"); fnRec.add ("LINK"); }
+            for (auto& f : fnOther) f = "LINK";
             rec.set (7, "L");
         }
 
@@ -87,6 +109,11 @@ namespace Nano
             l.add ("CHASE_BEATS=" + juce::String (chaseBeats, 2));
             l.add ("SMOOTH=" + b (smooth));
             l.add ("AUTO_SETUP=" + b (autoSetup));
+            l.add ("FN_SOLO=" + fnSolo.joinIntoString (","));
+            l.add ("FN_MUTE=" + fnMute.joinIntoString (","));
+            l.add ("FN_REC=" + fnRec.joinIntoString (","));
+            for (int i = 0; i < 11; ++i) l.add (juce::String (otherKeys()[i]) + "=" + fnOther[i]);
+            l.add ("PATTERN_MODE=" + b (patternMode));
             return l;
         }
 
@@ -132,6 +159,13 @@ namespace Nano
                 else if (key == "CHASE_BEATS") chaseBeats = v.getDoubleValue();
                 else if (key == "SMOOTH") smooth = flag();
                 else if (key == "AUTO_SETUP") autoSetup = flag();
+                else if (key == "FN_SOLO") list (fnSolo);
+                else if (key == "FN_MUTE") list (fnMute);
+                else if (key == "FN_REC") list (fnRec);
+                else if (key == "PATTERN_MODE") patternMode = flag();
+                else
+                    for (int i = 0; i < 11; ++i)
+                        if (key == otherKeys()[i]) fnOther[i] = v;
             }
         }
     };

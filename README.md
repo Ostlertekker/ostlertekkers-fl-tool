@@ -49,7 +49,7 @@ curl -fL -o /tmp/fltool.pkg https://github.com/Ostlertekker/ostlertekkers-fl-too
 | **Übersicht** | Steht bei FL Studio „Nicht gefunden“? → **Ändern …** → FL Studio auswählen. Fertig. |
 | **Startbildschirm** | Bild, Video, GIF oder ★-Effekt als Startbild. Ton und Dauer einstellen. |
 | **FL-Design** | Oben eine **Vorlage** wählen (z. B. ★ Holo Galaxy oder ★ LIVEGIG) → **In FL übernehmen**. |
-| **nanoKONTROL2** | Taste im Bild anklicken → Licht einstellen. Steckt die nano dran, leuchtet sie direkt mit. |
+| **nanoKONTROL2** | Taste im Bild anklicken → **Licht** und **Funktion** einstellen (z. B. Kanal stumm, Play, nächstes Pattern). **Pattern-Modus:** TRACK ◀ ▶ = Pattern – / +. Steckt die nano dran, leuchtet sie direkt mit. |
 | **Über FL** | Optional: bewegten ★-Effekt leicht über FL legen. |
 | **Updates** | Neue Versionen installieren – ein Klick. |
 
@@ -83,5 +83,5 @@ Deine Einstellungen bleiben erhalten, falls du es wieder installierst.
 ---
 
 © 2026 OSTLERTEKKER · Nicht verändern oder als eigene Version weitergeben – siehe [Lizenz](LICENSE).
-Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.
+Community: [BWK Discord](https://discord.gg/wZ3f8gzppN) · Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.
 Entwickler-Infos: [ENTWICKLER.md](ENTWICKLER.md)
