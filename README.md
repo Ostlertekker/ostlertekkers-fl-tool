@@ -75,3 +75,7 @@ Die Beschreibung des Releases (auf GitHub bearbeitbar) erscheint im Tool unter �
 - Testen des Updaters ohne GitHub: `OTFL_UPDATE_API=<url-zu-latest.json>` und `OTFL_FAKE_VERSION=1.0.0`.
 
 (c) 2026 OstlerTekker. Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.
+
+## Lizenz
+
+Keine Open-Source-Software. Alle Rechte bei OSTLERTEKKER. Benutzen und unverändert weitergeben: ja. Verändern, umbauen (auch mit KI) oder eigene Versionen veröffentlichen: nein. Details: [LICENSE](LICENSE).
