@@ -88,5 +88,25 @@ class NanoKonfigTests(unittest.TestCase):
         self.assertFalse(e.handled, "LINK-Tasten gehoeren FL")
         m.OnDeInit()
 
+    def test_live_reload_without_restart(self):
+        m = self.load([("FADE_BEATS", "8"), ("FN_PLAY", "PLAY")])
+        m.OnInit()
+        self.assertEqual(m.FADE_BEATS, 8)
+        cfg = os.path.join(self.dir, "OstlerTekkers_NanoKonfig.cfg")
+        write_cfg.write(cfg, [("FADE_BEATS", "48"), ("EYE_SECONDS", "40"), ("FN_PLAY", "METRO"), ("PATTERN_MODE", "true")])
+        self.assertTrue(m.reload_if_changed(), "geaenderte Datei muss erkannt werden")
+        self.assertEqual(m.FADE_BEATS, 48)
+        self.assertEqual(m.EYE_SECONDS, 40)
+        self.assertTrue(m.PATTERN_MODE)
+        T = 0xB0 | (m.TRANSPORT_CH - 1)
+        self.assertEqual(m.functions[(T, m.PLAY_CC)], "METRO", "Tastenfunktion muss sofort gelten")
+        self.assertEqual(m.functions[(T, m.TRACK_CC[1])], "PAT+")
+        self.assertFalse(m.reload_if_changed(), "ohne Aenderung nichts tun")
+        open(cfg, "a", encoding="utf-8").write("FADE_BEATS=2\n")      # Signatur passt nicht mehr
+        self.assertFalse(m.reload_if_changed())
+        self.assertEqual(m.FADE_BEATS, 48, "veraenderte Datei darf nichts uebernehmen")
+        m.OnIdle()
+        m.OnDeInit()
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

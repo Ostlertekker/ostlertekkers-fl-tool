@@ -33,6 +33,9 @@ public:
                 if (args[i] == "--export-setup") { auto r = SetupShare::exportTo (*settings, f); juce::Logger::writeToLog ("Export: " + juce::String (r.wasOk() ? "ok" : r.getErrorMessage())); quit(); return; }
             }
         }
+        // Neue Programmversion: eine schon installierte, aeltere NanoKonfig gleich mit erneuern
+        if (settings->keepScriptUpdated && Nano::installState() == Nano::InstallState::outdated)
+            juce::Logger::writeToLog (juce::String ("NanoKonfig aktualisiert: ") + (Nano::install() ? "ja" : "nein"));
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         showSettings();                                   // immer zuerst die Einstellungen
         if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)

@@ -174,6 +174,14 @@ namespace Ui
             return *s->card;
         }
 
+        // Titel/Hinweis eines Abschnitts nachtraeglich aendern (z. B. "Taste S1")
+        void setSectionTitle (Card& card, const juce::String& title, const juce::String& hint)
+        {
+            for (auto* s : sections)
+                if (s->card.get() == &card) { s->title = title; s->hint = hint; }
+            repaint();
+        }
+
         void addFooter (juce::Component* c, int h) { footer = c; footerHeight = h; addAndMakeVisible (c); }
 
         int layout (int w)

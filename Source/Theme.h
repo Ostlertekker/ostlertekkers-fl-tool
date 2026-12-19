@@ -20,7 +20,7 @@ namespace Theme
 
     // Kleine Symbole fuer die Seitenleiste (wie in den macOS-Systemeinstellungen):
     // weisses Zeichen auf farbigem, abgerundetem Quadrat
-    enum class Symbol { home, display, palette, sliders, layers, update };
+    enum class Symbol { home, display, palette, sliders, layers, update, kick };
 
     inline void drawSymbol (juce::Graphics& g, Symbol s, juce::Rectangle<float> r, juce::Colour tile)
     {
@@ -74,6 +74,10 @@ namespace Theme
                     g.setColour (juce::Colours::white.withAlpha (i == 0 ? 1.0f : 0.55f));
                     g.fillPath (d);
                 }
+                break;
+            case Symbol::kick:                              // Bassdrum von vorn
+                g.drawEllipse (c.reduced (u * 0.04f), u * 0.11f);
+                g.fillEllipse (c.reduced (u * 0.3f));
                 break;
             case Symbol::update:
                 g.drawEllipse (c.reduced (u * 0.04f), u * 0.11f);

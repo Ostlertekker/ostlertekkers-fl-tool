@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.19 – nano: Tasten ganz einfach belegen, Röhren-TV, Optionen live
+- Jede nano-Taste einfach einstellen: Taste antippen → „Was soll die Taste machen?“ – Auswahl in Gruppen (Abspielen, Kanal, Mixer, Pattern, Sonstiges); eine Nummer wird nur gefragt, wenn sie gebraucht wird.
+- Unter dem Gerät steht, was die gewählte Taste macht.
+- Beim Schließen von FL: alle Lichter laufen in der Mitte zusammen und gehen langsam aus wie ein alter Röhren-Fernseher (mit Vorschau „Ansehen“).
+- Behoben: Einstellungen (Regler unter „Erweitert“, Tastenfunktionen, Lichter) wirkten erst nach einem FL-Neustart. Jetzt übernimmt die NanoKonfig sie sofort, auch während FL offen ist.
+- In der Seitenleiste angekündigt: „Kick Builder“ (Paid · Coming soon), noch nicht anklickbar.
+- Eine schon installierte ältere NanoKonfig wird beim Start des FL Tools automatisch erneuert.
+
 ## 2.0.18 – Neues Design im macOS-/iOS-Stil
 - Seitenleiste wie die macOS-Systemeinstellungen: farbige Symbole, Auswahl als gefüllte Zeile.
 - Ruhigere Farben, große Seitentitel, abgerundete Gruppen mit feinen, eingerückten Trennlinien.

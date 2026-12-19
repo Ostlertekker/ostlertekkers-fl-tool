@@ -218,13 +218,25 @@ def apply_config(text, target):
     return None
 
 
-def load_config(target):
+def read_config():
+    """Inhalt der ersten vorhandenen Einstellungsdatei (oder None)"""
     for path in config_paths():
         try:
             with open(path, "rb") as handle:
-                text = handle.read().decode("utf-8", "replace")
+                return handle.read().decode("utf-8", "replace")
         except Exception:
             continue
+    return None
+
+
+config_text = None      # zuletzt gelesener Inhalt (fuer das Live-Nachladen)
+
+
+def load_config(target):
+    global config_text
+    text = read_config()
+    config_text = text
+    if text is not None:
         problem = apply_config(text, target)
         if problem:
             print("OstlerTekkers NanoKonfig: " + problem + ", nehme Standardwerte")
@@ -232,6 +244,34 @@ def load_config(target):
             print("OstlerTekkers NanoKonfig: Einstellungen aus dem FL Tool geladen")
         return
     print("OstlerTekkers NanoKonfig: keine Einstellungen vom FL Tool, nehme Standardwerte")
+
+
+def reload_if_changed():
+    """Aenderungen aus dem FL Tool sofort uebernehmen, ohne FL neu zu starten"""
+    global buttons, chase, functions, look_up_at, CHASE, TEXT
+    text = read_config()
+    if text is None or text == config_text:
+        return False
+    values = {}
+    problem = apply_config(text, values)
+    globals()["config_text"] = text
+    if problem:
+        print("OstlerTekkers NanoKonfig: " + problem + ", behalte die bisherigen Einstellungen")
+        return False
+    globals().update(values)
+    if CHASE == "BWK":
+        CHASE, TEXT = "TEXT", TEXT or "BWK"
+    old = buttons
+    buttons = build()
+    for key, button in buttons.items():                 # laufende Zustaende mitnehmen
+        if key in old:
+            button.active = old[key].active
+    chase = make_chase()
+    functions = build_functions()
+    engine.scene, engine.forced, engine.faders = None, (), ()
+    look_up_at = 0.0                                    # Verknuepfungen und Steps neu ansehen
+    print("OstlerTekkers NanoKonfig: neue Einstellungen aus dem FL Tool uebernommen")
+    return True
 
 
 load_config(globals())
@@ -805,12 +845,35 @@ setup = Setup()
 
 
 def play_outro():
-    """Licht zieht sich von aussen zur Mitte zurueck, eine halbe Sekunde"""
-    for i in range(WIDTH // 2 + 2):
-        for button in buttons.values():
-            lit = button.mode != "E" and abs(button.column - WIDTH // 2) <= WIDTH // 2 - i
-            button.send(127 if lit else 0)
-        time.sleep(0.07)
+    """Wie ein alter Roehrenfernseher beim Ausschalten (ca. 2 Sekunden):
+    kurz hell, das Bild klappt zu einer Linie in der Mitte zusammen, die Linie
+    schrumpft zu einem Punkt, und der Punkt glimmt ganz langsam aus."""
+    group = [b for b in buttons.values() if b.mode != "E"]
+    centre = LEFT + (WIDTH - LEFT - 1) / 2.0           # Mitte der S/M/R-Spalten
+
+    def show(lit):
+        for b in group:
+            b.send(127 if lit(b) else 0)
+
+    show(lambda b: True)                                # Aufblitzen
+    time.sleep(0.12)
+    show(lambda b: b.row == 1 and b.column >= LEFT)    # Bild klappt zur Linie zusammen
+    time.sleep(0.2)
+    for half in (3.5, 2.5, 1.5, 0.5):                   # Linie schrumpft zur Mitte
+        show(lambda b, h=half: b.row == 1 and b.column >= LEFT and abs(b.column - centre) <= h)
+        time.sleep(0.12)
+    # Punkt glimmt aus: die LEDs kennen nur an/aus, also immer kuerzer aufleuchten
+    dot = [b for b in group if b.row == 1 and b.column >= LEFT and abs(b.column - centre) <= 0.5]
+    steps = 16
+    for i in range(steps):
+        on = 0.085 * (1.0 - i / float(steps)) ** 1.6 + 0.004
+        for b in dot:
+            b.send(127)
+        time.sleep(on)
+        for b in dot:
+            b.send(0)
+        time.sleep(0.09 - min(on, 0.085) + 0.005)
+    show(lambda b: False)
 
 
 class Button:
@@ -1222,8 +1285,18 @@ def OnUpdateBeatIndicator(value):
     render()
 
 
+reload_check_at = 0.0
+
+
 def OnIdle():
-    global refresh_at
+    global refresh_at, reload_check_at
+    now = time.perf_counter()
+    if now >= reload_check_at:                          # einmal pro Sekunde: neue Einstellungen?
+        reload_check_at = now + 1.0
+        try:
+            reload_if_changed()
+        except Exception as error:
+            print("OstlerTekkers NanoKonfig: Nachladen fehlgeschlagen (%s)" % error)
     if refresh_at is not None and time.perf_counter() >= refresh_at:
         refresh_at = None
         for button in buttons.values():

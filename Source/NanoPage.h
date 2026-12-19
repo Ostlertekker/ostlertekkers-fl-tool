@@ -13,7 +13,7 @@ class NanoPage : public Ui::Page
 {
 public:
     explicit NanoPage (AppSettings& s)
-        : Ui::Page ("nanoKONTROL2", de ("Licht und Funktion jeder Taste für die OstlerTekkers NanoKonfig. Gilt ab dem nächsten FL-Start.")),
+        : Ui::Page ("nanoKONTROL2", de ("Licht und Funktion jeder Taste. Änderungen gelten sofort – auch wenn FL offen ist.")),
           settings (s), device (s.nano)
     {
         addAndMakeVisible (device);
@@ -27,12 +27,12 @@ public:
         live.onStatusChange = [this] { liveRow->setDescription (live.statusText()); relayout(); };
 
         // --- Taste
-        auto& key = form.section ("Taste", {});
+        auto& key = form.section ("Taste", de ("Tippe oben auf eine Taste, um sie einzustellen."));
         keyCard = &key;
-        modeRow = key.add ("Licht", {}, &mode, 280);
-        divRow = key.add ("Takt", {}, &division, 280);
-        fnRow = key.add ("Funktion", de ("Was die Taste in FL macht. „Wie in FL verknüpft“ = über Rechtsklick → Link to controller."), &fnBox, 280);
+        fnRow = key.add (de ("Was soll die Taste machen?"), {}, &fnBox, 280);
         numRow = key.add ("Nummer", {}, &fnNumber, 200);
+        modeRow = key.add ("Licht", de ("Wann die LED der Taste leuchtet."), &mode, 280);
+        divRow = key.add ("Takt", {}, &division, 280);
         applyRow = key.add (de ("Auch verwenden für"), {}, &applyHolder, 280);
         applyRow_ = applyRow;
         rowBtn.setButtonText ("Ganze Reihe");
@@ -61,7 +61,10 @@ public:
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
         show.add ("Intro beim FL-Start", {}, &intro, 44);
         introTextRow = show.add ("Intro-Text", {}, &introText, 280);
-        show.add ("Lichtshow beim Beenden", {}, &outro, 44);
+        show.add (de ("Beim Schließen von FL: alter Fernseher"),
+                  de ("Alle Lichter laufen in der Mitte zusammen und gehen langsam aus – wie ein alter Röhren-TV."), &outro, 44);
+        outroPreview.setButtonText ("Ansehen");
+        show.add ("Vorschau", de ("Zeigt den Effekt oben am Gerät."), &outroPreview, 140);
 
         // --- Erweitert
         auto& adv = form.section ("Erweitert");
@@ -95,7 +98,22 @@ public:
         const char* divs[] = { "Ganze Note (1/1)", "Halbe Note (1/2)", "Viertel (1/4)", "Achtel (1/8)", "Sechzehntel (1/16)", "Jede zweite Viertel" };
         for (int i = 0; i < 6; ++i) division.addItem (divs[i], i + 1);
         mode.onChange = division.onChange = [this] { storeButton(); };
-        for (auto& f : fnItems) fnBox.addItem (de (f.label), (int) (&f - fnItems) + 1);
+        // Funktionen in einfachen Gruppen (IDs bleiben = Position in fnItems + 1)
+        struct Group { const char* title; std::initializer_list<const char*> codes; };
+        const Group groups[] = { { "Standard",             { "LINK" } },
+                                 { "Abspielen",            { "PLAY", "STOP", "REC", "TOSTART", "LOOPMODE", "METRO" } },
+                                 { "Kanal (Channel Rack)", { "CHMUTE", "CHSOLO" } },
+                                 { "Mixer",                { "MXMUTE", "MXSOLO" } },
+                                 { "Pattern",              { "PAT+", "PAT-" } },
+                                 { "Sonstiges",            { "UNDO", "NONE" } } };
+        for (auto& gr : groups)
+        {
+            fnBox.addSectionHeading (Lang::tr (gr.title));
+            for (auto* code : gr.codes)
+                for (int k = 0; k < (int) std::size (fnItems); ++k)
+                    if (juce::String (fnItems[k].code) == code) fnBox.addItem (de (fnItems[k].label), k + 1);
+        }
+        device.functionText = [this] (int i) { return functionText (i); };
 
         fnBox.onChange = [this]
         {
@@ -126,7 +144,8 @@ public:
         text.onTextChange = [this] { store(); device.showText(); };
         introText.onTextChange = [this] { store(); device.showIntro(); };
         intro.onClick = [this] { store(); device.showIntro(); };
-        outro.onClick = [this] { store(); };
+        outro.onClick = [this] { store(); if (outro.getToggleState()) device.showOutro(); };
+        outroPreview.onClick = [this] { device.showOutro(); };
         for (auto* t : toggles) t->onClick = [this] { store(); };
         showAll.onClick = [this] { refresh(); };
         reset.onClick = [this] { settings.nano = Nano::Settings(); settings.save(); writeCfg(); refresh(); };
@@ -200,6 +219,24 @@ private:
         { "NONE",     "Nichts",                         0 },
     };
 
+    // Kurztext fuer die Beschriftung unter dem Geraet, z. B. "Kanal 3 stumm schalten"
+    juce::String functionText (int i)
+    {
+        if (i < 0) return {};
+        if (settings.nano.patternMode && (i == 30 || i == 31))
+            return Lang::tr (i == 30 ? de ("Vorheriges Pattern") : de ("Nächstes Pattern"));
+        auto fn = *settings.nano.function (i);
+        auto code = fn.upToFirstOccurrenceOf (":", false, false).toUpperCase();
+        for (auto& f : fnItems)
+            if (code == f.code)
+            {
+                auto text = Lang::tr (de (f.label));
+                if (f.numbered) text << " " << fn.fromFirstOccurrenceOf (":", false, false);
+                return text;
+            }
+        return Lang::tr (de (fnItems[0].label));
+    }
+
     juce::String& modeRef (int i)
     {
         auto& n = settings.nano;
@@ -226,12 +263,14 @@ private:
         numRow->setVisible (fi.numbered != 0);
         fnNumber.setRange (fi.numbered == 2 ? 0 : 1, fi.numbered == 2 ? 125 : 999);
         fnNumber.setValue (fn.fromFirstOccurrenceOf (":", false, false).getIntValue(), false);
-        numRow->setDescription (fi.numbered == 2 ? de ("Mixer-Spur (0 = Master)") : de ("Kanal im Channel Rack (1 = erster Kanal)"));
+        numRow->titleLabel.setText (fi.numbered == 2 ? de ("Welche Mixer-Spur?") : de ("Welcher Kanal?"), juce::dontSendNotification);
+        numRow->setDescription (fi.numbered == 2 ? de ("0 = Master, 1 = erste Spur") : de ("Nummer im Channel Rack (1 = erster Kanal)"));
         bool patternTaken = settings.nano.patternMode && (i == 30 || i == 31);
         fnBox.setEnabled (! patternTaken);
-        fnRow->setDescription (patternTaken ? de ("Im Pattern-Modus: ") + (i == 30 ? de ("vorheriges Pattern.") : de ("nächstes Pattern."))
-                                            : de ("Was die Taste in FL macht. „Wie in FL verknüpft“ = über Rechtsklick → Link to controller."));
-        fnRow->titleLabel.setText ("Taste " + buttonName (i) + ": Funktion", juce::dontSendNotification);
+        fnRow->setDescription (patternTaken ? de ("Belegt vom Pattern-Modus: ") + (i == 30 ? de ("vorheriges Pattern.") : de ("nächstes Pattern."))
+                               : fid == 1 ? de ("Standard: so, wie du die Taste in FL verknüpft hast (Rechtsklick → Link to controller).")
+                                          : de ("Gilt sofort, auch wenn FL gerade offen ist."));
+        form.setSectionTitle (*keyCard, Lang::tr ("Taste") + " " + buttonName (i), de ("Tippe oben auf eine andere Taste, um sie einzustellen."));
         patternMode.setToggleState (settings.nano.patternMode, juce::dontSendNotification);
         if (! hasLed)
         {
@@ -256,7 +295,7 @@ private:
         divRow->setVisible (modeItems[id - 1].hasDivision);
         rowBtn.setButtonText (transport ? "Alle Transport" : "Ganze Reihe");
         keyTitle = "Taste " + buttonName (i);
-        modeRow->titleLabel.setText (keyTitle + ": Licht", juce::dontSendNotification);
+        modeRow->titleLabel.setText ("Licht", juce::dontSendNotification);
         loading = false;
         relayout();
     }
@@ -426,6 +465,7 @@ private:
     juce::TextButton rowBtn, allBtn, reset;
     juce::TextEditor text, introText;
     juce::ToggleButton intro, outro, showAll;
+    juce::TextButton outroPreview;
     juce::OwnedArray<juce::ToggleButton> toggles;
     juce::OwnedArray<juce::Slider> sliders;
     juce::Label status;

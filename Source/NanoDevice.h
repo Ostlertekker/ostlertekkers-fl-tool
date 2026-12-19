@@ -9,7 +9,7 @@
 class NanoDevice : public juce::Component, private juce::Timer
 {
 public:
-    enum class View { chase, button, intro, text };
+    enum class View { chase, button, intro, text, outro };
 
     explicit NanoDevice (Nano::Settings& s) : settings (s) { startTimerHz (60); }
 
@@ -41,15 +41,19 @@ public:
     void showChase()             { view = View::chase; focusIndex = -1; }
     void showIntro()             { view = View::intro; focusIndex = -1; introStart = clockSeconds; }
     void showText()              { view = View::text; focusIndex = -1; }
+    void showOutro()             { view = View::outro; focusIndex = -1; outroStart = clockSeconds; }
+    std::function<juce::String (int)> functionText;     // "was macht die Taste" (setzt die Seite)
     void textChanged()           { textShift = 0.0; }
 
     juce::String caption() const
     {
         if (view == View::intro) return "Intro: " + Nano::cleanText (settings.introText);
         if (view == View::text) return "Laufschrift: \"" + Nano::cleanText (settings.text) + "\"";
-        if (view == View::button && focusIndex >= 30) return buttonName (focusIndex) + de (": keine LED   ·   Funktion unten einstellen");
-        if (view == View::button && focusIndex >= 0) return buttonName (focusIndex) + ": " + modeText (modeOf (focusIndex))
-                                                        + de ("   ·   Taste am Gerät anklicken, um sie einzustellen");
+        if (view == View::outro) return Lang::tr (de ("Beim Schließen von FL: wie ein alter Fernseher"));
+        auto what = functionText ? functionText (focusIndex) : juce::String();
+        if (view == View::button && focusIndex >= 30) return buttonName (focusIndex) + ": " + what;
+        if (view == View::button && focusIndex >= 0) return buttonName (focusIndex) + ": " + what + "   ·   "
+                                                        + Lang::tr ("Licht") + ": " + Lang::tr (modeText (modeOf (focusIndex)));
         auto c = settings.chase.toUpperCase();
         if (c == "GAMING") return "Lauflicht: Gaming (Regen, Sternschnuppen, Wellen, Snake, Auge)";
         if (c == "TEXT" || c == "BWK") return "Lauflicht: Laufschrift \"" + Nano::cleanText (settings.text) + "\"";
@@ -406,6 +410,29 @@ public:
             return;
         }
 
+        if (view == View::outro)
+        {
+            // Alter Roehrenfernseher: Aufblitzen, Linie in der Mitte, Punkt, langsam aus (wie im FL-Skript)
+            double t = std::fmod (clockSeconds - outroStart, 3.2);
+            const float centre = 5.0f + 3.5f;
+            if (t < 0.12)
+                for (int row = 0; row < 3; ++row) for (int col = 0; col < 13; ++col) setField (row, col, 1.0f);
+            else if (t < 0.32)
+                for (int col = 5; col < 13; ++col) setField (1, col, 1.0f);
+            else if (t < 0.80)
+            {
+                float half = 3.5f - (float) (int) ((t - 0.32) / 0.12);
+                for (int col = 5; col < 13; ++col) if (std::abs ((float) col - centre) <= half) setField (1, col, 1.0f);
+            }
+            else if (t < 2.3)
+            {
+                float v = std::pow (1.0f - (float) ((t - 0.8) / 1.5), 1.6f);
+                setField (1, 8, v);
+                setField (1, 9, v);
+            }
+            return;
+        }
+
         if (view == View::intro)
         {
             auto rows = Nano::textRows (settings.introText);
@@ -470,6 +497,6 @@ public:
     int focusIndex = -1, selectedIndex = 0;
     std::map<int, juce::Rectangle<float>> hitAreas;
     double pressTime[30] { -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10 };
-    double clockSeconds = 0.0, introStart = 0.0, textShift = 0.0;
+    double clockSeconds = 0.0, introStart = 0.0, outroStart = 0.0, textShift = 0.0;
     float ledLevel[30] {}, hwLevel[30] {};
 };

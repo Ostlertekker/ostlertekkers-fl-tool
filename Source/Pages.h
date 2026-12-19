@@ -684,6 +684,7 @@ public:
         start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
         addAndMakeVisible (discord);
         addAndMakeVisible (glitchLogo);
+        addAndMakeVisible (kickBuilder);
         show (0);
         setSize (1180, 780);
         disableWheel (*this);
@@ -770,7 +771,12 @@ public:
         side.removeFromTop (120);
         for (int i = 0; i < nav.size(); ++i)
         {
-            if (i == 5) side.removeFromTop (14);              // Updates etwas abgesetzt
+            if (i == 5)
+            {
+                side.removeFromTop (10);
+                kickBuilder.setBounds (side.removeFromTop (42).reduced (10, 2));   // "Coming soon" ueber Updates
+                side.removeFromTop (6);
+            }
             nav[i]->setBounds (side.removeFromTop (36).reduced (10, 2));
         }
         for (auto* p : pages) p->setBounds (r);
@@ -812,6 +818,27 @@ private:
     };
     DiscordButton discord;
     GlitchLogo glitchLogo;
+
+    // Angekuendigtes Programm in der Seitenleiste: nur Anzeige, bewusst NICHT anklickbar
+    struct ComingSoon : juce::Component
+    {
+        ComingSoon() { setInterceptsMouseClicks (false, false); }
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setOpacity (1.0f);
+            auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (22.0f).withSizeKeepingCentre (22.0f, 22.0f);
+            Theme::drawSymbol (g, Theme::Symbol::kick, icon, juce::Colour (0xffff375f).withMultipliedSaturation (0.45f).darker (0.35f));
+            auto text = r.withTrimmedLeft (40.0f);
+            g.setColour (Theme::chrome.withAlpha (0.45f));
+            g.setFont (juce::FontOptions (14.0f));
+            g.drawText ("Kick Builder", text.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft);
+            g.setColour (Theme::red.withAlpha (0.7f));
+            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+            g.drawText (juce::String::fromUTF8 ("PAID  \xc2\xb7  COMING SOON"), text, juce::Justification::topLeft);
+        }
+    };
+    ComingSoon kickBuilder;
 
     // Eintrag der Seitenleiste wie in den macOS-Systemeinstellungen: farbiges Symbol + Text,
     // Auswahl als gefuellte, abgerundete Zeile in der Akzentfarbe
