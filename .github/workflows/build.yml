@@ -88,8 +88,11 @@ jobs:
         run: |
           APP="build/OstlerTekkersFLTool_artefacts/Release/OstlerTekkers FL Tool.app"
           mkdir -p pkgroot && cp -R "$APP" pkgroot/
-          pkgbuild --root pkgroot --install-location /Applications --identifier de.ostlertekker.fltool \
-                   --version "$APP_VERSION" OstlerTekkers-FL-Tool-Mac.pkg
+          # nicht "umziehen": sonst ersetzt der Installer eine gleichnamige App irgendwo anders statt in /Programme
+          pkgbuild --analyze --root pkgroot components.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO components.plist
+          pkgbuild --root pkgroot --component-plist components.plist --install-location /Applications \
+                   --identifier de.ostlertekker.fltool --version "$APP_VERSION" OstlerTekkers-FL-Tool-Mac.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: mac

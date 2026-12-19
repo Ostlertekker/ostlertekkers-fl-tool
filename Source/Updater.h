@@ -3,7 +3,8 @@
 #include "Text.h"
 
 // Updates ueber GitHub Releases: https://github.com/Ostlertekker/ostlertekkers-fl-tool/releases
-// Jedes Release enthaelt den Windows-Installer, die Mac-DMG und SHA256SUMS.txt (vom Release-Workflow).
+// Jedes Release enthaelt den Windows-Installer, Mac-DMG + Mac-PKG und SHA256SUMS.txt (vom Release-Workflow).
+// Updates: Windows = Setup.exe, Mac = PKG (ueber Apples Installer).
 // Ablauf: pruefen -> herunterladen (mit Fortschritt) -> Pruefsumme vergleichen -> installieren.
 namespace UpdateConfig
 {
@@ -25,7 +26,7 @@ namespace UpdateConfig
        #if JUCE_WINDOWS
         return "OstlerTekkers-FL-Tool-Windows-Setup.exe";
        #elif JUCE_MAC
-        return "OstlerTekkers-FL-Tool-Mac.dmg";
+        return "OstlerTekkers-FL-Tool-Mac.pkg";      // PKG: Apples Installer darf die App in "Programme" ersetzen
        #else
         return "OstlerTekkers-FL-Tool-Linux.zip";          // nur fuer Tests
        #endif
@@ -109,12 +110,6 @@ public:
         return juce::Result::ok();
        #elif JUCE_MAC
         auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
-        if (! app.getParentDirectory().hasWriteAccess())
-        {
-            downloaded.startAsProcess();      // DMG oeffnen, App von Hand in "Programme" ziehen
-            return juce::Result::fail (de ("Keine Schreibrechte für ") + app.getParentDirectory().getFullPathName()
-                                       + de (". Die DMG wurde geöffnet – bitte die App von Hand in „Programme“ ziehen."));
-        }
         auto script = downloaded.getSiblingFile ("install.sh");
         script.replaceWithText (macScript(), false, false, "\n");
         juce::String cmd = "nohup /bin/sh " + quote (script.getFullPathName()) + " $PPID "
@@ -134,23 +129,25 @@ private:
 
     static juce::String quote (const juce::String& s) { return "'" + s.replace ("'", "'\\''") + "'"; }
 
-    // Mac: wartet bis das FL Tool beendet ist, tauscht die App aus der DMG aus (alte bleibt bei Fehler erhalten)
+    // Mac: wartet bis das FL Tool beendet ist und installiert das PKG mit Apples Installer.
+    // (Seit macOS 13 duerfen Apps andere Apps in "Programme" nicht einfach austauschen - der Installer schon.)
+    // macOS fragt dabei einmal nach dem Passwort. Abbrechen = alte Version bleibt.
     static juce::String macScript()
     {
         return R"SH(#!/bin/sh
-PID="$1"; DMG="$2"; DEST="$3"
+PID="$1"; PKG="$2"; DEST="$3"
 while kill -0 "$PID" 2>/dev/null; do sleep 0.3; done
-MNT=$(mktemp -d /tmp/otfl.XXXXXX)
-if ! hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"; then open "$DEST"; exit 1; fi
-SRC=$(find "$MNT" -maxdepth 1 -name "*.app" | head -n 1)
-if [ -z "$SRC" ]; then hdiutil detach -quiet "$MNT"; open "$DEST"; exit 1; fi
-rm -rf "$DEST.new" "$DEST.old"
-if ! ditto "$SRC" "$DEST.new"; then hdiutil detach -quiet "$MNT"; rm -rf "$DEST.new"; open "$DEST"; exit 1; fi
-hdiutil detach -quiet "$MNT"
-if mv "$DEST" "$DEST.old" && mv "$DEST.new" "$DEST"; then rm -rf "$DEST.old"; else [ -d "$DEST.old" ] && mv "$DEST.old" "$DEST"; fi
-xattr -cr "$DEST" 2>/dev/null
-codesign --force --deep -s - "$DEST" 2>/dev/null
-open "$DEST"
+LOG="$HOME/Library/Application Support/OstlerTekkers FL Tool/update-install.log"
+echo "$(date) installiere $PKG" >> "$LOG"
+/usr/bin/osascript - "$PKG" >> "$LOG" 2>&1 <<'APPLESCRIPT'
+on run argv
+    do shell script "/usr/sbin/installer -pkg " & quoted form of (item 1 of argv) & " -target /" with administrator privileges with prompt "OstlerTekkers FL Tool wird aktualisiert."
+end run
+APPLESCRIPT
+echo "$(date) fertig: $?" >> "$LOG"
+APP="/Applications/OstlerTekkers FL Tool.app"
+[ -d "$APP" ] || APP="$DEST"
+open "$APP"
 )SH";
     }
 
