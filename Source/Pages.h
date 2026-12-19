@@ -192,6 +192,9 @@ public:
     {
         auto& bg = form.section ("Hintergrund");
         bgKind.addItemList ({ "Standard", "Bild", "Video oder GIF", "Link" }, 1);
+        bgKind.addItem (de ("★ Multichrome (animiert)"), 5);
+        bgKind.addItem (de ("★ Holo Galaxy (animiert)"), 6);
+        bgKind.addItem (de ("★ Liquid Glass (animiert)"), 7);
         bg.add ("Art", {}, &bgKind, 240);
         fileRow = bg.add ("Datei", {}, &file, 360);
         linkRow = bg.add ("Link", Media::supportedLinksText(), &link, 0);
@@ -323,15 +326,16 @@ public:
         alwaysOn.setJustificationType (juce::Justification::centredRight);
         wm.add ("OstlerTekker-Logo unten rechts", "Dezent eingeblendet, solange FL im Vordergrund ist.", &alwaysOn, 120);
 
-        auto& video = form.section (de ("Video über FL"));
+        auto& video = form.section (de ("Bewegter Effekt über FL"));
         if (OverlayWindow::mediaSupported())
         {
-            video.add ("Video abspielen", de ("Bewegter Hintergrund für FL auf dem Mac (FL selbst kann das dort nicht)."), &mediaOn, 44);
-            mediaSrc.addItemList ({ "Wie im FL-Design", "Datei", "Link" }, 1);
-            srcRow = video.add ("Quelle", {}, &mediaSrc, 240);
-            fileRow = video.add ("Datei", {}, &mediaFile, 360);
-            linkRow = video.add ("Link", Media::supportedLinksText(), &mediaLink, 0);
-            opacityRow = video.add ("Deckkraft", {}, &opacity, 260);
+            video.add ("Effekt einblenden", de ("Legt einen ★-Effekt hauchdünn über FL (FL für Mac kann keinen bewegten Hintergrund)."), &mediaOn, 44);
+            mediaSrc.addItem ("Wie im FL-Design", 1);
+            mediaSrc.addItem (de ("★ Multichrome"), 10);
+            mediaSrc.addItem (de ("★ Holo Galaxy"), 11);
+            mediaSrc.addItem (de ("★ Liquid Glass"), 12);
+            srcRow = video.add ("Effekt", {}, &mediaSrc, 240);
+            opacityRow = video.add ("Deckkraft", "Wenig nehmen (10-25 %), sonst wird FL schlechter lesbar.", &opacity, 260);
         }
         else
         {
@@ -351,14 +355,7 @@ public:
         form.addFooter (&holder, 40);
 
         mediaOn.onClick = [this] { store(); };
-        mediaSrc.onChange = [this]
-        {
-            store();
-            if (settings.overlay.mediaSource == 0 && ! juce::File (settings.overlay.mediaFile).existsAsFile()) pickMedia();
-        };
-        mediaFile.button.onClick = [this] { pickMedia(); };
-        mediaLink.setTextToShowWhenEmpty ("https://", Theme::dim);
-        mediaLink.onTextChange = [this] { settings.overlay.mediaLink = mediaLink.getText().trim(); Media::markLink (mediaLink); store(); };
+        mediaSrc.onChange = [this] { store(); };
         for (auto* sl : { &opacity, &strength })
         {
             sl->setSliderStyle (juce::Slider::LinearHorizontal);
@@ -376,23 +373,17 @@ public:
         loading = true;
         auto& o = settings.overlay;
         mediaOn.setToggleState (o.mediaOn, juce::dontSendNotification);
-        // Quelle: Combo 1 = wie im FL-Design (2), 2 = Datei (0), 3 = Link (1)
-        mediaSrc.setSelectedId (o.mediaSource == 2 ? 1 : o.mediaSource == 0 ? 2 : 3, juce::dontSendNotification);
-        mediaLink.setText (o.mediaLink, false);
-        Media::markLink (mediaLink);
-        mediaFile.name.setText (juce::File (o.mediaFile).existsAsFile() ? juce::File (o.mediaFile).getFileName() : "Keine Datei", juce::dontSendNotification);
+        mediaSrc.setSelectedId (o.mediaSource == 2 ? 1 : o.mediaSource, juce::dontSendNotification);
         opacity.setValue (o.mediaOpacity * 100.0, juce::dontSendNotification);
         retroOn.setToggleState (o.enabled, juce::dontSendNotification);
         strength.setValue (juce::jlimit (5.0, 100.0, (double) o.vignette * 100.0), juce::dontSendNotification);
         if (srcRow != nullptr)
         {
             srcRow->setVisible (o.mediaOn);
-            fileRow->setVisible (o.mediaOn && o.mediaSource == 0);
-            linkRow->setVisible (o.mediaOn && o.mediaSource == 1);
             opacityRow->setVisible (o.mediaOn);
-            srcRow->setDescription (o.mediaSource == 2 ? (settings.theme.hasMovingBackground()
-                                                              ? "Aus dem FL-Design: " + Media::kindName (Media::kindOf (settings.theme.backgroundMediaSource()))
-                                                              : de ("Im FL-Design ist noch kein Video, GIF oder Link gewählt."))
+            srcRow->setDescription (o.mediaSource == 2 ? (settings.theme.effect() != HoloFx::Effect::none
+                                                              ? "Aus dem FL-Design: " + HoloFx::nameOf (settings.theme.effect())
+                                                              : de ("Im FL-Design ist kein ★-Effekt gewählt – bitte hier einen aussuchen."))
                                                        : juce::String());
         }
         strengthRow->setVisible (o.enabled);
@@ -407,7 +398,7 @@ private:
         auto& o = settings.overlay;
         o.mediaOn = mediaOn.getToggleState();
         int id = mediaSrc.getSelectedId();
-        o.mediaSource = id == 1 ? 2 : id == 2 ? 0 : 1;
+        o.mediaSource = id == 1 ? 2 : id;
         o.mediaOpacity = (float) opacity.getValue() / 100.0f;
         o.enabled = retroOn.getToggleState();
         float st = (float) strength.getValue() / 100.0f;
@@ -416,12 +407,6 @@ private:
         settings.save();
         if (onChanged) onChanged();
         juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<OverlayPage> (this)] { if (safe) safe->refresh(); });
-    }
-
-    void pickMedia()
-    {
-        chooseFile (chooser, de ("Video oder GIF wählen"), "*.mp4;*.mov;*.m4v;*.webm;*.gif", juce::File::userMoviesDirectory,
-                    [this] (juce::File f) { settings.overlay.mediaFile = f.getFullPathName(); settings.overlay.mediaSource = 0; refresh(); store(); });
     }
 
     struct Holder : juce::Component
@@ -435,14 +420,11 @@ private:
     juce::Label alwaysOn, winNote;
     juce::ToggleButton mediaOn, retroOn;
     juce::ComboBox mediaSrc;
-    Ui::FilePickRow mediaFile;
-    juce::TextEditor mediaLink;
     juce::Slider opacity, strength;
     juce::TextButton test;
     Holder holder;
-    Ui::Row *srcRow = nullptr, *fileRow = nullptr, *linkRow = nullptr, *opacityRow = nullptr, *strengthRow = nullptr;
+    Ui::Row *srcRow = nullptr, *opacityRow = nullptr, *strengthRow = nullptr;
     bool loading = false;
-    std::unique_ptr<juce::FileChooser> chooser;
 };
 
 // ================================================================ UPDATES

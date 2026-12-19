@@ -367,6 +367,9 @@ public:
         auto& bg = form.section ("Hintergrund in FL");
         bgBox.addItemList ({ "Logo auf dunklem Grund", "Logo auf Schwarz", "Logo leuchtend", "Eigenes Bild",
                              "Nur Farbe", "Video oder GIF", "Link" }, 1);
+        bgBox.addItem (de ("★ Multichrome (animiert)"), 8);
+        bgBox.addItem (de ("★ Holo Galaxy (animiert)"), 9);
+        bgBox.addItem (de ("★ Liquid Glass (animiert)"), 10);
         bg.add ("Art", {}, &bgBox, 240);
         bgFileRow = bg.add ("Datei", {}, &bgFile, 300);
         bgLinkRow = bg.add ("Link", Media::supportedLinksText(), &bgLink, 0);
@@ -422,9 +425,6 @@ public:
         {
             settings.theme.backgroundSource = bgBox.getSelectedId() - 1;
             preview.setFocus ({ ThemeFocus::playlist, ThemeFocus::background, 0, "Hintergrund in FL" });
-           #if JUCE_MAC
-            if (settings.theme.backgroundSource >= 5) { settings.overlay.mediaOn = true; settings.overlay.mediaSource = 2; }
-           #endif
             if (settings.theme.backgroundSource == 3 && ! settings.theme.backgroundImage.existsAsFile()) pickBackground();
             if (settings.theme.backgroundSource == 5 && ! juce::File (settings.theme.backgroundMediaFile).existsAsFile()) pickBackground();
             refreshAll();
@@ -479,10 +479,12 @@ private:
         bgLink.setText (t.backgroundLink, false);
         Media::markLink (bgLink);
         bgNoteRow->setVisible (src >= 5);
+        bool fx = settings.theme.effect() != HoloFx::Effect::none;
        #if JUCE_WINDOWS
         bgNoteRow->setDescription (de ("In FL: View → Background → Set dynamic wallpaper / HTML document → die index.html aus dem Theme-Ordner wählen."));
        #else
-        bgNoteRow->setDescription (de ("FL für Mac zeigt hier ein Standbild. Das Video spielt das FL Tool über FL ab (siehe „Über FL“)."));
+        bgNoteRow->setDescription (fx ? de ("FL für Mac zeigt hier ein Standbild. Bewegt über FL: „Über FL“ → Effekt einblenden.")
+                                      : de ("FL für Mac zeigt hier ein Standbild. Das Video läuft im Startbildschirm."));
        #endif
         hint.setText (de ("Danach in FL: Options → Theme (F10) → Theme anklicken → Accept.\n"
                           "Nach Änderungen dort einmal neu anklicken."), juce::dontSendNotification);

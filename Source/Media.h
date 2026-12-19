@@ -3,13 +3,14 @@
 #include "Theme.h"
 #include "Text.h"
 #include "LocalServer.h"
+#include "HoloFx.h"
 
 // Videos, GIFs und Links als Hintergrund: Der Launcher schreibt eine kleine HTML-Seite,
 // die das Medium bildschirmfuellend zeigt. Die Seite laeuft in der Web-Ansicht des
 // Startscreens / Overlays und unter Windows auch als HTML-Hintergrund in FL Studio.
 namespace Media
 {
-    enum class Kind { none, image, video, gif, youtube, vimeo };
+    enum class Kind { none, image, video, gif, youtube, vimeo, fx };
 
     inline bool isUrl (const juce::String& s) { return s.startsWithIgnoreCase ("http://") || s.startsWithIgnoreCase ("https://"); }
 
@@ -56,6 +57,7 @@ namespace Media
 
     inline Kind kindOf (const juce::String& raw)
     {
+        if (HoloFx::fromSource (raw.trim()) != HoloFx::Effect::none) return Kind::fx;
         auto source = resolveLink (raw);
         if (source.isEmpty()) return Kind::none;
         if (isUrl (source) && youtubeId (source).isNotEmpty()) return Kind::youtube;
@@ -81,6 +83,7 @@ namespace Media
             case Kind::gif:     return "GIF";
             case Kind::youtube: return "YouTube";
             case Kind::vimeo:   return "Vimeo";
+            case Kind::fx:      return "Spezial-Effekt";
             case Kind::none:
             default:            return "nichts";
         }
@@ -131,7 +134,8 @@ namespace Media
         LocalServer::get().start();
         auto kind = kindOf (source);
         juce::String src = resolveLink (source);
-        if (! isUrl (src) && kind != Kind::none)
+        auto fx = HoloFx::fromSource (source.trim());
+        if (! isUrl (src) && kind != Kind::none && kind != Kind::fx)
         {
             juce::File f (src);
             src = f.existsAsFile() ? localCopy (dir, f) : juce::String();
@@ -162,6 +166,9 @@ namespace Media
                 media = "<iframe class=\"yt\" src=\"https://player.vimeo.com/video/" + escape (vimeoId (src))
                       + "?background=1&autoplay=1&loop=1&muted=1\" allow=\"autoplay; fullscreen\" frameborder=\"0\"></iframe>";
                 break;
+            case Kind::fx:
+                media = HoloFx::markup (fx, o.opacity, o.transparentPage ? 0.9f : 0.55f);
+                break;
             case Kind::none:
             default: break;
         }
@@ -184,12 +191,13 @@ namespace Media
           << ".bar i{display:block;height:100%;width:0;background:#e4066c;animation:fill " << juce::String (o.progressSeconds, 1) << "s linear forwards}\n"
           << "@keyframes fill{to{width:100%}}\n"
           << ".wm{position:fixed;right:14px;bottom:12px;width:150px;height:26px;background:url(ostlertekker_logo.png) right bottom/contain no-repeat;opacity:.32;pointer-events:none}\n"
+          << (fx != HoloFx::Effect::none ? HoloFx::logoCss (fx) : juce::String())
           << "</style></head><body" << (o.glitch ? " class=\"glitch\"" : "") << ">\n"
           << media << "\n";
         if (o.shade)     h << "<div class=\"shade\"></div>\n";
         if (o.vignette)  h << "<div class=\"vig\"></div>\n";
         if (o.scanlines) h << "<div class=\"scan\"></div>\n";
-        if (o.logo)      h << "<div class=\"logo\"></div>\n";
+        if (o.logo)      h << (fx != HoloFx::Effect::none ? "<div class=\"logo fxl\"></div>\n" : "<div class=\"logo\"></div>\n");
         if (o.progressSeconds > 0.0)
             h << "<div class=\"sub\">" << escape (o.subText) << "</div><div class=\"bar\"><i></i></div>\n";
         if (o.watermark) h << "<div class=\"wm\"></div>\n";
@@ -201,7 +209,13 @@ namespace Media
     }
 
     // Web-Ansicht fuer Startscreen und Overlay (WebKit auf dem Mac, WebView2 unter Windows)
+    inline juce::WebBrowserComponent::Options browserOptions();
     inline std::unique_ptr<juce::WebBrowserComponent> makeBrowser()
+    {
+        return std::make_unique<juce::WebBrowserComponent> (browserOptions());
+    }
+
+    inline juce::WebBrowserComponent::Options browserOptions()
     {
         // Mac: die Seite darf Dateien im eigenen Ordner lesen (Video, GIF, Logo) - ohne das bleibt sie leer
         auto options = juce::WebBrowserComponent::Options()
@@ -213,7 +227,7 @@ namespace Media
                          .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2()
                              .withUserDataFolder (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("OstlerTekkersFLTool")));
        #endif
-        return std::make_unique<juce::WebBrowserComponent> (options);
+        return options;
     }
 
     inline juce::File workFolder (const juce::String& name)

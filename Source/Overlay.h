@@ -6,6 +6,7 @@
 #include "Media.h"
 
 // Durchsichtiges Fenster genau ueber FL Studio. Klicks gehen durch, FL bleibt bedienbar.
+// Bewusst OHNE Web-Ansicht: die wurde auf dem Mac weiss und hat FL komplett verdeckt.
 // Das OstlerTekker-Wasserzeichen unten rechts ist immer da, die Effekte nur mit "Overlay an".
 class OverlayWindow : public juce::Component, private juce::Timer
 {
@@ -22,12 +23,12 @@ public:
         settingsChanged();
     }
 
-    ~OverlayWindow() override { browser.reset(); }
+    ~OverlayWindow() override = default;
 
-    // Video/GIF/Link als Ebene: nur auf dem Mac (unter Windows nimmt FL selbst HTML als Hintergrund)
+    // Bewegter Effekt als Ebene: nur auf dem Mac (unter Windows nimmt FL selbst HTML als Hintergrund)
     static bool mediaSupported()
     {
-       #if JUCE_MAC
+       #if JUCE_MAC || JUCE_LINUX      // Linux = nur Test-Build
         return true;
        #else
         return false;
@@ -36,43 +37,41 @@ public:
 
     void settingsChanged()
     {
-        if (settings.enabled && settings.flicker) startTimerHz (20); else { stopTimer(); flick = 0.0f; }
-
         juce::String source = (mediaSupported() && settings.mediaOn) ? app.overlayMediaSource() : juce::String();
-        juce::String key = source + "|" + juce::String (settings.mediaOpacity, 2);
-        if (key != mediaKey)
-        {
-            mediaKey = key;
-            browser.reset();
-            if (source.isNotEmpty())
-            {
-                Media::Options o;
-                o.opacity = settings.mediaOpacity;
-                o.transparentPage = true;
-                o.watermark = false;                 // das Wasserzeichen zeichnet das Overlay selbst
-                auto page = Media::writePage (Media::workFolder ("overlay"), source, o);
-                browser = Media::makeBrowser();
-                browser->setInterceptsMouseClicks (false, false);
-                addAndMakeVisible (*browser);
-                browser->setBounds (getLocalBounds());
-                browser->goToURL (Media::pageUrl (page));
-                // Web-Ansicht durchsichtig machen, sobald sie existiert
-                for (int ms : { 300, 1200, 3000 })
-                    juce::Timer::callAfterDelay (ms, [safe = juce::Component::SafePointer<OverlayWindow> (this)]
-                    {
-                        if (safe != nullptr) Platform::makeOverlayWindow (*safe);
-                    });
-            }
-        }
+        effect = HoloFx::fromSource (source);
+        bool needTimer = effect != HoloFx::Effect::none || (settings.enabled && settings.flicker);
+        if (needTimer) startTimerHz (effect != HoloFx::Effect::none ? 15 : 20); else { stopTimer(); flick = 0.0f; }
+        if (effect != HoloFx::Effect::none) renderEffectFrame();
         repaint();
     }
 
-    void resized() override { if (browser != nullptr) browser->setBounds (getLocalBounds()); }
+    // Effekt-Bild in kleiner Aufloesung rechnen, beim Zeichnen weich hochskaliert
+    void renderEffectFrame()
+    {
+        constexpr int W = 160, H = 90;
+        if (! frame.isValid()) frame = juce::Image (juce::Image::RGB, W, H, false);
+        float T = (float) (juce::Time::getMillisecondCounterHiRes() / 1000.0);
+        juce::Image::BitmapData d (frame, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+            {
+                auto c = HoloFx::pixel (effect, (float) x / (W - 1), (float) y / (H - 1), T, 0.9f);
+                d.setPixelColour (x, y, juce::Colour (HoloFx::byte (c.r), HoloFx::byte (c.g), HoloFx::byte (c.b)));
+            }
+    }
 
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat();
         float a = 1.0f - flick;
+
+        if (effect != HoloFx::Effect::none && frame.isValid())
+        {
+            g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
+            g.setOpacity (juce::jlimit (0.05f, 1.0f, settings.mediaOpacity));
+            g.drawImage (frame, r, juce::RectanglePlacement::stretchToFit);
+            g.setOpacity (1.0f);
+        }
 
         if (settings.enabled)
         {
@@ -127,14 +126,16 @@ public:
 private:
     void timerCallback() override
     {
-        flick = rnd.nextFloat() < 0.08f ? 0.25f + rnd.nextFloat() * 0.3f : rnd.nextFloat() * 0.06f;
+        if (settings.enabled && settings.flicker)
+            flick = rnd.nextFloat() < 0.08f ? 0.25f + rnd.nextFloat() * 0.3f : rnd.nextFloat() * 0.06f;
+        if (effect != HoloFx::Effect::none) renderEffectFrame();
         repaint();
     }
 
     AppSettings& app;
     OverlaySettings& settings;
-    std::unique_ptr<juce::WebBrowserComponent> browser;
-    juce::String mediaKey;
+    HoloFx::Effect effect = HoloFx::Effect::none;
+    juce::Image frame;
     juce::Random rnd;
     float flick = 0.0f;
 };

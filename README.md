@@ -47,14 +47,15 @@ sobald FL beendet wird.
 
 Einmalig: auf GitHub das öffentliche Repository `Ostlertekker/ostlertekkers-fl-tool` anlegen (leer).
 
-Dann für jede Version, z. B. 2.0.1:
+Dann für jede Version, z. B. 2.0.4:
 
 ```
-bash ~/Downloads/OstlerTekkersFLTool/release.sh 2.0.1
+bash ~/OstlerTekkersFLTool/release.sh 2.0.4
 ```
 
-Das lädt den Code hoch und setzt den Tag `v2.0.1`. GitHub Actions baut danach den Windows-Installer
-und die Mac-DMG, erzeugt `SHA256SUMS.txt` und veröffentlicht alles als Release (ca. 15 Minuten).
+Das setzt die Version in `CMakeLists.txt` und lädt den Code hoch (Commits immer als „OSTLERTEKKER“).
+Sobald eine neue Versionsnummer auf `main` ankommt, baut GitHub Actions den Windows-Installer und die
+Mac-DMG, setzt den Tag `v2.0.4`, erzeugt `SHA256SUMS.txt` und veröffentlicht alles als Release (ca. 15 Minuten).
 Die Beschreibung des Releases (auf GitHub bearbeitbar) erscheint im Tool unter „Änderungen“.
 
 ## Für Entwickler

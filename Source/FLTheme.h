@@ -24,7 +24,7 @@ struct FLTheme
     juce::Colour backColour { juce::Colours::black };
 
     // Hintergrund: 0-2 Logo-Wallpaper (Oel, Schwarz, Pink), 3 eigenes Bild, 4 nur Farbe,
-    // 5 Video/GIF-Datei, 6 Link (YouTube, Vimeo, Giphy, direkte mp4/gif-Links)
+    // 5 Video/GIF-Datei, 6 Link (YouTube, Vimeo, Giphy, direkte mp4/gif-Links), 7 Multichrome, 8 Holo Galaxy, 9 Liquid Glass
     int backgroundSource = 0;
     juce::File backgroundImage;
     juce::String backgroundMediaFile, backgroundLink;
@@ -35,7 +35,14 @@ struct FLTheme
     {
         if (backgroundSource == 5 && juce::File (backgroundMediaFile).existsAsFile()) return backgroundMediaFile;
         if (backgroundSource == 6 && backgroundLink.trim().isNotEmpty()) return backgroundLink.trim();
+        if (auto e = effect(); e != HoloFx::Effect::none) return HoloFx::sourceFor (e);
         return {};
+    }
+
+    HoloFx::Effect effect() const
+    {
+        return backgroundSource == 7 ? HoloFx::Effect::multichrome : backgroundSource == 8 ? HoloFx::Effect::holo
+             : backgroundSource == 9 ? HoloFx::Effect::glass : HoloFx::Effect::none;
     }
 
     struct Blank {};
@@ -44,7 +51,11 @@ struct FLTheme
 
     static juce::StringArray presetNames()
     {
-        return { "OSTLERTEKKER Pink", "Blutrot", "Chrome", "Toxic Green", "Eisblau", "Lila Rave" };
+        juce::StringArray names { "OSTLERTEKKER Pink", "Blutrot", "Chrome", "Toxic Green", "Eisblau", "Lila Rave" };
+        names.add (de ("★ Multichrome (Special)"));
+        names.add (de ("★ Holo Galaxy (Special)"));
+        names.add (de ("★ LIVEGIG – Club (Liquid Glass)"));
+        return names;
     }
 
     static FLTheme preset (int index)
@@ -93,6 +104,25 @@ struct FLTheme
                 fill (0x8a2be2, 0xe4066c, 0xf4ecff, { 0x200840, 0x401080, 0x8a2be2, 0xc060ff, 0xe4066c, 0xffffff },
                       { 0x300a60, 0x8a2be2, 0xc060ff, 0xe4066c, 0xff80c0, 0xffffff }, 0x0c0614);
                 t.backgroundSource = 2; break;
+            case 6: // Multichrome: Flip-Flop-Lack violett -> blau -> tuerkis -> gruen -> gold
+                t.name = "OSTLERTEKKER Multichrome"; t.hue = 30; t.saturation = -40; t.lightness = -92; t.contrast = 25; t.text = 10;
+                fill (0x00d8d0, 0xa04cff, 0xeef6ff, { 0x6a00ff, 0x2050ff, 0x00d0e0, 0x5cff6a, 0xffc400, 0xff2a8a },
+                      { 0x6a00ff, 0x2050ff, 0x00d0e0, 0x5cff6a, 0xffc400, 0xff2a8a }, 0x07060c);
+                t.stepOdd = c (0x2050ff); t.mute = c (0xffc400);
+                t.backgroundSource = 7; break;
+            case 7: // Holo: holografische Regenbogenfolie
+                t.name = "OSTLERTEKKER Holo"; t.hue = -30; t.saturation = -60; t.lightness = -85; t.contrast = 20; t.text = 12;
+                fill (0xff9bd8, 0x9fefff, 0xf6f2ff, { 0xc9b6ff, 0x9fefff, 0x9dffd6, 0xfff3a8, 0xffb8a0, 0xffffff },
+                      { 0xff9bd8, 0xc9b6ff, 0x9fefff, 0x9dffd6, 0xfff3a8, 0xffffff }, 0x0b0a12);
+                t.stepOdd = c (0xc9b6ff); t.mute = c (0x9dffd6);
+                t.backgroundSource = 8; break;
+            case 8: // LIVEGIG: fuer dunkle Clubs - fast schwarz, maximaler Kontrast, grosse Lesbarkeit, Liquid Glass
+                t.name = "OSTLERTEKKER LIVEGIG"; t.hue = 0; t.saturation = -128; t.lightness = -118; t.contrast = 60; t.text = 40;
+                fill (0x2ee6ff, 0xffffff, 0xffffff, { 0x00c853, 0x64dd17, 0xc6ff00, 0xffea00, 0xff9100, 0xff1744 },
+                      { 0x2ee6ff, 0x80f0ff, 0xffffff, 0xff4fd8, 0xffffff, 0xd0f8ff }, 0x030304);
+                t.stepOdd = c (0xff4fd8); t.mute = c (0xff1744); t.option = c (0x2ee6ff);
+                t.pianoRoll.contrast = 90; t.playlist.contrast = 70; t.eventEditor.contrast = 90;
+                t.backgroundSource = 9; break;
         }
         t.backColour = juce::Colours::black;
         return t;
@@ -262,6 +292,8 @@ struct FLTheme
     {
         if (backgroundSource <= 2)
             return renderWallpaper (w, h, backgroundSource, true, selected);
+        if (auto e = effect(); e != HoloFx::Effect::none)
+            return HoloFx::render (e, w, h, true);
         if (backgroundSource == 3 && backgroundImage.existsAsFile())
             return juce::ImageFileFormat::loadFrom (backgroundImage);
         if (backgroundSource == 5 || backgroundSource == 6)
@@ -355,7 +387,14 @@ struct FLTheme
 
         juce::MemoryOutputStream content;
         content.writeByte ((char) 0xef); content.writeByte ((char) 0xbb); content.writeByte ((char) 0xbf);   // UTF-8 BOM
-        content << toFileText (bg.getFullPathName(), htmlPath);
+        // Bild nur mit Dateinamen eintragen - so wie die Themes von Image-Line (liegt im selben Ordner).
+        // HTML-Hintergrund kann nur FL fuer Windows; FL fuer Mac wird davon komplett weiss.
+       #if JUCE_WINDOWS
+        content << toFileText (bg.getFileName(), htmlPath);
+       #else
+        juce::ignoreUnused (htmlPath);
+        content << toFileText (bg.getFileName(), {});
+       #endif
         auto file = dir.getChildFile (stem + ".flstheme");
         if (! file.replaceWithData (content.getData(), content.getDataSize()))
             return juce::Result::fail ("Theme-Datei konnte nicht geschrieben werden.");

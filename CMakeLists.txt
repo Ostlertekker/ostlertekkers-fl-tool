@@ -2,8 +2,9 @@ cmake_minimum_required(VERSION 3.22)
 # Windows: Laufzeit fest einbauen, dann braucht niemand extra Visual-C++-Pakete
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
-# Version: kommt beim Release aus dem Git-Tag (z. B. v2.0.1), sonst dieser Wert
-set(APP_VERSION "2.0.2" CACHE STRING "Programmversion")
+# Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
+unset(APP_VERSION CACHE)
+set(APP_VERSION "2.0.5")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen

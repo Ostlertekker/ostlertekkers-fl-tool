@@ -48,7 +48,7 @@ jobs:
           Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -RequiredVersion 1.0.1901.177 -Source nugetRepository -Force
       - name: Bauen
         run: |
-          cmake -B build -A x64 -DAPP_VERSION=${{ env.APP_VERSION }}
+          cmake -B build -A x64
           cmake --build build --config Release
       - name: Installer erstellen
         shell: pwsh
@@ -74,7 +74,7 @@ jobs:
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
       - name: Bauen (Apple Silicon + Intel)
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DAPP_VERSION=$APP_VERSION
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           cmake --build build --config Release -j3
       - name: DMG erstellen
         run: |

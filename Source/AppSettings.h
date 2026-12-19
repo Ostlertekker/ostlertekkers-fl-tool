@@ -21,7 +21,7 @@ struct OverlaySettings
     bool flicker = false;            // Roehren-Flackern (kostet etwas CPU)
     // Video / GIF / Link halbtransparent ueber FL (vor allem fuer den Mac, dort hat FL keinen HTML-Hintergrund)
     bool mediaOn = false;
-    int mediaSource = 2;             // 0 Datei, 1 Link, 2 wie der FL-Hintergrund im Theme
+    int mediaSource = 2;             // 2 wie im FL-Design, 10 Multichrome, 11 Holo Galaxy, 12 Liquid Glass (0/1 alt, ungenutzt)
     juce::String mediaFile, mediaLink;
     float mediaOpacity = 0.22f;
 
@@ -38,7 +38,7 @@ struct AppSettings
     juce::String splashText;         // zusaetzlicher Text unter dem Logo
     bool showLogo = true;
     juce::String splashSubText = "FL STUDIO WIRD GELADEN";
-    int splashBackground = 0;        // 0 eingebaut, 1 Bild, 2 Video/GIF-Datei, 3 Link
+    int splashBackground = 0;        // 0 eingebaut, 1 Bild, 2 Video/GIF-Datei, 3 Link, 4 Multichrome, 5 Holo Galaxy, 6 Liquid Glass
     juce::File splashImage;
     juce::String splashMediaFile, splashLink;
     juce::File sound;                // leer = eingebauter Startsound
@@ -61,6 +61,9 @@ struct AppSettings
     {
         if (splashBackground == 2 && juce::File (splashMediaFile).existsAsFile()) return splashMediaFile;
         if (splashBackground == 3 && splashLink.trim().isNotEmpty()) return splashLink.trim();
+        if (splashBackground == 4) return HoloFx::sourceFor (HoloFx::Effect::multichrome);
+        if (splashBackground == 5) return HoloFx::sourceFor (HoloFx::Effect::holo);
+        if (splashBackground == 6) return HoloFx::sourceFor (HoloFx::Effect::glass);
         return {};
     }
 
@@ -68,9 +71,13 @@ struct AppSettings
     juce::String overlayMediaSource() const
     {
         const auto& o = overlay;
-        if (o.mediaSource == 0) return juce::File (o.mediaFile).existsAsFile() ? o.mediaFile : juce::String();
-        if (o.mediaSource == 1) return o.mediaLink.trim();
-        return theme.backgroundMediaSource();
+        // Ueber FL laufen nur noch die eigenen Effekte (vom Tool selbst gezeichnet). Eine Web-Ansicht ueber FL
+        // wurde auf dem Mac weiss und hat FL komplett verdeckt - Videos/Links laufen deshalb nur im Startbildschirm.
+        if (o.mediaSource == 10) return HoloFx::sourceFor (HoloFx::Effect::multichrome);
+        if (o.mediaSource == 11) return HoloFx::sourceFor (HoloFx::Effect::holo);
+        if (o.mediaSource == 12) return HoloFx::sourceFor (HoloFx::Effect::glass);
+        if (o.mediaSource == 2 && theme.effect() != HoloFx::Effect::none) return HoloFx::sourceFor (theme.effect());
+        return {};
     }
 
     std::unique_ptr<juce::PropertiesFile> file;
@@ -126,6 +133,13 @@ struct AppSettings
         o.mediaFile = p.getValue ("overlay.mediaFile");
         o.mediaLink = p.getValue ("overlay.mediaLink");
         o.mediaOpacity = (float) p.getDoubleValue ("overlay.mediaOpacity", o.mediaOpacity);
+        if (! p.getBoolValue ("overlay.noWebFix", false))      // einmalig: alte Einstellung, die FL weiss gemacht hat, abschalten
+        {
+            o.mediaOn = false;
+            o.mediaSource = 2;
+            p.setValue ("overlay.noWebFix", true);
+        }
+        if (o.mediaSource < 2 || (o.mediaSource > 2 && o.mediaSource < 10) || o.mediaSource > 12) o.mediaSource = 2;
         // Version 2: schlichter Aufbau - Farbfilter, Rahmen, Extra-Logo und Flackern gibt es nicht mehr
         o.tint = 0; o.border = false; o.watermark = false; o.flicker = false; o.onlyWhenFront = true;
         updateLastCheck = p.getValue ("update.lastCheck", "0").getLargeIntValue();

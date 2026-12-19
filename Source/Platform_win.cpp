@@ -78,7 +78,8 @@ Platform::FLWindow Platform::findFL()
     return s.result;
 }
 
-void Platform::makeOverlayWindow (juce::Component&)
+bool Platform::makeOverlayWindow (juce::Component&)
 {
     // Klick-Durchlass und "immer oben" erledigt JUCE ueber die Fenster-Flags
+    return true;
 }

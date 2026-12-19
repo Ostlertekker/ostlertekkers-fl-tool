@@ -16,5 +16,7 @@ namespace Platform
     FLWindow findFL();
 
     // Klick-durchlaessig, auf allen Desktops / auch ueber FL im Vollbild
-    void makeOverlayWindow (juce::Component& overlay);
+    // Fenster durchsichtig + klick-durchlaessig machen. Rueckgabe: true, wenn alle Web-Ansichten darin
+    // nachweislich ohne eigenen (weissen) Hintergrund zeichnen - erst dann duerfen sie sichtbar werden.
+    bool makeOverlayWindow (juce::Component& overlay);
 }

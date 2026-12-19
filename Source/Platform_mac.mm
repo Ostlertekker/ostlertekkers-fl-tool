@@ -50,33 +50,49 @@ Platform::FLWindow Platform::findFL()
     return result;
 }
 
-// Web-Ansichten (Video/GIF im Overlay) ohne eigenen Hintergrund zeichnen lassen
-static void makeWebViewsTransparent (NSView* view)
+// Web-Ansichten (Video/GIF/Effekt im Overlay) ohne eigenen Hintergrund zeichnen lassen.
+// Gibt false zurueck, wenn eine Web-Ansicht sich nicht durchsichtig schalten liess (dann bleibt sie versteckt,
+// sonst wuerde sie FL komplett weiss ueberdecken).
+static bool makeWebViewsTransparent (NSView* view)
 {
+    bool ok = true;
     for (NSView* sub in [view subviews])
     {
         if ([NSStringFromClass ([sub class]) rangeOfString: @"WKWebView"].location != NSNotFound)
         {
-            @try { [sub setValue: @NO forKey: @"drawsBackground"]; }
+            @try
+            {
+                [sub setValue: @NO forKey: @"drawsBackground"];
+                id value = [sub valueForKey: @"drawsBackground"];
+                if (value != nil && [value boolValue]) ok = false;
+            }
+            @catch (NSException*) { ok = false; }
+            @try { [sub setValue: [NSColor clearColor] forKey: @"underPageBackgroundColor"]; }
             @catch (NSException*) {}
+            [sub setWantsLayer: YES];
+            sub.layer.backgroundColor = CGColorGetConstantColor (kCGColorClear);
+            sub.layer.opaque = NO;
         }
-        makeWebViewsTransparent (sub);
+        if (! makeWebViewsTransparent (sub)) ok = false;
     }
+    return ok;
 }
 
-void Platform::makeOverlayWindow (juce::Component& overlay)
+bool Platform::makeOverlayWindow (juce::Component& overlay)
 {
-    if (auto* peer = overlay.getPeer())
-    {
-        NSView* view = (__bridge NSView*) peer->getNativeHandle();
-        NSWindow* window = [view window];
-        [window setIgnoresMouseEvents: YES];
-        [window setHasShadow: NO];
-        [window setLevel: NSFloatingWindowLevel];
-        [window setCollectionBehavior: NSWindowCollectionBehaviorCanJoinAllSpaces
-                                     | NSWindowCollectionBehaviorFullScreenAuxiliary
-                                     | NSWindowCollectionBehaviorStationary
-                                     | NSWindowCollectionBehaviorIgnoresCycle];
-        makeWebViewsTransparent ([window contentView]);
-    }
+    auto* peer = overlay.getPeer();
+    if (peer == nullptr) return false;
+    NSView* view = (__bridge NSView*) peer->getNativeHandle();
+    NSWindow* window = [view window];
+    if (window == nil) return false;
+    [window setOpaque: NO];
+    [window setBackgroundColor: [NSColor clearColor]];
+    [window setIgnoresMouseEvents: YES];
+    [window setHasShadow: NO];
+    [window setLevel: NSFloatingWindowLevel];
+    [window setCollectionBehavior: NSWindowCollectionBehaviorCanJoinAllSpaces
+                                 | NSWindowCollectionBehaviorFullScreenAuxiliary
+                                 | NSWindowCollectionBehaviorStationary
+                                 | NSWindowCollectionBehaviorIgnoresCycle];
+    return makeWebViewsTransparent ([window contentView]);
 }
