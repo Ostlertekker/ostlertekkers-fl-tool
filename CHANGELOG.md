@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.30 – KICK PRO: FX-Rack im eigenen Fenster, 8 neue Hardtekk-FX, Ebenen-Spuren
+- **FX-Rack im eigenen Fenster** (Knopf „FX-Rack ↗“): mehr Platz, frei vergrößerbar, Größe und Position werden gemerkt.
+  Links die **Ketten-Presets** als Liste – anklicken lädt die Kette; eigene Ketten speichern und löschen.
+- **8 neue Hardtekk-Effekte:** Clipper (Soft/Hart/Analog), Transient Shaper, Saturator (Tape/Röhre/Transistor),
+  Bitcrusher, Filter mit Hüllkurve (LP/HP/BP), Sub Enhancer, Exciter, Tail Gate – jetzt 14 Module.
+- **13 Ketten-Presets**, u. a. Hardtekk Standard, Hardtekk Laut, Oldschool Tekk, ESX Grit, Rawstyle Zerre, Frenchcore Druck,
+  Uptempo Clip, Industrial Crush, Schranz Crunch.
+- **Ebenen-Spuren in der großen Wellenform** (Umschalter „Summe | Ebenen“): Punch, Bassline, Body, Sub, Click, Tail und
+  Sample einzeln nach links/rechts ziehen (0,5-ms-Raster, Shift = frei), rechte Kante ziehen = Länge, Doppelklick = Versatz zurück.
+- **BPM punktgenau:** Feld mit zwei Nachkommastellen – anklicken und eintippen (z. B. 174,37), ziehen, Mausrad (Shift = 0,01),
+  Pfeiltasten; dazu **Tap**-Tempo.
+- **Werte eintippen:** auf den Wert unter jedem Regler klicken (auch im FX-Rack), z. B. Länge der Ebenen beliebig genau.
+- Fehler behoben: der Soft-Clipper konnte bis zu 16 % über das Ceiling gehen.
+
 ## 2.0.29 – Eigenes FL-Startbild, Admin: Entsperren und Konten löschen
 - **FL-Design → FL-Startbild:** eigenes Bild (PNG, JPG, GIF) statt des FL-Studio-Logos beim Start. Das Tool
   skaliert jedes Bild automatisch auf die passende Größe und blendet es weich ein (als `SplashAnim` im Theme,
