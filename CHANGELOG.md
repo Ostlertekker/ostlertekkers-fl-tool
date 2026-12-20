@@ -2,6 +2,19 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.25 – KICK PRO: Serum & Vital (SYNTH-Seite)
+- **Serum und Vital lesen:** Vital-Presets (.vital), Serum-1-Presets (.fxp), Serum-2-Presets (.SerumPreset) und
+  Wavetables (.wav) öffnen oder auf die Seite ziehen. Gelesen werden Name, Autor, Wavetable des aktiven Oszillators,
+  Tonhöhe, Wavetable-Position und Hüllkurve (bei Serum 1 angenähert). Serum-Wavetables werden automatisch im
+  Serum-Ordner gesucht (sonst „TABLES-ORDNER“).
+- **Wavetable-Kick:** spielt die Wavetable als Kick – Pitch-Sweep, Frame-Morph A→B, Länge, Decay, Drive; ohne Aliasing.
+  LIVE hörst du jede Änderung sofort in der Ebene SAMPLE, ÜBERNEHMEN legt sie fest.
+- **Synth-Brücke:** dein installiertes Serum, Serum 2 oder Vital (VST3/AU) läuft direkt im FL Tool: Fenster öffnen,
+  alle Parameter durchsuchen und bearbeiten, HIT AUFNEHMEN formt einen Ton zur Kick (Sweep, Drop, Länge).
+  Vital: geöffnetes Preset direkt senden und den aktuellen Vital-Klang als .vital speichern.
+- **Zurück zu Serum/Vital:** Kick als Wavetable speichern (für Serum und Vital) oder ein Vital-Preset bauen,
+  dessen Oszillator 1 deine Kick spielt.
+
 ## 2.0.24 – KICK PRO komplett ausgebaut
 - **OSTLERTEKKER-Generator:** 14 Genres (Hardtekk, Tekk, Freetekk, Oldschool Tekk, Deep Tekk, Wupper Tekk,
   Frenchcore, Uptempo, Hardstyle, Rawstyle, Schranz, Hard Techno, Industrial, Mentalcore). ZUFALL baut eine
