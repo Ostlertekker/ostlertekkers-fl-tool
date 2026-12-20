@@ -9,3 +9,5 @@ build-tests/
 __pycache__/
 *.pyc
 build-*/
+KickPro/
+kick-pro/

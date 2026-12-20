@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.22")
+set(APP_VERSION "2.0.23")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -50,6 +50,13 @@ juce_add_binary_data(FLToolData SOURCES
 
 juce_generate_juce_header(OstlerTekkersFLTool)
 target_sources(OstlerTekkersFLTool PRIVATE Source/Main.cpp)
+# KICK PRO (privat, Premium-Feature): nur wenn der Ordner KickPro/ da ist. Die CI holt ihn mit dem
+# Secret KICKPRO_TOKEN aus dem privaten Repo. Ohne den Ordner baut das FL Tool ganz normal.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/KickPro/KickPro.cmake")
+    include(KickPro/KickPro.cmake)
+    kickpro_add(OstlerTekkersFLTool)
+    message(STATUS "KICK PRO wird eingebaut")
+endif()
 if(APPLE)
     target_sources(OstlerTekkersFLTool PRIVATE Source/Platform_mac.mm)
 elseif(WIN32)

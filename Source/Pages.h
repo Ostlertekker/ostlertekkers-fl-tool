@@ -12,7 +12,7 @@
 #include "NanoPage.h"
 #include "ThemePage.h"
 #include "Updater.h"
-#include "KickBuilderPage.h"
+#include "KickHost.h"
 
 inline juce::Point<int> mainScreenSize()
 {
@@ -670,7 +670,7 @@ public:
           look (s), nano (s), updates (s, updater, [this] { updateNow(); })
     {
         const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "Kick Builder", "Updates" };
-        pages = { &start, &splash, &look, &nano, &overlay, &kick, &updates };
+        pages = { &start, &splash, &look, &nano, &overlay, &kickHost, &updates };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
                                           Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::kick, Theme::Symbol::update };
         const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff375f, 0xff8e8e93 };
@@ -741,7 +741,7 @@ public:
         if (index == 0) start.refresh();
         if (index == 4) overlay.refresh();
         if (index == updatesPage) updates.refresh();
-        if (index == kickPage) kick.refresh();
+        if (index == kickPage) kickHost.refresh();
     }
 
     void paint (juce::Graphics& g) override
@@ -908,6 +908,7 @@ private:
     UpdatesPage updates;
     License::Manager licenses;
     KickBuilderPage kick { licenses };
+    KickHost kickHost { licenses, kick };
     std::vector<juce::Component*> pages;
     juce::OwnedArray<NavButton> nav;
     juce::TooltipWindow tips { this, 500 };

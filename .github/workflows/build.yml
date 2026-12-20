@@ -36,6 +36,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: KICK PRO (privat) holen
+        uses: actions/checkout@v4
+        with:
+          repository: Ostlertekker/ostlertekkers-kick-pro
+          token: ${{ secrets.KICKPRO_TOKEN }}
+          path: KickPro
+      - name: KICK PRO Kern-Tests
+        run: g++ -std=c++17 -O2 -ffp-contract=off -o kp_core KickPro/Tests/CoreTests.cpp KickPro/Engine/Core/*.cpp -lpthread && ./kp_core | tail -3
       - name: Pakete
         run: |
           sudo apt-get update -q
@@ -83,6 +91,12 @@ jobs:
       APP_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: KICK PRO (privat) holen
+        uses: actions/checkout@v4
+        with:
+          repository: Ostlertekker/ostlertekkers-kick-pro
+          token: ${{ secrets.KICKPRO_TOKEN }}
+          path: KickPro
       - name: JUCE laden
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
       - name: WebView2-Paket (Videos, GIFs, Links)
@@ -116,6 +130,12 @@ jobs:
       APP_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: KICK PRO (privat) holen
+        uses: actions/checkout@v4
+        with:
+          repository: Ostlertekker/ostlertekkers-kick-pro
+          token: ${{ secrets.KICKPRO_TOKEN }}
+          path: KickPro
       - name: JUCE laden
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
       - name: Bauen (Apple Silicon + Intel)

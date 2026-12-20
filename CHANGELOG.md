@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.23 – KICK PRO (erste Version, nur mit Lizenz)
+- Mit freigeschalteter Kick-Builder-Lizenz öffnet die Seite **Kick Builder** jetzt **KICK PRO**:
+  große Wellenform mit Taktraster, Abspielen/Loop/Stopp (Leertaste), BPM, Key Track,
+  6 Ebenen (Punch, Bassline, Body, Sub, Click, Tail) mit VOL/PITCH/LÄNGE, An/Aus, Lock, Mute, Solo
+  und Zufall pro Ebene, Zufall in 7 Stilen (Chaos an/aus), Rückgängig/Wiederholen (Cmd/Strg+Z),
+  Presets speichern und durchblättern, WAV-Export (24 Bit) und Master/Ebenen direkt nach FL ziehen.
+- „KONTO“ führt zur Konto- und Lizenzseite und wieder zurück.
+
 ## 2.0.22 – Passwort zurücksetzen, ein Konto = ein Rechner
 - **Passwort vergessen?** im Anmelde-Fenster: mit dem Wiederherstellungscode (wird beim Konto erstellen
   angezeigt, „Code kopieren“) oder einem Reset-Code von OSTLERTEKKER.
