@@ -366,9 +366,10 @@ private:
         if (! manager.loggedIn())
         {
             // erst anmelden/Konto erstellen, dann direkt weiter zum Schluessel
-            KickUi::open (this, manager, KickUi::Dialog::Mode::create, [this]
+            juce::Component::SafePointer<KickBuilderPage> safe (this);
+            KickUi::open (this, manager, KickUi::Dialog::Mode::create, [safe]
             {
-                juce::Timer::callAfterDelay (200, [safe = juce::Component::SafePointer<KickBuilderPage> (this)]
+                juce::Timer::callAfterDelay (200, [safe]
                 {
                     if (safe != nullptr) KickUi::open (safe.getComponent(), safe->manager, KickUi::Dialog::Mode::activate);
                 });
