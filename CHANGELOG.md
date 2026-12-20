@@ -2,6 +2,18 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.28 – KICK PRO: FX-Rack, freie Kick-Form, iOS-Design
+- **FX-Rack** im Reiter FX: links die Kette (Reihenfolge, an/aus, entfernen, „+ Modul“), rechts die Module mit
+  eigener Anzeige, Presets, Kopie, an/aus und OUT-Pegel: **Equalizer** (Punkte ziehen, Mausrad = Güte,
+  Doppelklick = Band hinzu/weg, Spektrum der Kick), **Distortion** (5 Kennlinien), **Convolver** (6 Räume inkl.
+  Reverse), **Finalizer** (Kompressor + Limiter), **Mid/Side EQ**, **Multiband**. 8 Ketten-Presets + eigene Ketten.
+  „Kick Engine“ in der Kette öffnet die bisherigen Engine-Effekte (Röhre, Distortion, Waveshaper …).
+- **Freie Lautstärke-Form:** gelbe Linie in der Wellenform – anklicken setzt einen Punkt, ziehen formt die Kick,
+  Doppelklick löscht. Wird im Preset gespeichert, rückgängig machbar.
+- **Genres** links: ein Klick baut sofort eine neue Kick im Genre und spielt sie ab.
+- **Neues Design** im Stil von iOS: Systemfarben, Schalter, Segment-Umschalter, Listenzeilen, Pillen-Knöpfe.
+- Serum/Vital-Funktionen (SYNTH-Seite) wurden wieder entfernt.
+
 ## 2.0.27 – KICK PRO: Wellenform wie die FL-Playlist
 - **Mausrad** zoomt an der Mausposition rein und raus (bis 64x), Trackpad-Zoom mit zwei Fingern geht auch.
 - **Ziehen** auf der Wellenform: links/rechts verschiebt die Ansicht, hoch/runter macht die Kick lauter/leiser
