@@ -2,6 +2,9 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.21 – Kick Builder freischaltbar
+- Lizenzsystem eingerichtet: Kick Builder kann jetzt mit einem Lizenzschlüssel freigeschaltet werden.
+
 ## 2.0.20 – Apple-Design, Kick-Builder-Lizenzen, Stabilität
 - **Apple-Schrift:** Inter (dem San Francisco von Apple nachempfunden) auf Mac und Windows; vorher Helvetica.
 - **Kompakter, aufgeräumter:** 44-Punkt-Zeilen wie bei Apple, ruhigere Abstände, Inhalt nicht mehr endlos breit,

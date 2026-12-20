@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.20"
+  #define AppVersion "2.0.21"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
