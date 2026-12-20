@@ -2,6 +2,17 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.24 – KICK PRO komplett ausgebaut
+- **OSTLERTEKKER-Generator:** 14 Genres (Hardtekk, Tekk, Freetekk, Oldschool Tekk, Deep Tekk, Wupper Tekk,
+  Frenchcore, Uptempo, Hardstyle, Rawstyle, Schranz, Hard Techno, Industrial, Mentalcore). ZUFALL baut eine
+  neue Kick im gewählten Genre mit passendem Tempo, CHAOS sorgt für stärkere Abweichung, gesperrte Ebenen bleiben.
+- **FX-Seite:** alle Effekte der Engine – Valve Force (Korg-ESX-1-Röhrenstufe), Distortion, Waveshaper, Wupper,
+  Noise, Master.
+- **Bibliothek:** 46 Werks-Presets in 12 Kategorien plus eigene Presets, Favoriten, Löschen, Blättern mit < >.
+- **Eigene Samples:** 7. Ebene „SAMPLE“ – WAV/AIFF/FLAC/MP3 auf die Karte ziehen oder LADEN; wird im Preset gemerkt.
+- **ESX-1-Modus:** Röhrenstufe wie in der ESX-1 und Export im ESX-Format (44,1 kHz, 16 Bit, Mono, Unity Note).
+- **EBENEN EXPORT:** Master und alle hörbaren Ebenen als WAVs in einen Ordner. Ziehen in einen Ordner repariert.
+
 ## 2.0.23 – KICK PRO (erste Version, nur mit Lizenz)
 - Mit freigeschalteter Kick-Builder-Lizenz öffnet die Seite **Kick Builder** jetzt **KICK PRO**:
   große Wellenform mit Taktraster, Abspielen/Loop/Stopp (Leertaste), BPM, Key Track,
