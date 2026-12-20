@@ -12,6 +12,7 @@ Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → 
 - **Eigene Samples:** 7. Ebene „SAMPLE“ – WAV/AIFF/FLAC/MP3 auf die Karte ziehen oder LADEN; wird im Preset gemerkt.
 - **ESX-1-Modus:** Röhrenstufe wie in der ESX-1 und Export im ESX-Format (44,1 kHz, 16 Bit, Mono, Unity Note).
 - **EBENEN EXPORT:** Master und alle hörbaren Ebenen als WAVs in einen Ordner. Ziehen in einen Ordner repariert.
+- Windows: Export in Ordner mit Umlauten/Sonderzeichen.
 
 ## 2.0.23 – KICK PRO (erste Version, nur mit Lizenz)
 - Mit freigeschalteter Kick-Builder-Lizenz öffnet die Seite **Kick Builder** jetzt **KICK PRO**:
