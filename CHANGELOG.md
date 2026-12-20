@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.27 – KICK PRO: Wellenform wie die FL-Playlist
+- **Mausrad** zoomt an der Mausposition rein und raus (bis 64x), Trackpad-Zoom mit zwei Fingern geht auch.
+- **Ziehen** auf der Wellenform: links/rechts verschiebt die Ansicht, hoch/runter macht die Kick lauter/leiser
+  (10 Pixel = 1 dB, rückgängig machbar). **Shift + Mausrad** verschiebt, **Alt/Option + Mausrad** = Lautstärke.
+- Doppelklick ins Leere zeigt wieder die ganze Kick. Die Wellenform zeigt jetzt den echten Pegel,
+  rote Linien warnen bei Übersteuerung.
+
 ## 2.0.26 – KICK PRO: Wellenform zum Ziehen
 - In der großen Wellenform liegen jetzt Griffe, die du mit der Maus ziehst – die Kick wird sofort neu berechnet:
   **START** (hoch/runter: Starttonhöhe), **DROP** (links/rechts: Drop-Zeit, hoch/runter: Grundton) und
