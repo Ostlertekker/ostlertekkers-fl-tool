@@ -60,7 +60,7 @@ public:
 
         if (settings.soundOn)
         {
-            sound.prepare (settings.sound, settings.volume);
+            sound.prepare (settings.sound, settings.volume, settings.builtInSound);
             sound.play();
         }
         start = juce::Time::getMillisecondCounterHiRes();

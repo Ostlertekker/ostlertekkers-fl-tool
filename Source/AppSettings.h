@@ -44,6 +44,15 @@ struct AppSettings
     juce::String splashMediaFile, splashLink;
     juce::File sound;                // leer = eingebauter Startsound
     bool soundOn = true;
+    int builtInSound = 0;            // eingebauter Bootsound (StartSound::builtInNames)
+    // Auswahl fuer die Listen: 0..4 eingebaute Sounds, 5 eigene Datei, 6 aus
+    static constexpr int soundChoiceFile = 5, soundChoiceOff = 6;
+    int soundChoice() const { return ! soundOn ? soundChoiceOff : sound.existsAsFile() ? soundChoiceFile : juce::jlimit (0, 4, builtInSound); }
+    void setSoundChoice (int c)
+    {
+        soundOn = c != soundChoiceOff;
+        if (c >= 0 && c < soundChoiceFile) { builtInSound = c; sound = juce::File(); }
+    }
     float volume = 0.8f;
     double seconds = 8.0;            // so lange bleibt der Startscreen mindestens
     bool fullscreen = false;
@@ -117,6 +126,7 @@ struct AppSettings
         splashLink = p.getValue ("splash.link");
         sound = juce::File (p.getValue ("splash.sound"));
         soundOn = p.getBoolValue ("splash.soundOn", soundOn);
+        builtInSound = juce::jlimit (0, 4, p.getIntValue ("splash.builtInSound", 0));
         volume = (float) p.getDoubleValue ("splash.volume", volume);
         seconds = p.getDoubleValue ("splash.seconds", seconds);
         fullscreen = p.getBoolValue ("splash.fullscreen", fullscreen);
@@ -185,6 +195,7 @@ struct AppSettings
         p.setValue ("splash.link", splashLink);
         p.setValue ("splash.sound", sound.getFullPathName());
         p.setValue ("splash.soundOn", soundOn);
+        p.setValue ("splash.builtInSound", builtInSound);
         p.setValue ("splash.volume", (double) volume);
         p.setValue ("splash.seconds", seconds);
         p.setValue ("splash.fullscreen", fullscreen);

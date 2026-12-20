@@ -9,6 +9,7 @@
 #include "Ui.h"
 #include "Media.h"
 #include "Overlay.h"
+#include "StartSound.h"
 #include "NanoPage.h"
 #include "ThemePage.h"
 #include "Updater.h"
@@ -308,7 +309,9 @@ public:
         linkRow = bg.add ("Link", Media::supportedLinksText(), &link, 0);
 
         auto& snd = form.section ("Ton");
-        soundKind.addItemList ({ "Eingebaut", "Eigene Datei", "Aus" }, 1);
+        soundKind.addItemList (StartSound::builtInNames(), 1);
+        soundKind.addItem ("Eigene Datei", AppSettings::soundChoiceFile + 1);
+        soundKind.addItem ("Aus", AppSettings::soundChoiceOff + 1);
         snd.add ("Startton", {}, &soundKind, 240);
         soundFileRow = snd.add ("Datei", "WAV, AIFF, FLAC, OGG oder MP3", &soundFile, 360);
         volumeRow = snd.add (de ("Lautstärke"), {}, &volume, 260);
@@ -339,10 +342,9 @@ public:
         soundKind.onChange = [this]
         {
             int k = soundKind.getSelectedId() - 1;
-            settings.soundOn = k != 2;
-            if (k == 0) settings.sound = juce::File();
+            settings.setSoundChoice (k);
             settings.save();
-            if (k == 1 && ! settings.sound.existsAsFile()) pickSound();
+            if (k == AppSettings::soundChoiceFile && ! settings.sound.existsAsFile()) pickSound();
             refresh();
         };
         soundFile.button.onClick = [this] { pickSound(); };
@@ -376,10 +378,10 @@ public:
         link.setText (settings.splashLink, false);
         Media::markLink (link);
 
-        int sk = ! settings.soundOn ? 2 : settings.sound.existsAsFile() ? 1 : 0;
+        int sk = settings.soundChoice();
         soundKind.setSelectedId (sk + 1, juce::dontSendNotification);
-        soundFileRow->setVisible (sk == 1);
-        volumeRow->setVisible (sk != 2);
+        soundFileRow->setVisible (sk == AppSettings::soundChoiceFile);
+        volumeRow->setVisible (sk != AppSettings::soundChoiceOff);
         soundFile.name.setText (settings.sound.existsAsFile() ? settings.sound.getFileName() : "Keine Datei", juce::dontSendNotification);
         volume.setValue (settings.volume * 100.0, juce::dontSendNotification);
         seconds.setValue (settings.seconds, juce::dontSendNotification);

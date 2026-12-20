@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.31 – FL-Design wird zum Theme-Generator
+- **Theme-Pack mit 25 Themes** als Galerie: anklicken = übernehmen, mit der Maus drüberfahren = animierte Live-Vorschau.
+  16 neue, komplett eigene Themes (z. B. Quecksilber, Laser Bunker, Tunnel 666, Plasma Rave, Ölfilm Asphalt, Nordlicht Tekk,
+  Neon Raster 1999, Lava Bude, Bass Welle, Rotlicht Bunker, Giftmüll, Eis-Tunnel, Goldchrom, Mitternachts-Holo, Blackout Club, Säure Raster).
+- **Zufalls-Theme** („Würfeln“): harmonische Farben, Effekt, Tempo und Bootlogo auf Knopfdruck.
+- **12 animierte Hintergründe**, die es nur im FL Tool gibt – 9 neu: Flüssiges Chrom, Laser Bunker, Tunnel 666 (Puls auf 150 BPM),
+  Plasma Rave, Ölfilm, Nordlicht, Neon Raster, Lava Bude, Bass Welle. Neu einstellbar: **Tempo** (0,25–3x) und **„In Theme-Farben“**.
+  FL für Windows spielt sie als bewegten Hintergrund (HTML), auf dem Mac laufen sie über FL („Über FL“), FL selbst zeigt dort ein Standbild.
+- **FL-Bootlogo-Generator:** animiertes Startlogo direkt in FL – Motiv OSTLERTEKKER-Logo, eigener Text in Chrom-Schrift oder eigenes Bild,
+  7 Animationen (Einblenden, Glitch, Chrome-Glanz, Scanner, Effekt-Füllung, Kick-Puls, Zerfall), optional mit dem Effekt dahinter.
+  Abspielende Vorschau rechts. Ist das Bootlogo an, wird der Startbildschirm vom FL Tool übersprungen – FL startet sofort mit deinem Logo.
+- **Bootsound:** 5 eingebaute Sounds (Hardtekk-Start, Laser-Riser, Glitch-Boot, Kick-Gewitter, Reverse-Bass) oder eigene Datei,
+  mit „Anhören“. Läuft beim FL-Start auch dann, wenn der Startbildschirm übersprungen wird.
+
 ## 2.0.30 – KICK PRO: FX-Rack im eigenen Fenster, 8 neue Hardtekk-FX, Ebenen-Spuren
 - **FX-Rack im eigenen Fenster** (Knopf „FX-Rack ↗“): mehr Platz, frei vergrößerbar, Größe und Position werden gemerkt.
   Links die **Ketten-Presets** als Liste – anklicken lädt die Kette; eigene Ketten speichern und löschen.

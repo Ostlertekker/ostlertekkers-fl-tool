@@ -47,6 +47,7 @@ public:
     void shutdown() override
     {
         overlay.reset();
+        bootSound.reset();
         splash.reset();
         window.reset();
         LocalServer::get().stop();
@@ -133,6 +134,12 @@ private:
         if (settings->theme.usesOwnFLSplash())
         {
             if (window != nullptr) window->setVisible (false);
+            if (settings->soundOn)                        // Bootsound laeuft trotzdem, waehrend FL mit dem eigenen Bootlogo startet
+            {
+                bootSound = std::make_unique<StartSound>();
+                bootSound->prepare (settings->sound, settings->volume, settings->builtInSound);
+                bootSound->play();
+            }
             FLLocator::launch (settings->flPath);
             afterFLStarted();
             return;
@@ -162,6 +169,7 @@ private:
         overlay = std::make_unique<OverlayController> (*settings, [this]
         {
             overlay.reset();
+            bootSound.reset();
             bringBack();
         });
         if (window != nullptr) { window->setVisible (true); window->setMinimised (true); }
@@ -180,6 +188,7 @@ private:
     std::unique_ptr<MainWindow> window;
     MainComponent* content = nullptr;                  // gehoert dem Fenster
     std::unique_ptr<SplashWindow> splash;
+    std::unique_ptr<StartSound> bootSound;
     std::unique_ptr<OverlayController> overlay;
 };
 

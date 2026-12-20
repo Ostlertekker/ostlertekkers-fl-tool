@@ -7,6 +7,8 @@
 #include "ThemePreview.h"
 #include "Media.h"
 #include "Ui.h"
+#include "ThemeGenerator.h"
+#include "StartSound.h"
 
 // Farbfeld: Klick oeffnet einen Farbwaehler
 class ColourField : public juce::Component, private juce::ChangeListener
@@ -331,22 +333,22 @@ class ThemePage : public Ui::Page, private juce::Timer
 {
 public:
     explicit ThemePage (AppSettings& s)
-        : Ui::Page ("FL-Design", de ("Farben und Hintergrund für FL Studio. Wird als FL-Theme gespeichert.")),
+        : Ui::Page ("FL-Design", de ("Theme-Generator: Theme-Pack, Farben, animierter Hintergrund, Bootlogo und Bootsound für FL Studio.")),
           settings (s), preview (s.theme),
           controls (s.theme, [this] { changed(); }, [this] (const ThemeFocus& f) { preview.setFocus (f); })
     {
         auto& t = settings.theme;
         using F = ThemeFocus;
 
-        // --- Vorlage
-        auto& tpl = form.section ("Vorlage");
-        presetBox.addItemList (FLTheme::presetNames(), 1);
-        presetBox.setTextWhenNothingSelected (de ("Eigene Einstellungen"));
-        tpl.add ("Vorlage", {}, &presetBox, 240);
+        // --- 1. Theme-Pack
+        auto& tpl = form.section ("Theme-Pack", de ("Anklicken = übernehmen. Mit der Maus drüberfahren = animierte Vorschau."));
+        tpl.addCustom (&gallery, 300);
+        galleryRow = dynamic_cast<Ui::Row*> (gallery.getParentComponent());
+        tpl.add ("Zufalls-Theme", de ("Würfelt ein komplett neues Theme: harmonische Farben, Effekt, Bootlogo."), &randomBtn, 160);
         tpl.add ("Name", de ("So heißt das Theme in FL."), &nameEdit, 240);
         tpl.add ("Vorhandenes Theme", de ("Eine .flstheme-Datei öffnen und weiter bearbeiten."), &loadBtn, 140);
 
-        // --- Farben (einfach)
+        // --- 2. Farben (einfach)
         auto& col = form.section ("Farben");
         accent = std::make_unique<SwatchButton> ([&t] { return t.selected; },
                                                  [this, &t] (juce::Colour c) { t.selected = t.mute = t.stepEven = c; changed(); });
@@ -363,23 +365,38 @@ public:
         col.add ("Helligkeit", {}, &lightness, 260);
         col.add ("Kontrast", {}, &contrast, 260);
 
-        // --- Hintergrund
-        auto& bg = form.section ("Hintergrund in FL");
+        // --- 3. Animierter Hintergrund
+        auto& bg = form.section ("Hintergrund in FL", de ("12 animierte Effekte, die es nur im FL Tool gibt"));
         bgBox.addItemList ({ "Logo auf dunklem Grund", "Logo auf Schwarz", "Logo leuchtend", "Eigenes Bild",
                              "Nur Farbe", "Video oder GIF", "Link" }, 1);
-        bgBox.addItem (de ("★ Multichrome (animiert)"), 8);
-        bgBox.addItem (de ("★ Holo Galaxy (animiert)"), 9);
-        bgBox.addItem (de ("★ Liquid Glass (animiert)"), 10);
+        bgBox.addSeparator();
+        for (int i = 1; i <= HoloFx::effectCount; ++i)
+            bgBox.addItem (juce::String::fromUTF8 ("★ ") + HoloFx::nameOf (HoloFx::byIndex (i)), FLTheme::firstEffectSource + i);
         bg.add ("Art", {}, &bgBox, 240);
+        fxSpeedRow = bg.add ("Tempo", de ("Wie schnell sich der Effekt bewegt."), &fxSpeed, 260);
+        fxColRow = bg.add ("In Theme-Farben", de ("Der Effekt läuft in deinen Theme-Farben statt in seinen eigenen."), &fxColours, 44);
         bgFileRow = bg.add ("Datei", {}, &bgFile, 300);
         bgLinkRow = bg.add ("Link", Media::supportedLinksText(), &bgLink, 0);
         bgNoteRow = bg.add ("Hinweis", {}, nullptr, 0);
 
-        // --- FL-Startbild
-        auto& spl = form.section ("FL-Startbild");
-        spl.add ("Eigenes FL-Startbild", de ("Ersetzt das FL-Studio-Logo beim Start. Dann startet FL direkt – ohne Startbildschirm vom FL Tool."), &splashOn, 44);
+        // --- 4. FL-Bootlogo
+        auto& spl = form.section ("FL-Bootlogo", de ("Animiertes Startlogo direkt in FL Studio"));
+        spl.add ("Eigenes FL-Bootlogo", de ("Ersetzt das FL-Studio-Logo beim Start. Der Startbildschirm vom FL Tool wird dann übersprungen, damit du dein Bootlogo siehst."), &splashOn, 44);
+        bootSrcRow = spl.add ("Motiv", {}, &bootSrc, 240);
+        bootTextRow = spl.add ("Text", de ("Wird in Chrom-Schrift gesetzt. Leer = Name des Themes."), &bootText, 240);
         splashRow = spl.add ("Bild", de ("PNG, JPG oder GIF – wird automatisch auf die richtige Größe gebracht."), &splashFile, 300);
-        splashNote = spl.add ("Hinweis", de ("Nach „In FL übernehmen“ in FL einmal dieses Theme wählen (Options → Theme). Beim nächsten FL-Start erscheint dein Bild."), nullptr, 0);
+        bootStyleRow = spl.add ("Animation", {}, &bootStyle, 240);
+        bootBackRow = spl.add ("Effekt dahinter", de ("Der animierte Hintergrund-Effekt läuft hinter dem Logo mit."), &bootBack, 44);
+        splashNote = spl.add ("Hinweis", de ("Nach „In FL übernehmen“ in FL einmal dieses Theme wählen (Options → Theme). Beim nächsten FL-Start erscheint dein Bootlogo."), nullptr, 0);
+
+        // --- 5. Bootsound
+        auto& snd = form.section ("Bootsound", de ("Läuft beim Start von FL – auch wenn der Startbildschirm übersprungen wird"));
+        soundBox.addItemList (StartSound::builtInNames(), 1);
+        soundBox.addItem ("Eigene Datei", AppSettings::soundChoiceFile + 1);
+        soundBox.addItem ("Aus", AppSettings::soundChoiceOff + 1);
+        snd.add ("Sound", {}, &soundBox, 240);
+        soundFileRow = snd.add ("Datei", "WAV, AIFF, FLAC, OGG oder MP3", &soundFile, 300);
+        soundPlayRow = snd.add ("Probehören", {}, &soundPlay, 140);
 
         // --- Erweitert
         auto& adv = form.section ("Erweitert");
@@ -396,24 +413,14 @@ public:
         Ui::caption (hint, 12.5f);
         Ui::caption (status, 12.5f, Theme::chrome);
         addAndMakeVisible (preview);
+        addAndMakeVisible (bootPreview);
         addAndMakeVisible (install);
         addAndMakeVisible (hint);
         addAndMakeVisible (status);
 
         // --- Verhalten
-        presetBox.onChange = [this]
-        {
-            if (presetBox.getSelectedId() <= 0) return;
-            auto keepImage = settings.theme.backgroundImage;
-            auto keepMedia = settings.theme.backgroundMediaFile;
-            auto keepLink = settings.theme.backgroundLink;
-            settings.theme = FLTheme::preset (presetBox.getSelectedId() - 1);
-            settings.theme.backgroundImage = keepImage;
-            settings.theme.backgroundMediaFile = keepMedia;
-            settings.theme.backgroundLink = keepLink;
-            refreshAll();
-            changed();
-        };
+        randomBtn.setButtonText (juce::String::fromUTF8 ("Würfeln"));
+        randomBtn.onClick = [this] { applyTheme (ThemeGen::random (juce::Time::currentTimeMillis())); gallery.setSelected (-1); };
         nameEdit.setInputRestrictions (40);
         nameEdit.onTextChange = [this] { settings.theme.name = nameEdit.getText(); changed (false); };
         loadBtn.setButtonText (de ("Öffnen …"));
@@ -429,7 +436,7 @@ public:
 
         bgBox.onChange = [this]
         {
-            settings.theme.backgroundSource = bgBox.getSelectedId() - 1;
+            settings.theme.backgroundSource = juce::jlimit (0, FLTheme::lastSource, bgBox.getSelectedId() - 1);
             preview.setFocus ({ ThemeFocus::playlist, ThemeFocus::background, 0, "Hintergrund in FL" });
             if (settings.theme.backgroundSource == 3 && ! settings.theme.backgroundImage.existsAsFile()) pickBackground();
             if (settings.theme.backgroundSource == 5 && ! juce::File (settings.theme.backgroundMediaFile).existsAsFile()) pickBackground();
@@ -440,11 +447,46 @@ public:
         bgLink.setTextToShowWhenEmpty ("https://", Theme::dim);
         bgLink.onTextChange = [this] { settings.theme.backgroundLink = bgLink.getText().trim(); Media::markLink (bgLink); changed(); };
 
+        fxSpeed.setSliderStyle (juce::Slider::LinearHorizontal);
+        fxSpeed.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+        fxSpeed.setRange (0.25, 3.0, 0.05);
+        fxSpeed.setTextValueSuffix ("x");
+        fxSpeed.onValueChange = [this] { settings.theme.fxSpeed = (float) fxSpeed.getValue(); changed(); };
+        fxColours.onClick = [this] { settings.theme.fxThemeColours = fxColours.getToggleState(); changed(); };
+        bootSrc.addItemList ({ "OSTLERTEKKER-Logo", "Eigener Text", "Eigenes Bild" }, 1);
+        bootSrc.onChange = [this]
+        {
+            settings.theme.bootSource = bootSrc.getSelectedId() - 1;
+            if (settings.theme.bootSource == 2 && ! settings.theme.flSplashImage.existsAsFile()) pickSplash();
+            refreshAll(); changed (false);
+        };
+        bootText.setInputRestrictions (24);
+        bootText.setTextToShowWhenEmpty ("z. B. OSTLERTEKKER", Theme::dim);
+        bootText.onTextChange = [this] { settings.theme.bootText = bootText.getText(); changed (false); };
+        bootStyle.addItemList (FLTheme::bootStyleNames(), 1);
+        bootStyle.onChange = [this] { settings.theme.bootStyle = bootStyle.getSelectedId() - 1; changed (false); };
+        bootBack.onClick = [this] { settings.theme.bootBackdrop = bootBack.getToggleState(); changed (false); };
+        soundBox.onChange = [this]
+        {
+            int k = soundBox.getSelectedId() - 1;
+            settings.setSoundChoice (k);
+            settings.save();
+            if (k == AppSettings::soundChoiceFile && ! settings.sound.existsAsFile()) pickSound();
+            refreshAll();
+        };
+        soundFile.button.onClick = [this] { pickSound(); };
+        soundPlay.setButtonText (juce::String::fromUTF8 ("▶ Anhören"));
+        soundPlay.onClick = [this]
+        {
+            tester.prepare (settings.sound, settings.volume, settings.builtInSound);
+            tester.play();
+        };
+
         showAll.onClick = [this] { refreshAll(); };
         splashOn.onClick = [this]
         {
             settings.theme.flSplashOn = splashOn.getToggleState();
-            if (settings.theme.flSplashOn && ! settings.theme.flSplashImage.existsAsFile()) pickSplash();
+            if (settings.theme.flSplashOn && settings.theme.bootSource == 2 && ! settings.theme.flSplashImage.existsAsFile()) pickSplash();
             refreshAll(); changed (false);
         };
         splashFile.button.onClick = [this] { pickSplash(); };
@@ -459,12 +501,14 @@ public:
     {
         Ui::Page::resized();
         auto right = getLocalBounds().withTrimmedTop (96).withTrimmedBottom (24).removeFromRight (rightWidth()).withTrimmedRight (32);
-        preview.setBounds (right.removeFromTop ((int) (right.getWidth() * 0.66f)));
-        right.removeFromTop (16);
+        preview.setBounds (right.removeFromTop ((int) (right.getWidth() * 0.6f)));
+        right.removeFromTop (10);
+        bootPreview.setBounds (right.removeFromTop (juce::jmin ((int) (right.getWidth() * 0.5625f), juce::jmax (120, right.getHeight() - 200))));
+        right.removeFromTop (12);
         install.setBounds (right.removeFromTop (46));
         right.removeFromTop (10);
-        hint.setBounds (right.removeFromTop (70));
-        status.setBounds (right.removeFromTop (60));
+        hint.setBounds (right.removeFromTop (50));
+        status.setBounds (right.removeFromTop (44));
     }
 
     void reload() { refreshAll(); preview.refreshBackground(); }
@@ -494,6 +538,10 @@ private:
         bgLink.setText (t.backgroundLink, false);
         Media::markLink (bgLink);
         bgNoteRow->setVisible (src >= 5);
+        fxSpeedRow->setVisible (t.effect() != HoloFx::Effect::none);
+        fxColRow->setVisible (t.effect() != HoloFx::Effect::none);
+        fxSpeed.setValue (t.fxSpeed, juce::dontSendNotification);
+        fxColours.setToggleState (t.fxThemeColours, juce::dontSendNotification);
         bool fx = settings.theme.effect() != HoloFx::Effect::none;
        #if JUCE_WINDOWS
         bgNoteRow->setDescription (de ("In FL: View → Background → Set dynamic wallpaper / HTML document → die index.html aus dem Theme-Ordner wählen."));
@@ -507,8 +555,20 @@ private:
         controls.refresh();
         advancedRow->setVisible (showAll.getToggleState());
         splashOn.setToggleState (t.flSplashOn, juce::dontSendNotification);
-        splashRow->setVisible (t.flSplashOn);
+        splashRow->setVisible (t.flSplashOn && t.bootSource == 2);
         splashNote->setVisible (t.flSplashOn);
+        for (auto* r : { bootSrcRow, bootStyleRow, bootBackRow }) r->setVisible (t.flSplashOn);
+        bootTextRow->setVisible (t.flSplashOn && t.bootSource == 1);
+        bootSrc.setSelectedId (t.bootSource + 1, juce::dontSendNotification);
+        bootText.setText (t.bootText, false);
+        bootStyle.setSelectedId (t.bootStyle + 1, juce::dontSendNotification);
+        bootBack.setToggleState (t.bootBackdrop, juce::dontSendNotification);
+        int sk = settings.soundChoice();
+        soundBox.setSelectedId (sk + 1, juce::dontSendNotification);
+        soundFileRow->setVisible (sk == AppSettings::soundChoiceFile);
+        soundPlayRow->setVisible (sk != AppSettings::soundChoiceOff);
+        soundFile.name.setText (settings.sound.existsAsFile() ? settings.sound.getFileName() : juce::String ("Keine Datei"), juce::dontSendNotification);
+        bootPreview.update (t);
         splashFile.name.setText (t.flSplashImage.existsAsFile() ? t.flSplashImage.getFileName() : juce::String ("Kein Bild"), juce::dontSendNotification);
         preview.refreshBackground();
         updateAdvancedHeight();
@@ -517,6 +577,7 @@ private:
     void updateAdvancedHeight()
     {
         int w = juce::jmax (300, contentArea().getWidth() - 14 - 32);
+        galleryRow->height = gallery.heightFor (w) + 20;
         controls.setSize (w, controls.getHeight());
         advancedRow->height = controls.getHeight() + 20;
         relayout();
@@ -525,6 +586,7 @@ private:
     void changed (bool background = true)
     {
         presetDirty = true;
+        pendingBoot = true;
         pendingBackground = pendingBackground || background;
         accent->repaint(); second->repaint(); textCol->repaint();
         preview.repaint();
@@ -535,6 +597,8 @@ private:
     {
         stopTimer();
         if (pendingBackground) preview.refreshBackground();
+        if (pendingBoot) bootPreview.update (settings.theme);
+        pendingBoot = false;
         pendingBackground = false;
         settings.save();
     }
@@ -606,11 +670,39 @@ private:
                 if (! f.existsAsFile()) return;
                 settings.theme.fromFileText (f.loadFileAsString());
                 settings.theme.name = f.getFileNameWithoutExtension();
-                presetBox.setSelectedId (0, juce::dontSendNotification);
+                gallery.setSelected (-1);
                 refreshAll();
                 changed();
             });
     }
+
+    void applyTheme (const FLTheme& fresh)
+    {
+        ThemeGen::applyKeepingFiles (settings.theme, fresh);
+        refreshAll();
+        changed();
+    }
+
+    void pickSound()
+    {
+        chooser = std::make_unique<juce::FileChooser> (de ("Bootsound wählen"), juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                       "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                if (fc.getResult().existsAsFile()) { settings.sound = fc.getResult(); settings.soundOn = true; settings.save(); }
+                else if (! settings.sound.existsAsFile()) settings.setSoundChoice (settings.builtInSound);
+                refreshAll();
+            });
+    }
+
+public:
+    // Test-Zugriff
+    ThemeGen::Gallery& getGallery() { return gallery; }
+    ThemeGen::BootPreview& getBootPreview() { return bootPreview; }
+    void testPick (int i) { gallery.setSelected (i); applyTheme (FLTheme::preset (i)); }
+    void testRandom (juce::int64 seed) { applyTheme (ThemeGen::random (seed)); }
+private:
 
     void installTemplate()
     {
@@ -633,8 +725,18 @@ private:
 
     AppSettings& settings;
     ThemePreview preview;
+    ThemeGen::Gallery gallery { [this] (int i) { applyTheme (FLTheme::preset (i)); } };
+    ThemeGen::BootPreview bootPreview;
+    StartSound tester;
     ThemeControls controls;
-    juce::ComboBox presetBox, bgBox;
+    juce::ComboBox bgBox, bootSrc, bootStyle, soundBox;
+    juce::Slider fxSpeed;
+    juce::ToggleButton fxColours, bootBack;
+    juce::TextEditor bootText;
+    juce::TextButton randomBtn, soundPlay;
+    Ui::FilePickRow soundFile;
+    Ui::Row *galleryRow = nullptr, *fxSpeedRow = nullptr, *fxColRow = nullptr, *bootSrcRow = nullptr, *bootTextRow = nullptr, *bootStyleRow = nullptr,
+            *bootBackRow = nullptr, *soundFileRow = nullptr, *soundPlayRow = nullptr;
     juce::TextEditor nameEdit, bgLink;
     juce::TextButton loadBtn, install, templateBtn;
     std::unique_ptr<SwatchButton> accent, second, textCol;
@@ -643,6 +745,6 @@ private:
     juce::ToggleButton showAll, splashOn;
     juce::Label hint, status;
     Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr, *splashRow = nullptr, *splashNote = nullptr;
-    bool pendingBackground = false, presetDirty = false;
+    bool pendingBackground = false, presetDirty = false, pendingBoot = false;
     std::unique_ptr<juce::FileChooser> chooser;
 };

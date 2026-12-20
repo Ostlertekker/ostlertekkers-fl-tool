@@ -10,6 +10,8 @@
 #include "../../Source/Lang.h"
 #include "../../Source/License.h"
 #include "../../Source/FLTheme.h"
+#include "../../Source/ThemeGenerator.h"
+#include "../../Source/StartSound.h"
 #include "LicenseFixtures.h"
 
 struct VersionTests : juce::UnitTest
@@ -365,13 +367,42 @@ struct FLSplashTests : juce::UnitTest
 
         beginTest ("Theme-Datei bekommt SplashAnim");
         FLTheme t;
-        t.flSplashOn = true; t.flSplashImage = tmp.getChildFile ("gross.png");
+        t.flSplashOn = true; t.bootSource = 2; t.flSplashImage = tmp.getChildFile ("gross.png");
         auto text = t.toFileText ("bg.png", {}, juce::String (FLTheme::splashFrames) + "-Test_Startbild.png");
         expect (text.contains ("SplashAnim=24-Test_Startbild.png\r\n"));
         expect (! FLTheme().toFileText ("bg.png").contains ("SplashAnim"), "Ohne eigenes Startbild keine SplashAnim-Zeile");
         expect (t.usesOwnFLSplash());
         t.flSplashImage = tmp.getChildFile ("fehlt.png");
         expect (! t.usesOwnFLSplash(), "Fehlende Datei = normales Verhalten (Startbildschirm vom FL Tool)");
+        t.bootSource = 0;
+        expect (t.usesOwnFLSplash(), "Logo als Bootlogo braucht keine Datei");
+
+        beginTest ("Bootlogo-Generator: alle Animationen, alle Motive");
+        t.bootText = "OSTLERTEKKER";
+        for (int src = 0; src < 3; ++src)
+            for (int st = 0; st < FLTheme::bootStyleCount; ++st)
+                for (bool back : { true, false })
+                {
+                    t.bootSource = src; t.bootStyle = st; t.bootBackdrop = back; t.flSplashImage = tmp.getChildFile ("voll.png");
+                    int bw = 0, bh = 0;
+                    auto st2 = t.makeBootStrip (bw, bh);
+                    juce::String what = "Motiv " + juce::String (src) + ", Animation " + juce::String (st) + (back ? " mit Effekt" : " ohne Effekt");
+                    expect (st2.isValid() && bw > 0 && st2.getWidth() == bw * FLTheme::bootFrames, what + ": Streifen gueltig");
+                    expect (bw <= 800 && bh <= 570, what + ": passt in FL-Startbild-Groesse");
+                    // letztes Bild: Logo in der Mitte sichtbar
+                    int last = (FLTheme::bootFrames - 1) * bw;
+                    int opaque = 0;
+                    for (int y = bh / 3; y < bh * 2 / 3; y += 4) for (int x = bw / 4; x < bw * 3 / 4; x += 4) if (st2.getPixelAt (last + x, y).getAlpha() > 200) ++opaque;
+                    expect (opaque > 20, what + ": letztes Bild zeigt das Logo");
+                    if (auto dir = juce::SystemStats::getEnvironmentVariable ("OTFL_DUMP_FX", {}); dir.isNotEmpty() && back && src < 2)
+                    {
+                        juce::Image sheet (juce::Image::ARGB, bw * 3 / 2, bh / 2, true);
+                        juce::Graphics g (sheet);
+                        for (int k = 0; k < 3; ++k) { int fr = k == 0 ? 5 : k == 1 ? 12 : FLTheme::bootFrames - 1; g.drawImage (st2, k * bw / 2, 0, bw / 2, bh / 2, fr * bw, 0, bw, bh); }
+                        auto f = juce::File (dir).getChildFile ("boot_" + juce::String (src) + "_" + juce::String (st) + ".png"); f.deleteFile();
+                        juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (sheet, o);
+                    }
+                }
         tmp.deleteRecursively();
     }
 };
@@ -392,3 +423,98 @@ int main()
     std::cout << "\nErgebnis: " << passes << " bestanden, " << failures << " fehlgeschlagen" << std::endl;
     return failures == 0 ? 0 : 1;
 }
+
+
+struct ThemeGeneratorTests : juce::UnitTest
+{
+    ThemeGeneratorTests() : juce::UnitTest ("Theme-Generator", "OTFL") {}
+    void runTest() override
+    {
+        beginTest ("12 Effekte: Quelle hin und zurueck, Tempo, eigene Farben");
+        for (int i = 1; i <= HoloFx::effectCount; ++i)
+        {
+            auto e = HoloFx::byIndex (i);
+            expect (HoloFx::fromSource (HoloFx::sourceFor (e)) == e, HoloFx::nameOf (e));
+            auto src = HoloFx::sourceFor (e, 1.5f, { juce::Colours::red, juce::Colours::blue });
+            expect (HoloFx::fromSource (src) == e && std::abs (HoloFx::speedOf (src) - 1.5f) < 0.01f);
+            auto pal = HoloFx::paletteFor (src);
+            expect (pal.size() == 2 && pal[0].r > 0.99f && pal[1].b > 0.99f, "eigene Farben aus der Quelle");
+        }
+        expect (HoloFx::fromSource ("otfx:gibtsnicht") == HoloFx::Effect::none);
+
+        beginTest ("Jeder Effekt zeichnet ein sichtbares, sich bewegendes Bild ohne Fehlerwerte");
+        for (int i = 1; i <= HoloFx::effectCount; ++i)
+        {
+            auto e = HoloFx::byIndex (i);
+            double sum0 = 0, diff = 0; bool finite = true;
+            for (int y = 0; y < 36; ++y)
+                for (int x = 0; x < 64; ++x)
+                {
+                    float u = x / 63.0f, v = y / 35.0f;
+                    auto a = HoloFx::pixel (e, u, v, 1.0f, 0.55f), b = HoloFx::pixel (e, u, v, 3.7f, 0.55f);
+                    for (float c : { a.r, a.g, a.b, b.r, b.g, b.b }) if (! std::isfinite (c)) finite = false;
+                    sum0 += a.r + a.g + a.b; diff += std::abs (a.r - b.r) + std::abs (a.g - b.g) + std::abs (a.b - b.b);
+                }
+            expect (finite, HoloFx::nameOf (e) + ": keine Fehlerwerte");
+            expect (sum0 / (64 * 36 * 3) > 0.02, HoloFx::nameOf (e) + ": nicht schwarz (" + juce::String (sum0 / (64 * 36 * 3), 3) + ")");
+            expect (diff / (64 * 36 * 3) > 0.005, HoloFx::nameOf (e) + ": bewegt sich");
+            auto html = HoloFx::markup (e, 1.0f, 0.55f, 1.2f);
+            expect (html.contains ("MODE=" + juce::String (i - 1)) && html.contains ("SPD=1.20"), HoloFx::nameOf (e) + ": HTML-Animation");
+            if (auto dir = juce::SystemStats::getEnvironmentVariable ("OTFL_DUMP_FX", {}); dir.isNotEmpty())
+            {
+                juce::File (dir).getChildFile (juce::String (HoloFx::keyOf (e)) + ".html").replaceWithText (html);
+                auto im = HoloFx::render (e, 480, 270, true, 0.55f, nullptr, 2.0f);
+                auto f = juce::File (dir).getChildFile (juce::String (HoloFx::keyOf (e)) + ".png"); f.deleteFile();
+                juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o);
+            }
+        }
+
+        beginTest ("Theme-Pack: alle Themes vollstaendig");
+        auto names = FLTheme::presetNames();
+        expect (names.size() >= 25, "mindestens 25 Themes");
+        juce::StringArray seen;
+        for (int i = 0; i < names.size(); ++i)
+        {
+            auto t = FLTheme::preset (i);
+            expect (! seen.contains (t.name), "Name doppelt: " + t.name);
+            seen.add (t.name);
+            auto pic = t.backgroundPicture (192, 108);
+            expect (pic.isValid(), t.name + ": Hintergrund");
+            if (i >= 6) expect (t.effect() != HoloFx::Effect::none && t.usesOwnFLSplash(), t.name + ": animiert + Bootlogo");
+            FLTheme back { FLTheme::Blank{} };
+            back.fromFileText (t.toFileText ("x.png"));
+            expect (back.selected == t.selected && back.meters[5] == t.meters[5], t.name + ": Datei hin und zurueck");
+        }
+
+        beginTest ("Zufalls-Themes");
+        for (int k = 0; k < 20; ++k)
+        {
+            auto t = ThemeGen::random (1000 + k);
+            expect (t.effect() != HoloFx::Effect::none && t.usesOwnFLSplash());
+            expect (t.selected != t.highlight && t.fxSpeed >= 0.25f && t.fxSpeed <= 3.0f);
+        }
+        expect (ThemeGen::random (5).selected == ThemeGen::random (5).selected, "gleicher Zufallswert = gleiches Theme");
+
+        beginTest ("Einstellungen bleiben nach Neustart erhalten");
+        {
+            juce::PropertiesFile::Options o; o.applicationName = "OTFLTest"; o.filenameSuffix = ".settings"; o.folderName = "OTFLTest";
+            juce::PropertiesFile pf (juce::File::createTempFile ("set.xml"), o);
+            auto t = FLTheme::preset (14); t.fxSpeed = 2.25f; t.bootStyle = 5; t.bootSource = 1; t.bootText = "TEKK"; t.bootBackdrop = false;
+            t.save (pf);
+            FLTheme r; r.load (pf);
+            expect (r.backgroundSource == t.backgroundSource && std::abs (r.fxSpeed - 2.25f) < 0.01f && r.bootStyle == 5 && r.bootSource == 1
+                    && r.bootText == "TEKK" && ! r.bootBackdrop && r.fxThemeColours == t.fxThemeColours);
+        }
+
+        beginTest ("Eingebaute Bootsounds");
+        for (int sIdx = 0; sIdx < StartSound::builtInNames().size(); ++sIdx)
+        {
+            auto b = StartSound::renderBuiltIn (44100.0, sIdx);
+            float pk = 0; bool fin = true;
+            for (int c = 0; c < b.getNumChannels(); ++c) for (int i = 0; i < b.getNumSamples(); ++i) { float v = b.getSample (c, i); if (! std::isfinite (v)) fin = false; pk = std::max (pk, std::abs (v)); }
+            expect (fin && pk > 0.1f && pk <= 1.0f, StartSound::builtInNames()[sIdx] + ": hoerbar, nicht uebersteuert (" + juce::String (pk, 2) + ")");
+            expect (b.getNumSamples() > 44100 && b.getNumSamples() < 44100 * 5, StartSound::builtInNames()[sIdx] + ": Laenge 1-5 s");
+        }
+    }
+};
+static ThemeGeneratorTests themeGeneratorTests;

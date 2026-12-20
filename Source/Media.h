@@ -168,7 +168,7 @@ namespace Media
                       + "?background=1&autoplay=1&loop=1&muted=1\" allow=\"autoplay; fullscreen\" frameborder=\"0\"></iframe>";
                 break;
             case Kind::fx:
-                media = HoloFx::markup (fx, o.opacity, o.transparentPage ? 0.9f : 0.55f);
+                { auto pal = HoloFx::paletteFor (source); media = HoloFx::markup (fx, o.opacity, o.transparentPage ? 0.9f : 0.55f, HoloFx::speedOf (source), &pal); }
                 break;
             case Kind::none:
             default: break;
@@ -194,7 +194,7 @@ namespace Media
           << ".bar i{display:block;height:100%;width:0;background:#e4066c;animation:fill " << juce::String (o.progressSeconds, 1) << "s linear forwards}\n"
           << "@keyframes fill{to{width:100%}}\n"
           << ".wm{position:fixed;right:14px;bottom:12px;width:150px;height:26px;background:url(ostlertekker_logo.png) right bottom/contain no-repeat;opacity:.32;pointer-events:none}\n"
-          << (fx != HoloFx::Effect::none ? HoloFx::logoCss (fx) : juce::String())
+          << (fx != HoloFx::Effect::none ? HoloFx::logoCss (fx, HoloFx::paletteFor (source)) : juce::String())
           << "</style></head><body class=\"" << (o.glitch ? "glitch " : "") << (o.mediaAsLogo ? "lgbg" : "") << "\">\n"
           << media << "\n";
         if (o.shade)     h << "<div class=\"shade\"></div>\n";

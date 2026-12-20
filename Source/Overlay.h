@@ -39,6 +39,8 @@ public:
     {
         juce::String source = (mediaSupported() && settings.mediaOn) ? app.overlayMediaSource() : juce::String();
         effect = HoloFx::fromSource (source);
+        fxSpeed = HoloFx::speedOf (source);
+        fxPalette = HoloFx::paletteFor (source);
         bool needTimer = effect != HoloFx::Effect::none || (settings.enabled && settings.flicker);
         if (needTimer) startTimerHz (effect != HoloFx::Effect::none ? 15 : 20); else { stopTimer(); flick = 0.0f; }
         if (effect != HoloFx::Effect::none) renderEffectFrame();
@@ -50,12 +52,12 @@ public:
     {
         constexpr int W = 160, H = 90;
         if (! frame.isValid()) frame = juce::Image (juce::Image::RGB, W, H, false);
-        float T = (float) (juce::Time::getMillisecondCounterHiRes() / 1000.0);
+        float T = (float) (juce::Time::getMillisecondCounterHiRes() / 1000.0) * fxSpeed;
         juce::Image::BitmapData d (frame, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x)
             {
-                auto c = HoloFx::pixel (effect, (float) x / (W - 1), (float) y / (H - 1), T, 0.9f);
+                auto c = HoloFx::pixel (effect, fxPalette, (float) x / (W - 1), (float) y / (H - 1), T, 0.9f);
                 d.setPixelColour (x, y, juce::Colour (HoloFx::byte (c.r), HoloFx::byte (c.g), HoloFx::byte (c.b)));
             }
     }
@@ -135,6 +137,8 @@ private:
     AppSettings& app;
     OverlaySettings& settings;
     HoloFx::Effect effect = HoloFx::Effect::none;
+    float fxSpeed = 1.0f;
+    std::vector<HoloFx::Rgb> fxPalette;
     juce::Image frame;
     juce::Random rnd;
     float flick = 0.0f;
