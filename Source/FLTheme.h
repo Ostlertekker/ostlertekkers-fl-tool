@@ -27,6 +27,10 @@ struct FLTheme
     // 5 Video/GIF-Datei, 6 Link (YouTube, Vimeo, Giphy, direkte mp4/gif-Links), 7 Multichrome, 8 Holo Galaxy, 9 Liquid Glass
     int backgroundSource = 0;
     juce::File backgroundImage;
+    // Eigenes FL-Startbild (ersetzt das FL-Studio-Logo beim Start). Steht im Theme als "SplashAnim=<Frames>-<Datei>":
+    // ein waagerechter Streifen aus gleich breiten Einzelbildern (so machen es die Themes von Image-Line).
+    bool flSplashOn = false;
+    juce::File flSplashImage;
     juce::String backgroundMediaFile, backgroundLink;
 
     bool hasMovingBackground() const { return backgroundMediaSource().isNotEmpty(); }
@@ -143,7 +147,7 @@ struct FLTheme
     }
 
     // ---------- Datei schreiben
-    juce::String toFileText (const juce::String& backgroundPath, const juce::String& htmlPath = {}) const
+    juce::String toFileText (const juce::String& backgroundPath, const juce::String& htmlPath = {}, const juce::String& splashAnim = {}) const
     {
         juce::StringArray l;
         auto add = [&l] (const char* k, const juce::String& v) { l.add (juce::String (k) + "=" + v); };
@@ -180,6 +184,7 @@ struct FLTheme
         add ("BackMode", "2");                         // 2 = Bild (wie in echten Themes)
         add ("BackPicFilename", backgroundPath);
         add ("BackHTMLFileName", htmlPath.isNotEmpty() ? htmlPath : juce::String ("Default.txt"));
+        if (splashAnim.isNotEmpty()) add ("SplashAnim", splashAnim);
         add ("BackColor", encode (backColour, true));
         return l.joinIntoString ("\r\n") + "\r\n";
     }
@@ -229,6 +234,8 @@ struct FLTheme
         p.setValue ("theme.bgImage", backgroundImage.getFullPathName());
         p.setValue ("theme.bgMedia", backgroundMediaFile);
         p.setValue ("theme.bgLink", backgroundLink);
+        p.setValue ("theme.flSplashOn", flSplashOn);
+        p.setValue ("theme.flSplashImage", flSplashImage.getFullPathName());
     }
 
     void load (juce::PropertiesFile& p)
@@ -240,6 +247,45 @@ struct FLTheme
         backgroundImage = juce::File (p.getValue ("theme.bgImage"));
         backgroundMediaFile = p.getValue ("theme.bgMedia");
         backgroundLink = p.getValue ("theme.bgLink");
+        flSplashOn = p.getBoolValue ("theme.flSplashOn", false);
+        flSplashImage = juce::File (p.getValue ("theme.flSplashImage"));
+    }
+
+    bool usesOwnFLSplash() const { return flSplashOn && flSplashImage.existsAsFile(); }
+
+    // Groesse eines Einzelbilds: das Bild wird proportional in diesen Rahmen eingepasst (wie die Image-Line-Themes,
+    // deren Startbilder etwa 400 x 570 bzw. 800 x 400 Pixel gross sind).
+    static constexpr int splashMaxW = 800, splashMaxH = 570, splashFrames = 24;
+
+    // Baut den Startbild-Streifen: jedes Bild (PNG, JPG, GIF – erstes Bild) wird automatisch skaliert und
+    // in splashFrames Schritten weich eingeblendet (leicht wachsend). Durchsichtige Bereiche bleiben durchsichtig.
+    static juce::Image makeSplashStrip (const juce::File& source, int& frameW, int& frameH)
+    {
+        auto img = juce::ImageFileFormat::loadFrom (source);
+        if (! img.isValid()) return {};
+        img = img.convertedToFormat (juce::Image::ARGB);
+        double scale = std::min ({ 1.0 * splashMaxW / img.getWidth(), 1.0 * splashMaxH / img.getHeight(), 4.0 });
+        frameW = std::max (16, juce::roundToInt (img.getWidth() * scale));
+        frameH = std::max (16, juce::roundToInt (img.getHeight() * scale));
+        // hochwertig verkleinern: in Schritten halbieren, dann auf Endgroesse
+        auto scaled = img;
+        while (scaled.getWidth() / 2 >= frameW && scaled.getHeight() / 2 >= frameH)
+            scaled = scaled.rescaled (scaled.getWidth() / 2, scaled.getHeight() / 2, juce::Graphics::highResamplingQuality);
+        scaled = scaled.rescaled (frameW, frameH, juce::Graphics::highResamplingQuality);
+        juce::Image strip (juce::Image::ARGB, frameW * splashFrames, frameH, true);
+        juce::Graphics g (strip);
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        for (int f = 0; f < splashFrames; ++f)
+        {
+            float t = (float) f / (splashFrames - 1);
+            float ease = 1.0f - std::pow (1.0f - t, 3.0f);
+            float z = 0.9f + 0.1f * ease;
+            auto dst = juce::Rectangle<float> ((float) f * frameW, 0, (float) frameW, (float) frameH)
+                           .withSizeKeepingCentre (frameW * z, frameH * z);
+            g.setOpacity (ease);
+            g.drawImage (scaled, dst);
+        }
+        return strip;
     }
 
     // ---------- Installieren
@@ -385,15 +431,28 @@ struct FLTheme
             if (out.openedOk()) jpg.writeImageToStream (badge, out);
         }
 
+        // Eigenes FL-Startbild
+        juce::String splashAnim;
+        auto splashFile = dir.getChildFile (stem + "_Startbild.png");
+        if (usesOwnFLSplash())
+        {
+            int fw = 0, fh = 0;
+            auto strip = makeSplashStrip (flSplashImage, fw, fh);
+            if (! strip.isValid()) return juce::Result::fail (de ("Startbild konnte nicht gelesen werden: ") + flSplashImage.getFileName());
+            if (! writePng (strip, splashFile)) return juce::Result::fail ("Startbild konnte nicht gespeichert werden.");
+            splashAnim = juce::String (splashFrames) + "-" + splashFile.getFileName();
+        }
+        else splashFile.deleteFile();
+
         juce::MemoryOutputStream content;
         content.writeByte ((char) 0xef); content.writeByte ((char) 0xbb); content.writeByte ((char) 0xbf);   // UTF-8 BOM
         // Bild nur mit Dateinamen eintragen - so wie die Themes von Image-Line (liegt im selben Ordner).
         // HTML-Hintergrund kann nur FL fuer Windows; FL fuer Mac wird davon komplett weiss.
        #if JUCE_WINDOWS
-        content << toFileText (bg.getFileName(), htmlPath);
+        content << toFileText (bg.getFileName(), htmlPath, splashAnim);
        #else
         juce::ignoreUnused (htmlPath);
-        content << toFileText (bg.getFileName(), {});
+        content << toFileText (bg.getFileName(), {}, splashAnim);
        #endif
         auto file = dir.getChildFile (stem + ".flstheme");
         if (! file.replaceWithData (content.getData(), content.getDataSize()))

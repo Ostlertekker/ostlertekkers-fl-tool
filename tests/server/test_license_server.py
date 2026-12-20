@@ -289,5 +289,64 @@ class LicenseServer(unittest.TestCase):
         for k in ["NEW_DEVICE_BLOCKED", "SESSION_OTHER_DEVICE", "LOGIN_FAILED"]: self.assertIn(k, ev)
         self.assertEqual(call("GET", "/api/admin/security")[0], 401)
 
+    def test_29_unrevoke_restores_access(self):
+        name, tok = account()
+        r = new_key(); key, lid = r["key"], r["id"]
+        call("POST", "/api/license/redeem", {"key": key, "device": "dev-a"}, session=tok)
+        call("POST", f"/api/admin/licenses/{lid}/revoke", {"reason": "test"}, admin=True)
+        st, s1 = call("GET", "/api/license/status", session=tok)
+        self.assertNotIn("kickbuilder", s1.get("products", []))
+        st, u = call("POST", f"/api/admin/licenses/{lid}/unrevoke", {}, admin=True)
+        self.assertEqual(st, 200, u)
+        st, s2 = call("GET", "/api/license/status", session=tok)
+        self.assertIn("kickbuilder", s2["products"]); verify(s2["proof"])
+        st, lst = call("GET", "/api/admin/licenses", admin=True)
+        self.assertEqual(next(l for l in lst["licenses"] if l["id"] == lid)["status"], "REDEEMED")
+
+    def test_30_unrevoke_unused_key_is_redeemable_again(self):
+        r = new_key(); lid, key = r["id"], r["key"]
+        call("POST", f"/api/admin/licenses/{lid}/revoke", {}, admin=True)
+        name, tok = account()
+        st, x = call("POST", "/api/license/redeem", {"key": key, "device": "dev-a"}, session=tok, ip=uuid.uuid4().hex)
+        self.assertNotEqual(st, 200)
+        call("POST", f"/api/admin/licenses/{lid}/unrevoke", {}, admin=True)
+        st, x = call("POST", "/api/license/redeem", {"key": key, "device": "dev-a"}, session=tok, ip=uuid.uuid4().hex)
+        self.assertEqual(st, 200, x); self.assertIn("kickbuilder", x["products"])
+
+    def test_31_delete_license_entry(self):
+        r = new_key(); lid = r["id"]
+        st, x = call("POST", f"/api/admin/licenses/{lid}/delete", {}, admin=True)
+        self.assertEqual(st, 200, x)
+        st, lst = call("GET", "/api/admin/licenses", admin=True)
+        self.assertFalse(any(l["id"] == lid for l in lst["licenses"]))
+        name, tok = account(); r2 = new_key()
+        call("POST", "/api/license/redeem", {"key": r2["key"], "device": "dev-a"}, session=tok)
+        st, x = call("POST", f"/api/admin/licenses/{r2['id']}/delete", {}, admin=True)
+        self.assertEqual(st, 409, "aktive Lizenz darf nicht geloescht werden")
+        self.assertEqual(call("POST", f"/api/admin/licenses/{r2['id']}/delete", {})[0], 401, "nur mit Admin-Passwort")
+
+    def test_32_delete_user(self):
+        name, tok = account()
+        r = new_key(); call("POST", "/api/license/redeem", {"key": r["key"], "device": "dev-a"}, session=tok)
+        st, us = call("GET", "/api/admin/users", admin=True)
+        row = next(u for u in us["users"] if u["username"] == name)
+        self.assertEqual(row["active"], 1)
+        st, x = call("POST", "/api/admin/users/delete", {"username": name}, admin=True)
+        self.assertEqual(st, 200, x)
+        st, us = call("GET", "/api/admin/users", admin=True)
+        self.assertFalse(any(u["username"] == name for u in us["users"]))
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[0], 401, "Sitzung des geloeschten Kontos ist ungueltig")
+        self.assertNotEqual(login(name, "geheim-123")[0], 200)
+        st, lst = call("GET", "/api/admin/licenses", admin=True)
+        lic = next(l for l in lst["licenses"] if l["id"] == r["id"])
+        self.assertEqual(lic["status"], "REVOKED"); self.assertIn("gelöscht", lic["admin_note"])
+        # Name ist wieder frei, Lizenz kann entsperrt und neu eingeloest werden
+        st, rr = call("POST", "/api/account/register", {"username": name, "password": "geheim-456", "device": "dev-b"}, ip=uuid.uuid4().hex)
+        self.assertEqual(st, 200, rr)
+        call("POST", f"/api/admin/licenses/{r['id']}/unrevoke", {}, admin=True)
+        st, x = call("POST", "/api/license/redeem", {"key": r["key"], "device": "dev-b"}, session=rr["token"], device="dev-b", ip=uuid.uuid4().hex)
+        self.assertEqual(st, 200, x)
+        self.assertEqual(call("POST", "/api/admin/users/delete", {"username": "gibtesnicht99"}, admin=True)[0], 404)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -403,6 +403,11 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <input id="duser" placeholder="Benutzername" maxlength="24" style="flex:1;min-width:180px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit">
 <button onclick="releaseDevice()">Gerät freigeben</button></div><div id="dnew" class="note"></div>
 <table id="stbl" style="margin-top:8px"></table></div>
+<div class="card" style="margin-top:12px"><h2>Konten</h2>
+<div class="note">Alle Konten mit letzter Aktivität. „Löschen“ entfernt das Konto komplett (Anmeldungen, Gerät, Codes, Ereignisse). Seine Lizenzen bleiben als gesperrte Einträge stehen und können danach entsperrt (wieder einlösbar) oder gelöscht werden.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
+<label class="note"><input type="checkbox" id="uold" onchange="loadUsers()"> nur alte Konten (über 90 Tage inaktiv)</label></div>
+<table id="utbl" style="margin-top:8px"></table></div>
 <p class="note" id="since"></p>
 </main></div>
 <script>
@@ -423,7 +428,8 @@ async function loadLic(){try{
  let t='<tr><th>ID</th><th>Produkt</th><th>Status</th><th>Schlüssel</th><th>Konto</th><th>Erstellt</th><th>Eingelöst</th><th>Notiz</th><th></th></tr>';
  for(const l of L){t+='<tr><td>'+l.id+'</td><td>'+escL(l.product_id)+'</td><td style="text-align:left">'+pillL(l.status)+'</td><td>…'+escL(l.key_hint)+'</td><td>'+escL(l.username||'–')+'</td><td>'+dL(l.created_at)+'</td><td>'+dL(l.redeemed_at)+'</td><td>'+escL(l.admin_note)+'</td><td>'
   +(l.status==='CREATED'?'<button onclick="assignLic('+l.id+')">Zuordnen</button> ':'')
-  +(l.status!=='REVOKED'?'<button onclick="revokeLic('+l.id+')">Sperren</button>':'')+'</td></tr>'}
+  +(l.status!=='REVOKED'?'<button onclick="revokeLic('+l.id+')">Sperren</button>':'<button class="hot" onclick="unrevokeLic('+l.id+')">Entsperren</button> ')
+  +(l.status!=='REDEEMED'?'<button onclick="deleteLic('+l.id+')">Löschen</button>':'')+'</td></tr>'}
  document.getElementById('ltbl').innerHTML=L.length?t:'<tr><td class="note">Noch keine Lizenzen.</td></tr>';
  const a=await api('/api/admin/audit');document.getElementById('laudit').innerHTML=(a.entries||[]).map(e=>dL(e.timestamp)+' · Lizenz '+escL(e.license_id)+' · '+escL(e.action)+' · '+escL(e.admin_id)+' '+escL(e.metadata||'')).join('<br>')||'–';
 }catch(e){}}
@@ -448,9 +454,22 @@ async function resetCode(){const username=document.getElementById('ruser').value
  document.getElementById('ruser').value='';loadLic()}
 async function revokeLic(id){if(!confirm('Lizenz '+id+' sperren? Der Käufer verliert den Zugriff.'))return;const reason=prompt('Grund (optional):')||'';
  await api('/api/admin/licenses/'+id+'/revoke',{method:'POST',body:JSON.stringify({reason})});loadLic()}
+async function unrevokeLic(id){if(!confirm('Sperre von Lizenz '+id+' aufheben? Hat sie ein Konto, bekommt es den Zugriff zurück – sonst ist der Schlüssel wieder einlösbar.'))return;
+ const r=await api('/api/admin/licenses/'+id+'/unrevoke',{method:'POST'});if(!r.ok)alert('Fehler: '+(r.error==='already_owned'?'Das Konto hat das Produkt inzwischen über eine andere Lizenz':r.error));loadLic()}
+async function deleteLic(id){if(!confirm('Eintrag '+id+' endgültig löschen?'))return;
+ const r=await api('/api/admin/licenses/'+id+'/delete',{method:'POST'});if(!r.ok)alert('Fehler: '+(r.error==='still_active'?'Aktive Lizenz – erst sperren':r.error));loadLic()}
+async function loadUsers(){try{const r=await api('/api/admin/users');let U=r.users||[];
+ const old=document.getElementById('uold').checked,lim=Date.now()/1000-90*86400;
+ const last=u=>Math.max(u.last_seen||0,u.last_event||0,u.created_at||0);
+ if(old)U=U.filter(u=>last(u)<lim);
+ let t='<tr><th>Konto</th><th>Erstellt</th><th>Zuletzt aktiv</th><th>Lizenzen</th><th></th></tr>';
+ for(const u of U)t+='<tr><td>'+escL(u.username)+'</td><td>'+dL(u.created_at)+'</td><td>'+dL(last(u))+'</td><td>'+(u.active?'<span style="color:#30d158">aktiv</span>':'–')+' ('+u.licenses+')</td><td><button data-u="'+escL(u.username)+'" onclick="deleteUser(this.dataset.u)">Löschen</button></td></tr>';
+ document.getElementById('utbl').innerHTML=U.length?t:'<tr><td class="note">'+(old?'Keine alten Konten.':'Noch keine Konten.')+'</td></tr>'}catch(e){}}
+async function deleteUser(username){if(!confirm('Konto „'+username+'“ endgültig löschen? Das kann nicht rückgängig gemacht werden.'))return;
+ const r=await api('/api/admin/users/delete',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadUsers();loadLic();loadSec()}
 async function assignLic(id){const username=prompt('Benutzername des Kontos:');if(!username)return;
  const r=await api('/api/admin/licenses/'+id+'/assign',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadLic()}
-async function load(){loadLic();loadSec();
+async function load(){loadLic();loadSec();loadUsers();
  let s;try{s=await api('/api/stats')}catch(e){if(e===401){sessionStorage.removeItem('pw');location.reload()}return}
  const T=s.totals;
  document.getElementById('cards').innerHTML=card('Downloads gesamt',T.all)+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))

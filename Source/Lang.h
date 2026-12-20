@@ -490,6 +490,15 @@ namespace Lang
                 { "Dieser Rechner ist dein Gerät. Ein Konto gehört nur einer Person und gilt auf einem Rechner.", "This computer is your device. An account belongs to one person and works on one computer." },
                 { "Mit einem Konto bleibt deine Lizenz nach Neuinstallation erhalten. Rechnerwechsel mit deinem Wiederherstellungscode.", "With an account your license survives reinstalls. Switch computers with your recovery code." },
                 { "Rechnerwechsel mit Wiederherstellungscode", "Switch computers with your recovery code" },
+                { "FL-Startbild", "FL splash image" },
+                { "Eigenes FL-Startbild", "Own FL splash image" },
+                { "Ersetzt das FL-Studio-Logo beim Start. Dann startet FL direkt – ohne Startbildschirm vom FL Tool.", "Replaces the FL Studio logo at startup. FL then starts directly – without the FL Tool splash screen." },
+                { "PNG, JPG oder GIF – wird automatisch auf die richtige Größe gebracht.", "PNG, JPG or GIF – automatically scaled to the right size." },
+                { "Nach „In FL übernehmen“ in FL einmal dieses Theme wählen (Options → Theme). Beim nächsten FL-Start erscheint dein Bild.", "After “Apply to FL”, select this theme once in FL (Options → Theme). Your image appears the next time FL starts." },
+                { "Startbild wählen", "Choose splash image" },
+                { "Dieses Bild kann nicht gelesen werden.", "This image cannot be read." },
+                { "Startbild konnte nicht gelesen werden: ", "Splash image could not be read: " },
+                { "Startbild konnte nicht gespeichert werden.", "Splash image could not be saved." },
             };
             std::unordered_map<juce::String, juce::String, Hash> m;
             for (auto& p : pairs) m[juce::String::fromUTF8 (p[0])] = juce::String::fromUTF8 (p[1]);

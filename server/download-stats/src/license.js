@@ -18,6 +18,10 @@
 //   GET  /api/admin/licenses             Liste
 //   POST /api/admin/licenses             {product, note} -> {key} (Schluessel wird NUR hier einmal gezeigt)
 //   POST /api/admin/licenses/<id>/revoke {reason}
+//   POST /api/admin/licenses/<id>/unrevoke            (Sperre aufheben)
+//   POST /api/admin/licenses/<id>/delete              (Eintrag loeschen, nicht bei aktiven Lizenzen)
+//   GET  /api/admin/users                             (Konten mit letzter Aktivitaet)
+//   POST /api/admin/users/delete {username}           (Konto loeschen)
 //   POST /api/admin/licenses/<id>/assign {username}       (nur noch nicht eingeloeste)
 //   GET  /api/admin/audit                Protokoll
 //   POST /api/admin/users/reset          {username} -> {code}  Reset-Code fuer ein Konto (48 h, einmalig)
@@ -484,6 +488,78 @@ async function adminRevoke(request, env, id) {
   return reply({ ok: true });
 }
 
+// Gesperrte Lizenz wieder freigeben: war sie einem Konto zugeordnet, bekommt dieses Konto den Zugriff zurueck,
+// sonst ist der Schluessel wieder einloesbar.
+async function adminUnrevoke(env, id) {
+  const lic = await env.DB.prepare("SELECT l.id, l.status, l.user_id, l.product_id, u.id AS uid FROM licenses l LEFT JOIN users u ON u.id = l.user_id WHERE l.id = ?").bind(id).first();
+  if (!lic) return fail("not_found", 404);
+  if (lic.status !== "REVOKED") return reply({ ok: true });
+  const t = now();
+  if (lic.uid) {
+    if ((await productsOf(env, lic.uid)).includes(lic.product_id)) return fail("already_owned", 409);   // hat das Produkt inzwischen anders
+    await env.DB.batch([
+      env.DB.prepare("UPDATE licenses SET status = 'REDEEMED', revoked_at = NULL WHERE id = ?").bind(id),
+      env.DB.prepare("UPDATE user_entitlements SET status = 'ACTIVE' WHERE license_id = ?").bind(id),
+      env.DB.prepare(`INSERT INTO user_entitlements (user_id, product_id, license_id, granted_at)
+                      SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM user_entitlements WHERE license_id = ?)`).bind(lic.uid, lic.product_id, id, t, id),
+    ]);
+  } else {
+    await env.DB.prepare("UPDATE licenses SET status = 'CREATED', revoked_at = NULL, user_id = NULL, redeemed_at = NULL WHERE id = ?").bind(id).run();
+  }
+  await audit(env, id, "admin", "UNREVOKE", { to: lic.uid ? "REDEEMED" : "CREATED" });
+  return reply({ ok: true });
+}
+
+// Eintrag aus der Liste loeschen (nur gesperrte oder nie eingeloeste Schluessel)
+async function adminDeleteLicense(env, id) {
+  const lic = await env.DB.prepare("SELECT id, status FROM licenses WHERE id = ?").bind(id).first();
+  if (!lic) return fail("not_found", 404);
+  if (lic.status === "REDEEMED") return fail("still_active", 409);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM user_entitlements WHERE license_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM license_audit_logs WHERE license_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM licenses WHERE id = ?").bind(id),
+  ]);
+  await audit(env, null, "admin", "DELETE_LICENSE", { id, status: lic.status });
+  return reply({ ok: true });
+}
+
+// Konten fuer das Dashboard (mit letzter Aktivitaet)
+async function adminUsers(env) {
+  return (await env.DB.prepare(
+    `SELECT u.id, u.username, u.created_at, u.disabled,
+            (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
+            (SELECT MAX(at) FROM security_events e WHERE e.user_id = u.id) AS last_event,
+            (SELECT COUNT(*) FROM user_entitlements x WHERE x.user_id = u.id AND x.status = 'ACTIVE') AS active,
+            (SELECT COUNT(*) FROM licenses l WHERE l.user_id = u.id) AS licenses
+       FROM users u ORDER BY u.id DESC LIMIT 1000`).all()).results;
+}
+
+// Konto komplett loeschen: Anmeldungen, Geraete, Codes, Ereignisse und Freischaltungen.
+// Lizenzen des Kontos bleiben als gesperrte Eintraege in der Liste (Notiz "Konto geloescht"), damit nichts verloren geht.
+async function adminDeleteUser(request, env) {
+  const body = (await readJson(request)) || {};
+  const username = String(body.username || "").trim().toLowerCase();
+  const user = await env.DB.prepare("SELECT id, username FROM users WHERE username = ?").bind(username).first();
+  if (!user) return fail("user_not_found", 404);
+  const t = now(), id = user.id;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM session_seen WHERE token_hash IN (SELECT token_hash FROM sessions WHERE user_id = ?)").bind(id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM devices WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM device_tickets WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM recovery_codes WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM security_events WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM user_entitlements WHERE user_id = ?").bind(id),
+    env.DB.prepare(`UPDATE licenses SET status = CASE WHEN status = 'CREATED' THEN 'CREATED' ELSE 'REVOKED' END,
+                    revoked_at = CASE WHEN status = 'CREATED' THEN revoked_at ELSE ? END, user_id = NULL,
+                    admin_note = TRIM(COALESCE(admin_note, '') || ' (Konto ' || ? || ' gelöscht)') WHERE user_id = ?`).bind(t, user.username, id),
+    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id),
+  ]);
+  await audit(env, null, "admin", "DELETE_USER", { username: user.username });
+  return reply({ ok: true, username: user.username });
+}
+
 async function adminAssign(request, env, id) {
   const body = (await readJson(request)) || {};
   const username = String(body.username || "").trim().toLowerCase();
@@ -536,8 +612,16 @@ export async function handleLicense(request, env, path, isAdmin) {
     if (!(await isAdmin(request, env))) return fail("not_admin", 401);
     if (path === "/api/admin/licenses" && request.method === "GET") return reply({ ok: true, licenses: await adminList(env) });
     if (path === "/api/admin/licenses" && post) return adminCreate(request, env);
-    const m = path.match(/^\/api\/admin\/licenses\/(\d+)\/(revoke|assign)$/);
-    if (m && post) return m[2] === "revoke" ? adminRevoke(request, env, Number(m[1])) : adminAssign(request, env, Number(m[1]));
+    const m = path.match(/^\/api\/admin\/licenses\/(\d+)\/(revoke|assign|unrevoke|delete)$/);
+    if (m && post) {
+      const id = Number(m[1]);
+      if (m[2] === "revoke") return adminRevoke(request, env, id);
+      if (m[2] === "unrevoke") return adminUnrevoke(env, id);
+      if (m[2] === "delete") return adminDeleteLicense(env, id);
+      return adminAssign(request, env, id);
+    }
+    if (path === "/api/admin/users" && request.method === "GET") return reply({ ok: true, users: await adminUsers(env) });
+    if (path === "/api/admin/users/delete" && post) return adminDeleteUser(request, env);
     if (path === "/api/admin/users/reset" && post) return adminResetCode(request, env);
     if (path === "/api/admin/users/device" && post) return adminReleaseDevice(request, env);
     if (path === "/api/admin/security")

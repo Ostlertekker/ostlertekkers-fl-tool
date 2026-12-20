@@ -9,6 +9,7 @@
 #include "../../Source/Report.h"
 #include "../../Source/Lang.h"
 #include "../../Source/License.h"
+#include "../../Source/FLTheme.h"
 #include "LicenseFixtures.h"
 
 struct VersionTests : juce::UnitTest
@@ -330,6 +331,51 @@ static SetupShareTests t4;
 static ReportTests t5;
 static LangTests t6;
 static LicenseTests t7;
+
+
+struct FLSplashTests : juce::UnitTest
+{
+    FLSplashTests() : juce::UnitTest ("FL-Startbild", "OTFL") {}
+    void runTest() override
+    {
+        beginTest ("Jedes Bild wird automatisch passend skaliert");
+        auto tmp = juce::File::createTempFile ("splash");
+        tmp.createDirectory();
+        auto make = [&] (int w, int h, const char* name)
+        {
+            juce::Image im (juce::Image::ARGB, w, h, true);
+            juce::Graphics g (im); g.fillAll (juce::Colours::orange);
+            auto f = tmp.getChildFile (name);
+            juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o);
+            return f;
+        };
+        int fw = 0, fh = 0;
+        auto strip = FLTheme::makeSplashStrip (make (4000, 2000, "gross.png"), fw, fh);
+        expect (strip.isValid() && fw == 800 && fh == 400, "Breitbild wird auf 800 x 400 verkleinert");
+        expectEquals (strip.getWidth(), fw * FLTheme::splashFrames);
+        strip = FLTheme::makeSplashStrip (make (300, 1200, "hoch.png"), fw, fh);
+        expect (fh == FLTheme::splashMaxH && std::abs (fw - 143) <= 1, "Hochformat passt in die Hoehe");
+        strip = FLTheme::makeSplashStrip (make (100, 100, "klein.png"), fw, fh);
+        expect (fw == 400 && fh == 400, "Kleines Bild wird vergroessert (max. 4x)");
+        expect (! FLTheme::makeSplashStrip (tmp.getChildFile ("fehlt.png"), fw, fh).isValid());
+        // erstes Bild durchsichtig, letztes deckend
+        strip = FLTheme::makeSplashStrip (make (800, 400, "voll.png"), fw, fh);
+        expect (strip.getPixelAt (fw / 2, fh / 2).getAlpha() < 10, "Einblenden beginnt unsichtbar");
+        expect (strip.getPixelAt ((FLTheme::splashFrames - 1) * fw + fw / 2, fh / 2).getAlpha() > 245, "Endet voll sichtbar");
+
+        beginTest ("Theme-Datei bekommt SplashAnim");
+        FLTheme t;
+        t.flSplashOn = true; t.flSplashImage = tmp.getChildFile ("gross.png");
+        auto text = t.toFileText ("bg.png", {}, juce::String (FLTheme::splashFrames) + "-Test_Startbild.png");
+        expect (text.contains ("SplashAnim=24-Test_Startbild.png\r\n"));
+        expect (! FLTheme().toFileText ("bg.png").contains ("SplashAnim"), "Ohne eigenes Startbild keine SplashAnim-Zeile");
+        expect (t.usesOwnFLSplash());
+        t.flSplashImage = tmp.getChildFile ("fehlt.png");
+        expect (! t.usesOwnFLSplash(), "Fehlende Datei = normales Verhalten (Startbildschirm vom FL Tool)");
+        tmp.deleteRecursively();
+    }
+};
+static FLSplashTests flSplashTests;
 
 int main()
 {

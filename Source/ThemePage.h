@@ -375,6 +375,12 @@ public:
         bgLinkRow = bg.add ("Link", Media::supportedLinksText(), &bgLink, 0);
         bgNoteRow = bg.add ("Hinweis", {}, nullptr, 0);
 
+        // --- FL-Startbild
+        auto& spl = form.section ("FL-Startbild");
+        spl.add ("Eigenes FL-Startbild", de ("Ersetzt das FL-Studio-Logo beim Start. Dann startet FL direkt – ohne Startbildschirm vom FL Tool."), &splashOn, 44);
+        splashRow = spl.add ("Bild", de ("PNG, JPG oder GIF – wird automatisch auf die richtige Größe gebracht."), &splashFile, 300);
+        splashNote = spl.add ("Hinweis", de ("Nach „In FL übernehmen“ in FL einmal dieses Theme wählen (Options → Theme). Beim nächsten FL-Start erscheint dein Bild."), nullptr, 0);
+
         // --- Erweitert
         auto& adv = form.section ("Erweitert");
         adv.add ("Alle Einstellungen zeigen", "Meter, Wellenformen, Raster, einzelne Farben, Light Mode.", &showAll, 44);
@@ -435,6 +441,13 @@ public:
         bgLink.onTextChange = [this] { settings.theme.backgroundLink = bgLink.getText().trim(); Media::markLink (bgLink); changed(); };
 
         showAll.onClick = [this] { refreshAll(); };
+        splashOn.onClick = [this]
+        {
+            settings.theme.flSplashOn = splashOn.getToggleState();
+            if (settings.theme.flSplashOn && ! settings.theme.flSplashImage.existsAsFile()) pickSplash();
+            refreshAll(); changed (false);
+        };
+        splashFile.button.onClick = [this] { pickSplash(); };
         install.onClick = [this] { installNow(); };
         templateBtn.setButtonText (de ("Hinzufügen …"));
         templateBtn.onClick = [this] { installTemplate(); };
@@ -493,6 +506,10 @@ private:
         accent->repaint(); second->repaint(); textCol->repaint();
         controls.refresh();
         advancedRow->setVisible (showAll.getToggleState());
+        splashOn.setToggleState (t.flSplashOn, juce::dontSendNotification);
+        splashRow->setVisible (t.flSplashOn);
+        splashNote->setVisible (t.flSplashOn);
+        splashFile.name.setText (t.flSplashImage.existsAsFile() ? t.flSplashImage.getFileName() : juce::String ("Kein Bild"), juce::dontSendNotification);
         preview.refreshBackground();
         updateAdvancedHeight();
     }
@@ -555,6 +572,30 @@ private:
             });
     }
 
+    void pickSplash()
+    {
+        chooser = std::make_unique<juce::FileChooser> (de ("Startbild wählen"), juce::File::getSpecialLocation (juce::File::userPicturesDirectory),
+                                                       "*.png;*.jpg;*.jpeg;*.gif");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                if (fc.getResult().existsAsFile())
+                {
+                    if (! juce::ImageFileFormat::loadFrom (fc.getResult()).isValid())
+                    {
+                        status.setColour (juce::Label::textColourId, Theme::warn);
+                        status.setText (de ("Dieses Bild kann nicht gelesen werden."), juce::dontSendNotification);
+                        return;
+                    }
+                    settings.theme.flSplashImage = fc.getResult();
+                    settings.theme.flSplashOn = true;
+                }
+                else if (! settings.theme.flSplashImage.existsAsFile()) settings.theme.flSplashOn = false;
+                refreshAll();
+                changed (false);
+            });
+    }
+
     void loadTheme()
     {
         chooser = std::make_unique<juce::FileChooser> (de ("Theme öffnen"), FLTheme::themeFolder(), "*.flstheme");
@@ -598,10 +639,10 @@ private:
     juce::TextButton loadBtn, install, templateBtn;
     std::unique_ptr<SwatchButton> accent, second, textCol;
     juce::Slider lightness, contrast;
-    Ui::FilePickRow bgFile;
-    juce::ToggleButton showAll;
+    Ui::FilePickRow bgFile, splashFile;
+    juce::ToggleButton showAll, splashOn;
     juce::Label hint, status;
-    Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr;
+    Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr, *splashRow = nullptr, *splashNote = nullptr;
     bool pendingBackground = false, presetDirty = false;
     std::unique_ptr<juce::FileChooser> chooser;
 };

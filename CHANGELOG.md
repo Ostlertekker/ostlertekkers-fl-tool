@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.29 – Eigenes FL-Startbild, Admin: Entsperren und Konten löschen
+- **FL-Design → FL-Startbild:** eigenes Bild (PNG, JPG, GIF) statt des FL-Studio-Logos beim Start. Das Tool
+  skaliert jedes Bild automatisch auf die passende Größe und blendet es weich ein (als `SplashAnim` im Theme,
+  so wie die Themes von Image-Line). Ist es eingeschaltet, startet FL direkt – ohne Startbildschirm vom FL Tool.
+  In FL einmal das Theme wählen (Options → Theme).
+- **Admin-Dashboard:** gesperrte Lizenzen lassen sich wieder **entsperren** (das Konto bekommt den Zugriff zurück,
+  ein unbenutzter Schlüssel ist wieder einlösbar). Neuer Bereich **Konten** mit letzter Aktivität, Filter
+  „nur alte Konten“ und **Löschen**. Gesperrte oder unbenutzte Lizenz-Einträge lassen sich löschen.
+
 ## 2.0.28 – KICK PRO: FX-Rack, freie Kick-Form, iOS-Design
 - **FX-Rack** im Reiter FX: links die Kette (Reihenfolge, an/aus, entfernen, „+ Modul“), rechts die Module mit
   eigener Anzeige, Presets, Kopie, an/aus und OUT-Pegel: **Equalizer** (Punkte ziehen, Mausrad = Güte,

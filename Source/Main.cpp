@@ -129,6 +129,14 @@ private:
                 size = { juce::roundToInt (d->totalArea.getWidth() * d->scale), juce::roundToInt (d->totalArea.getHeight() * d->scale) };
             settings->theme.install (size);
         }
+        // Eigenes FL-Startbild aktiv: kein Startbildschirm vom FL Tool, FL zeigt sein (eigenes) Startbild selbst
+        if (settings->theme.usesOwnFLSplash())
+        {
+            if (window != nullptr) window->setVisible (false);
+            FLLocator::launch (settings->flPath);
+            afterFLStarted();
+            return;
+        }
         showSplash (true);
     }
 
