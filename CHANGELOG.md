@@ -2,6 +2,12 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.26 – KICK PRO: Wellenform zum Ziehen
+- In der großen Wellenform liegen jetzt Griffe, die du mit der Maus ziehst – die Kick wird sofort neu berechnet:
+  **START** (hoch/runter: Starttonhöhe), **DROP** (links/rechts: Drop-Zeit, hoch/runter: Grundton) und
+  **LÄNGE** (links/rechts: Länge der Kick). Die violette Linie zeigt den Pitch-Verlauf.
+- Doppelklick auf einen Griff setzt ihn zurück, Cmd/Strg+Z macht jedes Ziehen rückgängig.
+
 ## 2.0.25 – KICK PRO: Serum & Vital (SYNTH-Seite)
 - **Serum und Vital lesen:** Vital-Presets (.vital), Serum-1-Presets (.fxp), Serum-2-Presets (.SerumPreset) und
   Wavetables (.wav) öffnen oder auf die Seite ziehen. Gelesen werden Name, Autor, Wavetable des aktiven Oszillators,
