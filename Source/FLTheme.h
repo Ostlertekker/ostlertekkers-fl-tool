@@ -276,7 +276,9 @@ struct FLTheme
         grid ("PR", pianoRoll);
         grid ("PL", playlist);
         grid ("EE", eventEditor);
-        add ("BackMode", "2");                         // 2 = Bild (wie in echten Themes)
+        // BackMode wie in den Themes von Image-Line (FL Studio 2026 geprueft): 0 = Bild (BackPicFilename),
+        // 2 = dynamischer Hintergrund / HTML-Dokument (BackHTMLFileName). Bewegt = HTML, sonst das Bild.
+        add ("BackMode", htmlPath.isNotEmpty() ? "2" : "0");
         add ("BackPicFilename", backgroundPath);
         add ("BackHTMLFileName", htmlPath.isNotEmpty() ? htmlPath : juce::String ("Default.txt"));
         if (splashAnim.isNotEmpty()) add ("SplashAnim", splashAnim);
@@ -767,13 +769,8 @@ struct FLTheme
         juce::MemoryOutputStream content;
         content.writeByte ((char) 0xef); content.writeByte ((char) 0xbb); content.writeByte ((char) 0xbf);   // UTF-8 BOM
         // Bild nur mit Dateinamen eintragen - so wie die Themes von Image-Line (liegt im selben Ordner).
-        // HTML-Hintergrund kann nur FL fuer Windows; FL fuer Mac wird davon komplett weiss.
-       #if JUCE_WINDOWS
+        // HTML mit vollem Pfad (FL fuer Windows und FL 2026 fuer Mac: "Set dynamic wallpaper / HTML document")
         content << toFileText (bg.getFileName(), htmlPath, splashAnim);
-       #else
-        juce::ignoreUnused (htmlPath);
-        content << toFileText (bg.getFileName(), {}, splashAnim);
-       #endif
         auto file = dir.getChildFile (stem + ".flstheme");
         if (! file.replaceWithData (content.getData(), content.getDataSize()))
             return juce::Result::fail ("Theme-Datei konnte nicht geschrieben werden.");

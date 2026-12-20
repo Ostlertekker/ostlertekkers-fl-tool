@@ -486,6 +486,34 @@ struct ThemeGeneratorTests : juce::UnitTest
             expect (back.selected == t.selected && back.meters[5] == t.meters[5], t.name + ": Datei hin und zurueck");
         }
 
+        beginTest ("Theme-Datei: Bild = BackMode 0, animiert = BackMode 2 mit HTML (wie FL 2026)");
+        {
+            auto t = FLTheme::preset (0);
+            expect (t.toFileText ("bg.png").contains ("BackMode=0\r\n"), "Bild-Hintergrund");
+            auto txt = t.toFileText ("bg.png", "/x/OT_Hintergrund/index.html");
+            expect (txt.contains ("BackMode=2\r\n") && txt.contains ("BackHTMLFileName=/x/OT_Hintergrund/index.html\r\n"), "HTML-Hintergrund");
+        }
+       #if JUCE_LINUX
+        beginTest ("Installieren: animiertes Theme schreibt HTML-Animation und traegt sie ein");
+        {
+            auto home = juce::File::createTempFile ("home"); home.createDirectory();
+            auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+            setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+            auto t = FLTheme::preset (11);
+            auto r = t.install ({ 640, 360 });
+            expect (r.wasOk(), r.getErrorMessage());
+            auto dir = FLTheme::themeFolder();
+            auto theme = dir.getChildFile (t.fileStem() + ".flstheme").loadFileAsString();
+            auto html = dir.getChildFile (t.fileStem() + "_Hintergrund/index.html");
+            expect (html.existsAsFile() && html.loadFileAsString().contains ("MODE=5"), "index.html mit Tunnel-Animation");
+            expect (theme.contains ("BackMode=2") && theme.contains ("BackHTMLFileName=" + html.getFullPathName()), "Theme zeigt auf die Animation");
+            expect (theme.contains ("SplashAnim=24-"), "Bootlogo eingetragen");
+            expect (dir.getChildFile (t.fileStem() + "_Startbild.png").existsAsFile());
+            setenv ("HOME", oldHome.toRawUTF8(), 1);
+            home.deleteRecursively();
+        }
+       #endif
+
         beginTest ("Zufalls-Themes");
         for (int k = 0; k < 20; ++k)
         {

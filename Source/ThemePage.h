@@ -396,7 +396,7 @@ public:
         soundBox.addItem ("Aus", AppSettings::soundChoiceOff + 1);
         snd.add ("Sound", {}, &soundBox, 240);
         soundFileRow = snd.add ("Datei", "WAV, AIFF, FLAC, OGG oder MP3", &soundFile, 300);
-        soundPlayRow = snd.add ("Probehören", {}, &soundPlay, 140);
+        soundPlayRow = snd.add (de ("Probehören"), {}, &soundPlay, 140);
 
         // --- Erweitert
         auto& adv = form.section ("Erweitert");
@@ -543,12 +543,9 @@ private:
         fxSpeed.setValue (t.fxSpeed, juce::dontSendNotification);
         fxColours.setToggleState (t.fxThemeColours, juce::dontSendNotification);
         bool fx = settings.theme.effect() != HoloFx::Effect::none;
-       #if JUCE_WINDOWS
-        bgNoteRow->setDescription (de ("In FL: View → Background → Set dynamic wallpaper / HTML document → die index.html aus dem Theme-Ordner wählen."));
-       #else
-        bgNoteRow->setDescription (fx ? de ("FL für Mac zeigt hier ein Standbild. Bewegt über FL: „Über FL“ → Effekt einblenden.")
-                                      : de ("FL für Mac zeigt hier ein Standbild. Das Video läuft im Startbildschirm."));
-       #endif
+        juce::ignoreUnused (fx);
+        bgNoteRow->setDescription (de ("Läuft animiert direkt in FL. Nach „In FL übernehmen“ in FL einmal das Theme wählen (Options → Theme). "
+                                       "Falls FL noch das alte Bild zeigt: View → Background → Set dynamic wallpaper / HTML document → index.html im Theme-Ordner."));
         hint.setText (de ("Danach in FL: Options → Theme settings → Theme anklicken → Accept.\n"
                           "Nach Änderungen dort einmal neu anklicken."), juce::dontSendNotification);
         accent->repaint(); second->repaint(); textCol->repaint();

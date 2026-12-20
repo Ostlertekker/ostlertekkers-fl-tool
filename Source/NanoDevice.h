@@ -45,8 +45,18 @@ public:
     std::function<juce::String (int)> functionText;     // "was macht die Taste" (setzt die Seite)
     void textChanged()           { textShift = 0.0; }
 
+    static juce::String showName (const juce::String& mode, bool opening)
+    {
+        if (mode == "MITTE") return opening ? de ("Licht wächst aus der Mitte") : de ("Lichter treffen sich in der Mitte");
+        if (mode == "DIMMEN") return opening ? de ("alle langsam heller") : de ("alle langsam dunkler");
+        if (mode == "FUNKELN") return opening ? de ("funkelnd an") : de ("funkelnd aus");
+        return mode;
+    }
+
     juce::String caption() const
     {
+        if (view == View::intro && settings.introMode != "TEXT") return de ("Beim Start von FL: ") + showName (settings.introMode, true);
+        if (view == View::outro && settings.outroMode != "TV") return de ("Beim Schließen von FL: ") + showName (settings.outroMode, false);
         if (view == View::intro) return "Intro: " + Nano::cleanText (settings.introText);
         if (view == View::text) return "Laufschrift: \"" + Nano::cleanText (settings.text) + "\"";
         if (view == View::outro) return Lang::tr (de ("Beim Schließen von FL: wie ein alter Fernseher"));
@@ -407,6 +417,18 @@ public:
                 hwLevel[i] = levelFor (i, beats);
                 ledLevel[i] = hwLevel[i] * (i == focusIndex ? 1.0f : 0.55f);
             }
+            return;
+        }
+
+        if ((view == View::outro && settings.outroMode != "TV") || (view == View::intro && settings.introMode != "TEXT"))
+        {
+            bool opening = view == View::intro;
+            double dur = opening ? settings.introSeconds : settings.outroSeconds;
+            double t = std::fmod (clockSeconds - (opening ? introStart : outroStart), dur + 1.2);
+            float x = (float) juce::jlimit (0.0, 1.0, t / dur);
+            for (int row = 0; row < 3; ++row)
+                for (int col = 0; col < 13; ++col)
+                    setField (row, col, Nano::showLevel (opening ? settings.introMode : settings.outroMode, opening, row, col, x));
             return;
         }
 

@@ -76,6 +76,21 @@ FADE_BEATS = 16
 # Lichtshow beim Start und beim Beenden von FL (ein Tastendruck bricht das Intro ab)
 INTRO = True
 OUTRO = True
+# Art der Lichtshow:
+#   "MITTE"    Start: Licht waechst aus der Mitte nach aussen.  Ende: alle Lichter gehen ganz
+#              langsam von aussen nach innen aus und treffen sich in der Mitte
+#   "DIMMEN"   alle zusammen ganz langsam heller / dunkler
+#   "FUNKELN"  die LEDs gehen einzeln funkelnd an / aus
+#   "TEXT"     (nur Start) auffuellen, Laufschrift mit INTRO_TEXT, zweimal blitzen
+#   "TV"       (nur Ende) wie ein alter Roehrenfernseher
+INTRO_MODE = "TEXT"
+OUTRO_MODE = "MITTE"
+INTRO_SECONDS = 4           # Dauer der Lichtshow beim Start (MITTE, DIMMEN, FUNKELN)
+OUTRO_SECONDS = 6           # Dauer beim Beenden (FL wartet so lange mit dem Schliessen)
+
+# Taste ohne Verknuepfung im Modus S: folgt automatisch dem Kanal mit derselben Nummer
+# im Channel Rack (Spalte 1 = Kanal 1 ...), damit Kick, Snare usw. einzeln blinken
+AUTO_CHANNELS = True
 
 # Lauflicht, solange keine Taste aktiv ist. S, M und R sind dabei 3 Bildzeilen,
 # bei GAMING machen links auch CYCLE, REW, FF, STOP, PLAY und RECORD mit.
@@ -120,9 +135,12 @@ MODES = ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T")
 MODE_KEYS = ("CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD")
 LIST_KEYS = ("SOLO", "MUTE", "REC")
 BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
-             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE")
+             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
-               "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4)}
+               "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4), "INTRO_SECONDS": (1, 30),
+               "OUTRO_SECONDS": (1, 30)}
+INTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TEXT")
+OUTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TV")
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
 FN_LIST_KEYS = ("FN_SOLO", "FN_MUTE", "FN_REC")
 FN_KEYS = ("FN_CYCLE", "FN_REW", "FN_FF", "FN_STOP", "FN_PLAY", "FN_RECORD",
@@ -211,6 +229,10 @@ def apply_config(text, target):
             number = min(max(number, low), high)
             target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
                                                  "GAMING_BEATS", "EYE_SECONDS") else number
+        elif key == "INTRO_MODE" and value.upper() in INTRO_MODES:
+            target[key] = value.upper()
+        elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
+            target[key] = value.upper()
         elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", ""):
             target[key] = value.upper()
         elif key in TEXT_KEYS:
@@ -611,6 +633,53 @@ class Intro:
         return dict.fromkeys(CELLS, 1 - ((t - end) % 0.4) / 0.36)
 
 
+class LightShow:
+    """Lichtshow beim Start (opening) und Beenden von FL: MITTE, DIMMEN oder FUNKELN.
+    Die LEDs kennen nur an/aus - Zwischenstufen entstehen durch immer seltener bzw.
+    haeufiger aufblitzen (wie Modus F), so glimmen sie ganz langsam aus."""
+    cut = 0.5
+    pwm = True
+    RATE = 0.05                 # Sekunden pro Aufblitz-Schritt
+
+    def __init__(self, mode, seconds, opening):
+        self.mode, self.duration, self.opening = mode, max(1.0, float(seconds)), opening
+        self.time = 0.0
+        self.done = False
+        far = max(self.distance(cell) for cell in CELLS) or 1.0
+        self.far = far
+        self.seed = {}
+        for row, col in CELLS:
+            h = ((row * 73856093) ^ (col * 19349663)) & 0xFFFF
+            self.seed[(row, col)] = (h % 997) / 997.0
+
+    @staticmethod
+    def distance(cell):
+        row, col = cell
+        centre = (WIDTH - 1) / 2.0
+        return math.sqrt(((col - centre) / centre) ** 2 + ((row - 1) * 0.3) ** 2)
+
+    def level(self, cell, x):
+        """x = 0..1 Fortschritt. Ergebnis 0..1 Helligkeit"""
+        k = x if self.opening else 1.0 - x
+        if self.mode == "DIMMEN":
+            v = k
+        elif self.mode == "FUNKELN":
+            v = clamp((k * 1.5 - self.seed[cell]) / 0.5)
+        else:                   # MITTE: aussen zuerst aus / innen zuerst an - trifft sich in der Mitte
+            d = self.distance(cell) / self.far
+            v = clamp((k * 1.35 - d) / 0.35)
+        return v * v            # wirkt fuer das Auge gleichmaessiger
+
+    def levels(self, seconds, beats):
+        self.time += seconds
+        x = min(self.time / self.duration, 1.0)
+        if self.opening:
+            self.done = self.time >= self.duration + 0.6       # kurz voll stehen lassen
+        else:
+            self.done = self.time >= self.duration
+        return dict((cell, self.level(cell, x)) for cell in CELLS)
+
+
 class Clock:
     """Durchlaufender Schlagzaehler, rastet sanft auf den Takt von FL ein"""
     def __init__(self):
@@ -666,11 +735,14 @@ class Engine:
                 button.fade(beats, now)
             return
         light = self.scene.levels(seconds, step)
+        pwm = getattr(self.scene, "pwm", False)
         for button in buttons.values():
             if button.mode == "E":
                 button.send(0)
             elif button in self.forced or button.mode == "C":
                 button.send(127)
+            elif pwm:
+                button.glimmer(light.get((button.row, button.column), 0), now)
             else:
                 lit = light.get((button.row, button.column), 0) > self.scene.cut
                 button.send(127 if lit else 0)
@@ -845,6 +917,29 @@ setup = Setup()
 
 
 def play_outro():
+    """Lichtshow beim Beenden von FL (blockiert so lange, wie eingestellt)"""
+    if OUTRO_MODE == "TV":
+        play_outro_tv()
+        return
+    show = LightShow(OUTRO_MODE, OUTRO_SECONDS, False)
+    group = [b for b in buttons.values() if b.mode != "E" and b.row is not None]
+    for b in group:
+        b.charge, b.fade_at = 0.0, 0.0
+    start = last = time.perf_counter()
+    while True:
+        now = time.perf_counter()
+        light = show.levels(now - last, 0.0)
+        last = now
+        for b in group:
+            b.glimmer(light.get((b.row, b.column), 0), now)
+        if show.done or now - start > 31:
+            break
+        time.sleep(0.01)
+    for b in group:
+        b.send(0)
+
+
+def play_outro_tv():
     """Wie ein alter Roehrenfernseher beim Ausschalten (ca. 2 Sekunden):
     kurz hell, das Bild klappt zu einer Linie in der Mitte zusammen, die Linie
     schrumpft zu einem Punkt, und der Punkt glimmt ganz langsam aus."""
@@ -876,6 +971,46 @@ def play_outro():
     show(lambda b: False)
 
 
+# =====================================================================
+#  FL-Funktionen fuer alle FL-Versionen (Windows und Mac). Neuere FL-Versionen
+#  kennen den globalen Kanal-Index als letzten Parameter, aeltere nicht - dann
+#  wird ohne ihn gefragt statt abzubrechen (sonst blinken alle Tasten im selben Beat).
+# =====================================================================
+def fl_try(*calls):
+    for fn in calls:
+        try:
+            return fn()
+        except (TypeError, AttributeError):
+            continue
+        except Exception:
+            return None
+    return None
+
+
+def channel_count():
+    count = fl_try(lambda: channels.channelCount(True), lambda: channels.channelCount())
+    return count or 0
+
+
+def grid_bit(channel, step):
+    return bool(fl_try(lambda: channels.getGridBitWithLoop(channel, step, True),
+                       lambda: channels.getGridBitWithLoop(channel, step),
+                       lambda: channels.getGridBit(channel, step, True),
+                       lambda: channels.getGridBit(channel, step)))
+
+
+def channel_muted(channel):
+    return bool(fl_try(lambda: channels.isChannelMuted(channel, True),
+                       lambda: channels.isChannelMuted(channel)))
+
+
+def channel_activity(channel):
+    """Wie laut der Kanal gerade spielt (0..1) - auch bei Piano-Roll-Noten, Loops und im
+    Song-Modus. None = diese FL-Version kann das nicht."""
+    return fl_try(lambda: channels.getActivityLevel(channel, True),
+                  lambda: channels.getActivityLevel(channel))
+
+
 class Button:
     def __init__(self, setting, channel, cc, toggles):
         mode, _, division = str(setting).replace(" ", "").partition(":")
@@ -893,6 +1028,9 @@ class Button:
         self.column = None      # Spalte 0-12 im Effekt-Feld
         self.row = None         # Zeile 0-2 (S, M, R)
         self.channel = None     # verknuepfter Kanal im Channel Rack
+        self.auto = False       # Kanal nur automatisch zugeordnet (Spalte = Kanal)
+        self.was_auto = False
+        self.glow_until = 0.0   # Aktivitaet: LED kurz nachleuchten lassen
         self.hits = []          # Steps, auf denen er spielt
         self.length = 0         # Laenge des Patterns in Steps
         self.sent = None
@@ -927,9 +1065,18 @@ class Button:
         if self.mode == "A":
             return True
         if position is None:
-            return STOPPED_LIT and self.mode in ("S", "B")
+            return STOPPED_LIT and self.mode in ("S", "B") and not self.auto
         if self.mode == "S" and self.hits:
             return self.on_hit(position * 4)
+        if self.mode == "S" and self.channel is not None:
+            level = channel_activity(self.channel)
+            if level is not None:                       # spielt der Kanal gerade? (Noten, Loops, Song)
+                now = time.perf_counter()
+                if level > 0.08:
+                    self.glow_until = now + 0.06
+                return now < self.glow_until
+            if self.auto:
+                return False                            # automatisch zugeordnet, aber keine Steps: dunkel statt Einheits-Beat
         return (position + 1e-6) % self.period < self.lit
 
     def on_hit(self, step):
@@ -940,31 +1087,40 @@ class Button:
 
     def look_up(self):
         """Welcher Kanal haengt an der Taste, und wann spielt er?"""
-        self.channel, self.hits = None, []
-        own = fn_channel(functions.get((self.status, self.cc)) if "functions" in globals() else None)
+        self.channel, self.hits, self.auto = None, [], False
+        code = functions.get((self.status, self.cc)) if "functions" in globals() else None
+        own = fn_channel(code)
+        count = channel_count()
         if own is not None:
-            if own >= channels.channelCount(True):
+            if own >= count:
                 return
             event_id = (own << 16) | midi.REC_Chan_Mute     # wie eine Verknuepfung behandeln
         else:
             event_id = linked_event(self.status & 0x0F, self.cc)
+        if (event_id is None and AUTO_CHANNELS and self.mode == "S" and self.row is not None
+                and self.column is not None and self.column >= LEFT and (code or "LINK") == "LINK"):
+            column = self.column - LEFT                  # Spalte 1-8 = Kanal 1-8 im Channel Rack
+            if column < count:
+                event_id, self.auto = (column << 16) | midi.REC_Chan_Mute, True
         if event_id is None or event_id & 0xFFFF != midi.REC_Chan_Mute:
             return
-        if event_id >> 16 >= channels.channelCount(True):
+        if event_id >> 16 >= count:
             return
         self.channel = event_id >> 16
         if self.mode != "S" or transport.getLoopMode() != 0:
             return
         self.length = patterns.getPatternLength(patterns.patternNumber())
-        hits = [i for i in range(self.length)
-                if channels.getGridBitWithLoop(self.channel, i, True)]
+        hits = [i for i in range(self.length) if grid_bit(self.channel, i)]
         if len(hits) * 16 >= self.length:
             self.hits = hits
 
     def follow_channel(self):
         """LED-Zustand = tatsaechlicher Zustand des Kanals (auch bei Mausklick)"""
         if self.channel is not None:
-            self.active = not channels.isChannelMuted(self.channel, True)
+            self.active = not channel_muted(self.channel)   # automatisch: blinkt, solange der Kanal nicht stumm ist
+        elif self.was_auto:
+            self.active = False
+        self.was_auto = self.auto
 
     def show(self, position):
         self.send(127 if self.wants_light(position) else 0)
@@ -976,6 +1132,24 @@ class Button:
         if value != self.sent:
             device.midiOutMsg(self.status | (self.cc << 8) | (value << 16))
             self.sent = value
+
+    def glimmer(self, level, now):
+        """Zwischenhelligkeit: in festen Schritten aufblitzen, je heller desto oefter"""
+        if level >= 0.98:
+            self.send(127)
+            return
+        if level <= 0.02:
+            self.charge = 0.0
+            self.send(0)
+            return
+        if now >= self.fade_at:
+            self.fade_at = now + LightShow.RATE
+            self.charge += level
+            if self.charge >= 1.0:
+                self.charge -= 1.0
+                self.send(127)
+            else:
+                self.send(0)
 
     def fade(self, beats, now):
         turn = beats / FADE_BEATS
@@ -1043,6 +1217,8 @@ def pick_scene(position):
     if position is not None and not CHASE_WHEN_PLAYING:
         return None
     for button in buttons.values():
+        if button.auto:
+            continue                    # automatisch zugeordnete Tasten halten das Lauflicht nicht an
         if button.active and (button.mode != "T" or button.channel is not None):
             return None
     return chase
@@ -1090,7 +1266,12 @@ def OnInit():
     global refresh_at, look_up_at, intro
     engine.reset()
     setup.start()
-    intro = Intro() if INTRO else None
+    if not INTRO:
+        intro = None
+    elif INTRO_MODE == "TEXT":
+        intro = Intro()
+    else:
+        intro = LightShow(INTRO_MODE, INTRO_SECONDS, True)
     look_up_at = 0.0
     refresh_at = time.perf_counter() + 1.0
     for button in buttons.values():

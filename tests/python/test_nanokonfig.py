@@ -108,5 +108,119 @@ class NanoKonfigTests(unittest.TestCase):
         m.OnIdle()
         m.OnDeInit()
 
+    # ---------------- Beat-Sync pro Kanal (Windows / aeltere FL-Versionen)
+    def _patterns(self, channels, old_api=False, steps=None):
+        """Kanal 0 = Kick (jeder 4. Step), 1 = Snare (Step 4, 12), 2 = Hat (jeder 2.), 3 = leer"""
+        steps = steps or {0: {0, 4, 8, 12}, 1: {4, 12}, 2: set(range(0, 16, 2)), 3: set()}
+        if old_api:
+            channels.channelCount = lambda: 4
+            channels.getGridBitWithLoop = lambda c, i: i in steps.get(c, set())
+            channels.isChannelMuted = lambda c: False
+        else:
+            channels.channelCount = lambda x=True: 4
+            channels.getGridBitWithLoop = lambda c, i, x=True: i in steps.get(c, set())
+            channels.isChannelMuted = lambda c, x=True: False
+
+    def _lit_per_step(self, m, button):
+        return [m.Button.wants_light(button, step / 4.0) for step in range(16)]
+
+    def test_beat_sync_each_channel_own_rhythm_old_fl(self):
+        """Aeltere FL-Version (kein globaler Index) + Tasten ohne Verknuepfung: jede Spalte blinkt mit ihrem Kanal"""
+        m = self.load(None)
+        import channels
+        self._patterns(channels, old_api=True)
+        m.OnInit()
+        solo = [m.buttons[(0xB0 | (m.GROUP_CH - 1), cc)] for cc in m.SOLO_CC]
+        for b in solo:
+            b.look_up(); b.follow_channel()
+        self.assertEqual([b.channel for b in solo[:4]], [0, 1, 2, 3])
+        kick, snare, hat = (self._lit_per_step(m, b) for b in solo[:3])
+        self.assertTrue(kick[0] and kick[4] and not kick[2], "Kick blinkt auf 1, 5, 9, 13")
+        self.assertTrue(snare[4] and snare[12] and not snare[0], "Snare nur auf 5 und 13")
+        self.assertTrue(hat[2] and hat[6], "Hat auf jedem zweiten Step")
+        self.assertNotEqual(kick, snare, "Kick und Snare duerfen nicht im selben Rhythmus blinken")
+        self.assertFalse(any(self._lit_per_step(m, solo[3])), "leerer Kanal bleibt dunkel")
+        self.assertFalse(any(self._lit_per_step(m, solo[5])), "Spalte ohne Kanal (nur 4 Kanaele) bleibt dunkel")
+
+    def test_beat_sync_new_fl_too(self):
+        m = self.load(None)
+        import channels
+        self._patterns(channels)
+        m.OnInit()
+        b = m.buttons[(0xB0 | (m.GROUP_CH - 1), m.MUTE_CC[1])]
+        b.look_up(); b.follow_channel()
+        self.assertEqual(b.channel, 1)
+        self.assertEqual(b.hits, [4, 12])
+
+    def test_auto_channels_can_be_switched_off(self):
+        m = self.load([("AUTO_CHANNELS", "false")])
+        import channels
+        self._patterns(channels)
+        m.OnInit()
+        b = m.buttons[(0xB0 | (m.GROUP_CH - 1), m.SOLO_CC[0])]
+        b.look_up()
+        self.assertIsNone(b.channel)
+
+    def test_activity_fallback_for_piano_roll(self):
+        """Noten in der Piano Roll (keine Steps): LED folgt dem, was der Kanal gerade spielt"""
+        m = self.load(None)
+        import channels
+        self._patterns(channels, steps={0: set()})
+        level = {"v": 0.0}
+        channels.getActivityLevel = lambda c, x=True: level["v"] if c == 0 else 0.0
+        m.OnInit()
+        b = m.buttons[(0xB0 | (m.GROUP_CH - 1), m.SOLO_CC[0])]
+        b.look_up(); b.follow_channel()
+        self.assertEqual(b.hits, [])
+        self.assertFalse(b.wants_light(0.0))
+        level["v"] = 0.9
+        self.assertTrue(b.wants_light(0.3), "spielt der Kanal, leuchtet die LED - egal wo im Beat")
+        del channels.getActivityLevel
+
+    def test_auto_buttons_do_not_stop_the_chase(self):
+        m = self.load(None)
+        import channels
+        self._patterns(channels)
+        m.OnInit()
+        m.intro = None
+        for b in m.buttons.values():
+            b.look_up(); b.follow_channel()
+        self.assertIsNotNone(m.pick_scene(None), "Lauflicht bei Stop laeuft weiter")
+
+    # ---------------- Lichtshow beim Start / Beenden
+    def test_outro_middle_edges_first(self):
+        m = self.load([("OUTRO_MODE", "MITTE"), ("OUTRO_SECONDS", "8")])
+        self.assertEqual(m.OUTRO_MODE, "MITTE")
+        self.assertEqual(m.OUTRO_SECONDS, 8)
+        show = m.LightShow("MITTE", 8, False)
+        centre, edge = (1, 6), (1, 12)
+        self.assertEqual(show.level(centre, 0.0), 1.0)
+        self.assertEqual(show.level(edge, 0.0), 1.0)
+        self.assertLess(show.level(edge, 0.5), show.level(centre, 0.5), "aussen geht zuerst aus")
+        self.assertGreater(show.level(centre, 0.8), 0.0, "die Mitte leuchtet am laengsten")
+        self.assertEqual(show.level(centre, 1.0), 0.0)
+        opening = m.LightShow("MITTE", 4, True)
+        self.assertGreater(opening.level(centre, 0.3), opening.level(edge, 0.3), "beim Start: Mitte zuerst")
+
+    def test_all_show_modes_run_and_end(self):
+        import time as _t
+        for mode in ("MITTE", "DIMMEN", "FUNKELN", "TV"):
+            m = self.load([("OUTRO_MODE", mode), ("OUTRO_SECONDS", "1")])
+            m.OnInit()
+            t0 = _t.perf_counter(); m.OnDeInit(); took = _t.perf_counter() - t0
+            self.assertLess(took, 3.5, mode)
+            if mode != "TV":
+                self.assertGreater(took, 0.9, mode + " dauert so lange wie eingestellt")
+        for mode in ("MITTE", "DIMMEN", "FUNKELN"):
+            show = m.LightShow(mode, 2, True)
+            for _ in range(60): show.levels(0.05, 0)
+            self.assertTrue(show.done, mode)
+
+    def test_bad_show_mode_ignored(self):
+        m = self.load([("OUTRO_MODE", "BOOM"), ("INTRO_MODE", "TV"), ("OUTRO_SECONDS", "999")])
+        self.assertEqual(m.OUTRO_MODE, "MITTE")
+        self.assertEqual(m.INTRO_MODE, "TEXT", "TV gibt es nur beim Beenden")
+        self.assertEqual(m.OUTRO_SECONDS, 30)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

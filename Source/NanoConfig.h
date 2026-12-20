@@ -41,6 +41,27 @@ namespace Nano
         return out.substring (0, 40).trim();   // das Skript schneidet Leerzeichen am Rand ab
     }
 
+    // Helligkeit einer LED in der Lichtshow (dieselbe Rechnung wie LightShow im FL-Skript).
+    // x = 0..1 Fortschritt, opening = beim Start (sonst beim Beenden)
+    inline float showLevel (const juce::String& mode, bool opening, int row, int col, float x)
+    {
+        float k = opening ? x : 1.0f - x;
+        float v;
+        if (mode == "DIMMEN") v = k;
+        else if (mode == "FUNKELN")
+        {
+            int h = ((row * 73856093) ^ (col * 19349663)) & 0xFFFF;
+            v = juce::jlimit (0.0f, 1.0f, (k * 1.5f - (float) (h % 997) / 997.0f) / 0.5f);
+        }
+        else
+        {
+            const float centre = 6.0f, far = std::sqrt (1.0f + 0.09f);
+            float d = std::sqrt (std::pow ((col - centre) / centre, 2.0f) + std::pow ((row - 1) * 0.3f, 2.0f)) / far;
+            v = juce::jlimit (0.0f, 1.0f, (k * 1.35f - d) / 0.35f);
+        }
+        return v * v;
+    }
+
     struct Settings
     {
         juce::StringArray solo, mute, rec;          // je 8, z.B. "S" oder "B:1/8"
@@ -50,6 +71,10 @@ namespace Nano
         int ledEarlyMs = 15, fadeBeats = 16, gamingBeats = 16, eyeSeconds = 10;
         double chaseBeats = 0.5;
         juce::String chase = "GAMING", text = "BWK", introText = "BWK";
+        // Lichtshow beim Start / Beenden von FL (wie im Skript): MITTE, DIMMEN, FUNKELN, TEXT (nur Start), TV (nur Ende)
+        juce::String introMode = "TEXT", outroMode = "MITTE";
+        double introSeconds = 4.0, outroSeconds = 6.0;
+        bool autoChannels = true;                   // Taste ohne Verknuepfung folgt Kanal mit gleicher Nummer
 
         // Funktion jeder Taste: "LINK" = wie bisher ueber "Link to controller" in FL
         juce::StringArray fnSolo, fnMute, fnRec;
@@ -78,6 +103,9 @@ namespace Nano
             for (auto& f : fnOther) f = "LINK";
             rec.set (7, "L");
         }
+
+        static juce::StringArray introModes() { return { "MITTE", "DIMMEN", "FUNKELN", "TEXT" }; }
+        static juce::StringArray outroModes() { return { "MITTE", "DIMMEN", "FUNKELN", "TV" }; }
 
         juce::String* transport (int i)
         {
@@ -114,6 +142,11 @@ namespace Nano
             l.add ("FN_REC=" + fnRec.joinIntoString (","));
             for (int i = 0; i < 11; ++i) l.add (juce::String (otherKeys()[i]) + "=" + fnOther[i]);
             l.add ("PATTERN_MODE=" + b (patternMode));
+            l.add ("INTRO_MODE=" + introMode);
+            l.add ("OUTRO_MODE=" + outroMode);
+            l.add ("INTRO_SECONDS=" + juce::String (introSeconds, 1));
+            l.add ("OUTRO_SECONDS=" + juce::String (outroSeconds, 1));
+            l.add ("AUTO_CHANNELS=" + b (autoChannels));
             return l;
         }
 
@@ -163,6 +196,11 @@ namespace Nano
                 else if (key == "FN_MUTE") list (fnMute);
                 else if (key == "FN_REC") list (fnRec);
                 else if (key == "PATTERN_MODE") patternMode = flag();
+                else if (key == "INTRO_MODE") introMode = v.toUpperCase();
+                else if (key == "OUTRO_MODE") outroMode = v.toUpperCase();
+                else if (key == "INTRO_SECONDS") introSeconds = v.getDoubleValue();
+                else if (key == "OUTRO_SECONDS") outroSeconds = v.getDoubleValue();
+                else if (key == "AUTO_CHANNELS") autoChannels = flag();
                 else
                     for (int i = 0; i < 11; ++i)
                         if (key == otherKeys()[i]) fnOther[i] = v;
@@ -173,6 +211,10 @@ namespace Nano
             gamingBeats = juce::jlimit (1, 64, gamingBeats);
             eyeSeconds  = juce::jlimit (2, 60, eyeSeconds);
             chaseBeats  = juce::jlimit (0.1, 4.0, chaseBeats);
+            if (! introModes().contains (introMode)) introMode = "TEXT";
+            if (! outroModes().contains (outroMode)) outroMode = "MITTE";
+            introSeconds = juce::jlimit (1.0, 30.0, introSeconds);
+            outroSeconds = juce::jlimit (1.0, 30.0, outroSeconds);
             text = text.substring (0, 40);
             introText = introText.substring (0, 40);
         }

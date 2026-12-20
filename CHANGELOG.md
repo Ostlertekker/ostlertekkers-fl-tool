@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.32 – Animierte Hintergründe in FL, nanoKONTROL2 Beat-Sync + Lichtshow, FX-Rack im Tool
+- **Animierte Hintergründe landen jetzt wirklich in FL** (Windows und FL 2026 für Mac): Das Theme trug bisher immer
+  „dynamischer Hintergrund“ ein (`BackMode=2`), auf dem Mac aber ohne Datei – FL zeigte deshalb seinen Standard-Verlauf.
+  Jetzt wie bei den Themes von Image-Line: Bild = `BackMode=0`, animiert = `BackMode=2` mit der HTML-Animation.
+  In FL einmal das Theme neu wählen (Options → Theme).
+- **nanoKONTROL2 Beat-Sync:** Kick, Snare, Hats usw. blinken einzeln im Takt – auch bei älteren FL-Versionen
+  (vorher fiel das Skript dort auf den gemeinsamen Beat zurück). Tasten ohne „Link to controller“ folgen automatisch
+  dem Kanal mit derselben Nummer (abschaltbar: „Kanäle automatisch“). Bei Piano-Roll-Noten, Loops und im Song-Modus
+  leuchtet die LED, wenn der Kanal wirklich spielt (sofern die FL-Version das meldet).
+- **Lichtshow beim Öffnen und Schließen von FL einstellbar:** Art (Mitte, Dimmen, Funkeln, Laufschrift bzw. alter Fernseher)
+  und Dauer (1–30 s). Neu als Standard beim Schließen: alle Lichter gehen ganz langsam aus und treffen sich in der Mitte.
+- **KICK PRO:** FX-Rack öffnet sich jetzt im Tool über die ganze Seite (wie die Bibliothek) mit „‹ Zurück zum Kick“,
+  „▶ Anhören“ (Leertaste) und Hinweis bei leerer Kette.
+
 ## 2.0.31 – FL-Design wird zum Theme-Generator
 - **Theme-Pack mit 25 Themes** als Galerie: anklicken = übernehmen, mit der Maus drüberfahren = animierte Live-Vorschau.
   16 neue, komplett eigene Themes (z. B. Quecksilber, Laser Bunker, Tunnel 666, Plasma Rave, Ölfilm Asphalt, Nordlicht Tekk,

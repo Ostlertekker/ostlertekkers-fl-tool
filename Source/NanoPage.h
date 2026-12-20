@@ -53,18 +53,42 @@ public:
         pat.add (de ("Pattern + / – mit TRACK"), de ("Zum Live-Spielen: TRACK ◀ = vorheriges, TRACK ▶ = nächstes Pattern. Leere Patterns werden übersprungen."),
                  &patternMode, 44);
         patternMode.onClick = [this] { settings.nano.patternMode = patternMode.getToggleState(); saveAll(); refreshButton(); };
+        auto& sync = form.section ("Beat-Sync", de ("LEDs blinken mit den Instrumenten, sobald FL spielt"));
+        autoChannelsRow = sync.add (de ("Kanäle automatisch"), de ("Tasten ohne „Link to controller“ blinken mit dem Kanal derselben Nummer im Channel Rack (Spalte 1 = Kanal 1) – Kick, Snare, Hats einzeln im Takt."), &autoChannels, 44);
+        autoChannels.onClick = [this] { settings.nano.autoChannels = autoChannels.getToggleState(); saveAll(); };
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
         chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Aus" }, 1);
         show.add ("Lauflicht", "Wenn keine Taste aktiv ist.", &chase, 280);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
-        show.add ("Intro beim FL-Start", {}, &intro, 44);
+        show.add ("Licht beim FL-Start", {}, &intro, 44);
+        introModeRow = show.add ("Art beim Start", {}, &introMode, 280);
+        introSecRow = show.add ("Dauer beim Start", {}, &introSec, 280);
         introTextRow = show.add ("Intro-Text", {}, &introText, 280);
-        show.add (de ("Beim Schließen von FL: alter Fernseher"),
-                  de ("Alle Lichter laufen in der Mitte zusammen und gehen langsam aus – wie ein alter Röhren-TV."), &outro, 44);
+        introPreviewRow = show.add ("Vorschau Start", de ("Zeigt den Effekt oben am Gerät."), &introPreview, 140);
+        show.add (de ("Licht beim Schließen von FL"), {}, &outro, 44);
+        outroModeRow = show.add (de ("Art beim Schließen"), {}, &outroMode, 280);
+        outroSecRow = show.add (de ("Dauer beim Schließen"), de ("So lange wartet FL beim Beenden, bis das Licht aus ist."), &outroSec, 280);
         outroPreview.setButtonText ("Ansehen");
-        show.add ("Vorschau", de ("Zeigt den Effekt oben am Gerät."), &outroPreview, 140);
+        outroPreviewRow = show.add (de ("Vorschau Schließen"), de ("Zeigt den Effekt oben am Gerät."), &outroPreview, 140);
+        introPreview.setButtonText ("Ansehen");
+        introMode.addItemList ({ de ("Licht wächst aus der Mitte"), "Alle langsam heller", "Funkelnd an", "Laufschrift (Intro-Text)" }, 1);
+        outroMode.addItemList ({ "Lichter treffen sich in der Mitte", "Alle langsam dunkler", "Funkelnd aus", "Alter Fernseher" }, 1);
+        for (auto* sl : { &introSec, &outroSec })
+        {
+            sl->setSliderStyle (juce::Slider::LinearHorizontal);
+            sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20);
+            sl->setRange (1.0, 30.0, 0.5);
+            sl->setTextValueSuffix (" s");
+        }
+        introMode.onChange = [this] { store(); device.showIntro(); };
+        outroMode.onChange = [this] { store(); device.showOutro(); };
+        introSec.onValueChange = [this] { store(); };
+        outroSec.onValueChange = [this] { store(); };
+        introSec.onDragEnd = [this] { device.showIntro(); };
+        outroSec.onDragEnd = [this] { device.showOutro(); };
+        introPreview.onClick = [this] { device.showIntro(); };
 
         // --- Erweitert
         auto& adv = form.section ("Erweitert");
@@ -310,12 +334,17 @@ private:
         introText.setText (n.introText, false);
         intro.setToggleState (n.intro, juce::dontSendNotification);
         outro.setToggleState (n.outro, juce::dontSendNotification);
+        introMode.setSelectedId (juce::jmax (0, Nano::Settings::introModes().indexOf (n.introMode)) + 1, juce::dontSendNotification);
+        outroMode.setSelectedId (juce::jmax (0, Nano::Settings::outroModes().indexOf (n.outroMode)) + 1, juce::dontSendNotification);
+        introSec.setValue (n.introSeconds, juce::dontSendNotification);
+        outroSec.setValue (n.outroSeconds, juce::dontSendNotification);
+        autoChannels.setToggleState (n.autoChannels, juce::dontSendNotification);
         bool flagValues[] = { n.chaseWhenStopped, n.chaseWhenPlaying, n.stoppedLit, n.smooth, n.autoSetup };
         for (int i = 0; i < 5; ++i) toggles[i]->setToggleState (flagValues[i], juce::dontSendNotification);
         double values[] = { (double) n.ledEarlyMs, (double) n.fadeBeats, (double) n.gamingBeats, (double) n.eyeSeconds, n.chaseBeats };
         for (int i = 0; i < 5; ++i) sliders[i]->setValue (values[i], juce::dontSendNotification);
         textRow->setVisible (chase.getSelectedId() == 2);
-        introTextRow->setVisible (n.intro);
+        updateShowRows();
         for (auto* r : advancedRows) r->setVisible (showAll.getToggleState());
         loading = false;
         refreshButton();
@@ -375,6 +404,10 @@ private:
         n.introText = Nano::cleanText (introText.getText());
         n.intro = intro.getToggleState();
         n.outro = outro.getToggleState();
+        n.introMode = Nano::Settings::introModes()[juce::jlimit (0, 3, introMode.getSelectedId() - 1)];
+        n.outroMode = Nano::Settings::outroModes()[juce::jlimit (0, 3, outroMode.getSelectedId() - 1)];
+        n.introSeconds = introSec.getValue();
+        n.outroSeconds = outroSec.getValue();
         bool* flagPtrs[] = { &n.chaseWhenStopped, &n.chaseWhenPlaying, &n.stoppedLit, &n.smooth, &n.autoSetup };
         for (int i = 0; i < 5; ++i) *flagPtrs[i] = toggles[i]->getToggleState();
         n.ledEarlyMs = (int) sliders[0]->getValue();
@@ -384,8 +417,18 @@ private:
         n.chaseBeats = sliders[4]->getValue();
         saveAll();
         textRow->setVisible (chase.getSelectedId() == 2);
-        introTextRow->setVisible (n.intro);
+        updateShowRows();
         relayout();
+    }
+
+    void updateShowRows()
+    {
+        auto& n = settings.nano;
+        for (auto* r : { introModeRow, introPreviewRow }) r->setVisible (n.intro);
+        introSecRow->setVisible (n.intro && n.introMode != "TEXT");
+        introTextRow->setVisible (n.intro && n.introMode == "TEXT");
+        for (auto* r : { outroModeRow, outroPreviewRow }) r->setVisible (n.outro);
+        outroSecRow->setVisible (n.outro && n.outroMode != "TV");
     }
 
     void saveAll()
@@ -465,8 +508,12 @@ private:
     Holder applyHolder;
     juce::TextButton rowBtn, allBtn, reset;
     juce::TextEditor text, introText;
-    juce::ToggleButton intro, outro, showAll;
-    juce::TextButton outroPreview;
+    juce::ToggleButton intro, outro, showAll, autoChannels;
+    juce::TextButton outroPreview, introPreview;
+    juce::ComboBox introMode, outroMode;
+    juce::Slider introSec, outroSec;
+    Ui::Row *introModeRow = nullptr, *introSecRow = nullptr, *introPreviewRow = nullptr, *outroModeRow = nullptr, *outroSecRow = nullptr,
+            *outroPreviewRow = nullptr, *autoChannelsRow = nullptr;
     juce::OwnedArray<juce::ToggleButton> toggles;
     juce::OwnedArray<juce::Slider> sliders;
     juce::Label status;
