@@ -27,70 +27,118 @@ namespace KickUi
         float angle = 0.0f;
     };
 
-    // Ein Dialog fuer Anmelden, Konto erstellen und Lizenz aktivieren
+    // Ein Dialog fuer Anmelden, Konto erstellen, Passwort zuruecksetzen, Lizenz aktivieren
+    // und zum Anzeigen eines Wiederherstellungscodes.
     class Dialog : public juce::Component
     {
     public:
-        enum class Mode { login, create, activate };
+        enum class Mode { login, create, reset, activate, showCode, newDevice };
 
-        Dialog (License::Manager& m, Mode md, std::function<void()> onSuccess)
+        Dialog (License::Manager& m, Mode md, std::function<void()> onSuccess, const juce::String& codeToShow = {})
             : manager (m), mode (md), success (std::move (onSuccess))
         {
-            auto setupField = [this] (juce::TextEditor& e, const juce::String& hint)
+            for (auto* e : { &first, &codeField, &second })
             {
-                e.setTextToShowWhenEmpty (hint, Theme::dim);
-                e.setJustification (juce::Justification::centredLeft);
-                e.setFont (juce::FontOptions (14.0f));
-                e.onReturnKey = [this] { submit(); };
-                addAndMakeVisible (e);
-            };
+                e->setJustification (juce::Justification::centredLeft);
+                e->setFont (juce::FontOptions (14.0f));
+                e->onReturnKey = [this] { submit(); };
+                addChildComponent (e);
+            }
+            first.setInputRestrictions (24, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-");
+            second.setPasswordCharacter ((juce::juce_wchar) 0x2022);
+            second.setInputRestrictions (128);
+            codeField.setInputRestrictions (40);
             Ui::caption (info, 12.5f);
             Ui::caption (status, 12.5f, Theme::warn);
             addAndMakeVisible (info);
             addAndMakeVisible (status);
             addAndMakeVisible (spinner);
-            if (mode == Mode::activate)
-            {
-                title = de ("Lizenz aktivieren");
-                info.setText (de ("Gib den Lizenzschlüssel ein, den du von OSTLERTEKKER bekommen hast (KB-…)."), juce::dontSendNotification);
-                setupField (first, "KB-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX");
-                first.setInputRestrictions (40);
-                go.setButtonText (de ("Jetzt aktivieren"));
-            }
-            else
-            {
-                setupField (first, de ("Benutzername"));
-                first.setInputRestrictions (24, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-");
-                setupField (second, de ("Passwort"));
-                second.setPasswordCharacter ((juce::juce_wchar) 0x2022);
-                second.setInputRestrictions (128);
-                switchBtn.onClick = [this] { mode = mode == Mode::create ? Mode::login : Mode::create; applyMode(); };
-                addAndMakeVisible (switchBtn);
-                applyMode();
-            }
+            addChildComponent (switchBtn);
+            addChildComponent (forgotBtn);
+            addChildComponent (copyBtn);
+            switchBtn.onClick = [this] { setMode (mode == Mode::create ? Mode::login : Mode::create); };
+            forgotBtn.onClick = [this] { setMode (mode == Mode::reset ? Mode::login : Mode::reset); };
+            copyBtn.setButtonText (de ("Code kopieren"));
+            copyBtn.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (shownCode); copyBtn.setButtonText (de ("Kopiert ✓")); };
             go.getProperties().set ("hot", true);
             go.onClick = [this] { submit(); };
             cancel.setButtonText (de ("Abbrechen"));
             cancel.onClick = [this] { close(); };
             addAndMakeVisible (go);
             addAndMakeVisible (cancel);
-            setSize (440, mode == Mode::activate ? 220 : 286);
+            setSize (440, 320);
+            if (md == Mode::showCode) showCode (codeToShow, false);
+            else setMode (md);
         }
 
         juce::String title;
 
-        void applyMode()
+        void setMode (Mode m)
         {
-            bool create = mode == Mode::create;
-            title = create ? de ("Konto erstellen") : de ("Anmelden");
-            info.setText (create ? de ("Deine Lizenz wird an dieses Konto gebunden – so bekommst du sie nach einer Neuinstallation oder auf einem anderen Rechner zurück.")
-                                 : de ("Mit deinem FL-Tool-Konto anmelden."), juce::dontSendNotification);
-            second.setTextToShowWhenEmpty (create ? de ("Passwort (mindestens 8 Zeichen)") : de ("Passwort"), Theme::dim);
-            go.setButtonText (create ? de ("Konto erstellen") : de ("Anmelden"));
-            switchBtn.setButtonText (create ? de ("Schon ein Konto? Anmelden") : de ("Neu hier? Konto erstellen"));
+            mode = m;
+            bool account = m == Mode::login || m == Mode::create || m == Mode::reset;
+            first.setVisible (account);
+            second.setVisible (account);
+            codeField.setVisible (m == Mode::reset || m == Mode::activate || m == Mode::newDevice);
+            switchBtn.setVisible (m == Mode::login || m == Mode::create);
+            forgotBtn.setVisible (m == Mode::login || m == Mode::reset);
+            first.setTextToShowWhenEmpty (de ("Benutzername"), Theme::dim);
+            second.setTextToShowWhenEmpty (m == Mode::login ? de ("Passwort") : de ("Neues Passwort (mindestens 8 Zeichen)"), Theme::dim);
+            switch (m)
+            {
+                case Mode::login:
+                    title = de ("Anmelden");
+                    info.setText (de ("Mit deinem FL-Tool-Konto anmelden."), juce::dontSendNotification);
+                    go.setButtonText (de ("Anmelden"));
+                    switchBtn.setButtonText (de ("Neu hier? Konto erstellen"));
+                    forgotBtn.setButtonText (de ("Passwort vergessen?"));
+                    break;
+                case Mode::create:
+                    title = de ("Konto erstellen");
+                    info.setText (de ("Deine Lizenz wird an dieses Konto gebunden – so bekommst du sie nach einer Neuinstallation oder auf einem anderen Rechner zurück."), juce::dontSendNotification);
+                    go.setButtonText (de ("Konto erstellen"));
+                    switchBtn.setButtonText (de ("Schon ein Konto? Anmelden"));
+                    break;
+                case Mode::reset:
+                    title = de ("Passwort zurücksetzen");
+                    info.setText (de ("Gib deinen Benutzernamen und deinen Wiederherstellungscode ein (oder den Reset-Code, den du von OSTLERTEKKER bekommen hast)."), juce::dontSendNotification);
+                    codeField.setTextToShowWhenEmpty ("R-XXXX-XXXX-XXXX-XXXX", Theme::dim);
+                    go.setButtonText (de ("Passwort ändern"));
+                    forgotBtn.setButtonText (de ("Zurück zum Anmelden"));
+                    break;
+                case Mode::activate:
+                    title = de ("Lizenz aktivieren");
+                    info.setText (de ("Gib den Lizenzschlüssel ein, den du von OSTLERTEKKER bekommen hast (KB-…)."), juce::dontSendNotification);
+                    codeField.setTextToShowWhenEmpty ("KB-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX", Theme::dim);
+                    go.setButtonText (de ("Jetzt aktivieren"));
+                    break;
+                case Mode::newDevice:
+                    title = de ("Neues Gerät erkannt");
+                    info.setText (Lang::tr (de ("Dein Konto ist an einen anderen Rechner gebunden – ein Konto gehört nur einer Person. "
+                                                "Um DIESEN Rechner zu deinem Gerät zu machen, gib deinen Wiederherstellungscode ein. "
+                                                "Der alte Rechner wird dabei abgemeldet. Noch möglich in 30 Tagen: "))
+                                  + juce::String (manager.changesLeft), juce::dontSendNotification);
+                    codeField.setTextToShowWhenEmpty ("R-XXXX-XXXX-XXXX-XXXX", Theme::dim);
+                    codeField.clear();
+                    go.setButtonText (de ("Gerät wechseln"));
+                    break;
+                case Mode::showCode: break;
+            }
             status.setText ({}, juce::dontSendNotification);
             if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->setName (Lang::tr (title));
+            resized();
             repaint();
+            focusFirstField();
+        }
+
+        // Cursor gleich ins erste Feld (wie bei macOS-Dialogen)
+        void visibilityChanged() override { focusFirstField(); }
+        void parentHierarchyChanged() override { focusFirstField(); }
+
+        bool keyPressed (const juce::KeyPress& k) override
+        {
+            if ((done || mode == Mode::showCode) && (k == juce::KeyPress::returnKey || k == juce::KeyPress::escapeKey)) { submit(); return true; }
+            return false;
         }
 
         void paint (juce::Graphics& g) override
@@ -101,8 +149,8 @@ namespace KickUi
             g.drawText (Lang::tr (title), 24, 20, getWidth() - 48, 24, juce::Justification::centredLeft);
             if (done)
             {
-                auto c = getLocalBounds().toFloat().withTrimmedTop (56.0f).withTrimmedBottom (64.0f);
-                auto tick = c.removeFromTop (44.0f).withSizeKeepingCentre (40.0f, 40.0f);
+                auto c = getLocalBounds().toFloat().withTrimmedTop (60.0f);
+                auto tick = c.removeFromTop (48.0f).withSizeKeepingCentre (40.0f, 40.0f);
                 g.setColour (Theme::ok);
                 g.fillEllipse (tick);
                 juce::Path p;
@@ -115,68 +163,118 @@ namespace KickUi
                 g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
                 g.drawText (Lang::tr (de ("Kick Builder erfolgreich freigeschaltet.")), c.removeFromTop (30.0f), juce::Justification::centred);
             }
-        }
-
-        // Cursor gleich ins erste Feld (wie bei macOS-Dialogen)
-        void visibilityChanged() override
-        {
-            if (isShowing())
-                juce::Timer::callAfterDelay (120, [safe = juce::Component::SafePointer<Dialog> (this)]
-                {
-                    if (safe != nullptr && safe->first.isShowing()) safe->first.grabKeyboardFocus();
-                });
-        }
-        void parentHierarchyChanged() override { visibilityChanged(); }
-
-        bool keyPressed (const juce::KeyPress& k) override
-        {
-            if (done && (k == juce::KeyPress::returnKey || k == juce::KeyPress::escapeKey)) { submit(); return true; }
-            return false;
+            if (mode == Mode::showCode)
+            {
+                auto box = juce::Rectangle<float> (24.0f, 132.0f, (float) getWidth() - 48.0f, 52.0f);
+                g.setColour (Theme::bg);
+                g.fillRoundedRectangle (box, 10.0f);
+                g.setColour (Theme::chrome);
+                g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+                g.drawText (shownCode, box, juce::Justification::centred);
+            }
         }
 
         void resized() override
         {
             auto r = getLocalBounds().reduced (24, 0);
             r.removeFromTop (52);
-            info.setBounds (r.removeFromTop (34));
+            info.setBounds (r.removeFromTop (mode == Mode::showCode || mode == Mode::newDevice ? 70 : 48));
             r.removeFromTop (6);
-            first.setBounds (r.removeFromTop (32));
-            if (mode != Mode::activate)
+            if (mode == Mode::showCode)
             {
-                r.removeFromTop (8);
-                second.setBounds (r.removeFromTop (32));
-                r.removeFromTop (4);
-                switchBtn.setBounds (r.removeFromTop (20));
+                r.removeFromTop (60);
+                copyBtn.setBounds (r.removeFromTop (28).removeFromLeft (150));
             }
-            r.removeFromTop (8);
-            status.setBounds (r.removeFromTop (32));
+            auto field = [&r] (juce::Component& c) { if (c.isVisible()) { c.setBounds (r.removeFromTop (32)); r.removeFromTop (8); } };
+            field (first);
+            field (codeField);
+            field (second);
+            if (switchBtn.isVisible() || forgotBtn.isVisible())
+            {
+                auto links = r.removeFromTop (20);
+                if (switchBtn.isVisible()) switchBtn.setBounds (links.removeFromLeft (links.getWidth() / 2 + 20));
+                if (forgotBtn.isVisible()) forgotBtn.setBounds (links);
+                r.removeFromTop (4);
+            }
+            status.setBounds (r.removeFromTop (36));
             auto buttons = getLocalBounds().reduced (24, 0).removeFromBottom (58).removeFromTop (34);
-            go.setBounds (buttons.removeFromRight (160));
+            go.setBounds (buttons.removeFromRight (mode == Mode::showCode ? 200 : 160));
             buttons.removeFromRight (8);
             cancel.setBounds (buttons.removeFromRight (110));
             spinner.setBounds (buttons.removeFromRight (30));
         }
 
     private:
+        void focusFirstField()
+        {
+            juce::Timer::callAfterDelay (120, [safe = juce::Component::SafePointer<Dialog> (this)]
+            {
+                if (safe == nullptr || ! safe->isShowing()) return;
+                for (auto* e : { &safe->first, &safe->codeField })
+                    if (e->isVisible()) { e->grabKeyboardFocus(); return; }
+                safe->grabKeyboardFocus();
+            });
+        }
+
+        // Wiederherstellungscode gross anzeigen (nach Konto erstellen / Zuruecksetzen / auf Wunsch)
+        void showCode (const juce::String& code, bool afterSuccess)
+        {
+            mode = Mode::showCode;
+            shownCode = code;
+            pendingSuccess = afterSuccess;
+            title = de ("Dein Wiederherstellungscode");
+            info.setText (de ("Schreib dir diesen Code auf und bewahre ihn gut auf. Damit kannst du dein Passwort zurücksetzen, "
+                              "falls du es vergisst. Er wird nur jetzt angezeigt."), juce::dontSendNotification);
+            for (auto* c : { (juce::Component*) &first, (juce::Component*) &codeField, (juce::Component*) &second,
+                             (juce::Component*) &switchBtn, (juce::Component*) &forgotBtn, (juce::Component*) &cancel })
+                c->setVisible (false);
+            status.setText ({}, juce::dontSendNotification);
+            copyBtn.setVisible (true);
+            go.setButtonText (de ("Ich habe ihn notiert"));
+            setWantsKeyboardFocus (true);
+            if (auto* dw = findParentComponentOfClass<juce::DialogWindow>()) dw->setName (Lang::tr (title));
+            resized();
+            repaint();
+        }
+
         void submit()
         {
-            if (done) { close(); if (success) success(); return; }
+            if (done || mode == Mode::showCode)
+            {
+                auto cb = (mode == Mode::showCode && ! pendingSuccess) ? std::function<void()>() : success;
+                close();
+                if (cb) cb();
+                return;
+            }
             if (manager.busy) return;
             status.setText ({}, juce::dontSendNotification);
-            auto a = first.getText().trim();
-            if (a.isEmpty()) { first.grabKeyboardFocus(); return; }
+            auto user = first.getText().trim(), code = codeField.getText().trim();
+            if (first.isVisible() && user.isEmpty()) { first.grabKeyboardFocus(); return; }
+            if (codeField.isVisible() && code.isEmpty()) { codeField.grabKeyboardFocus(); return; }
             setWorking (true);
             auto safe = juce::Component::SafePointer<Dialog> (this);
             auto finish = [safe] (juce::String error)
             {
                 if (safe == nullptr) return;
                 safe->setWorking (false);
-                if (error.isNotEmpty()) { safe->status.setText (License::message (error), juce::dontSendNotification); return; }
+                if (error == "new_device") { safe->setMode (Mode::newDevice); return; }
+                if (error.isNotEmpty())
+                {
+                    safe->status.setText (License::message (error), juce::dontSendNotification);
+                    // Cursor zurueck ins passende Feld, Inhalt markiert -> direkt neu tippen
+                    auto* field = (error == "invalid_code" || error == "invalid_key" || error == "code_expired") && safe->codeField.isVisible()
+                                    ? &safe->codeField
+                                    : (error == "bad_password" || error == "wrong_login") && safe->second.isVisible() ? &safe->second : &safe->first;
+                    if (! field->isVisible()) field = &safe->codeField;
+                    field->grabKeyboardFocus();
+                    field->selectAll();
+                    return;
+                }
                 if (safe->mode == Mode::activate)
                 {
                     safe->done = true;                                    // Erfolgsanzeige im Dialog
-                    for (auto* c : { (juce::Component*) &safe->info, (juce::Component*) &safe->first, (juce::Component*) &safe->status,
-                                     (juce::Component*) &safe->cancel, (juce::Component*) &safe->switchBtn })
+                    for (auto* c : { (juce::Component*) &safe->info, (juce::Component*) &safe->codeField, (juce::Component*) &safe->status,
+                                     (juce::Component*) &safe->cancel })
                         c->setVisible (false);
                     safe->go.setButtonText (de ("Fertig"));
                     safe->setWantsKeyboardFocus (true);
@@ -184,20 +282,24 @@ namespace KickUi
                     safe->repaint();
                     return;
                 }
+                auto code = safe->manager.lastRecoveryCode;               // neuer Code nach Konto erstellen / Zuruecksetzen
+                safe->manager.lastRecoveryCode.clear();
+                if (code.isNotEmpty()) { safe->showCode (code, true); safe->grabKeyboardFocus(); return; }
                 auto cb = safe->success;
                 safe->close();
                 if (cb) cb();
             };
-            if (mode == Mode::activate) manager.redeem (a, finish);
-            else manager.signIn (mode == Mode::create, a, second.getText(), finish);
+            if (mode == Mode::activate)   manager.redeem (code, finish);
+            else if (mode == Mode::newDevice) manager.confirmDevice (code, finish);
+            else if (mode == Mode::reset) manager.resetPassword (user, code, second.getText(), finish);
+            else                          manager.signIn (mode == Mode::create, user, second.getText(), finish);
         }
 
         void setWorking (bool w)
         {
             spinner.setActive (w);
             go.setEnabled (! w);
-            first.setEnabled (! w);
-            second.setEnabled (! w);
+            for (auto* e : { &first, &codeField, &second }) e->setEnabled (! w);
             if (w) status.setText (de ("Wird geprüft …"), juce::dontSendNotification);
         }
 
@@ -211,8 +313,8 @@ namespace KickUi
         Mode mode;
         std::function<void()> success;
         juce::Label info, status;
-        juce::TextEditor first, second;
-        juce::TextButton go, cancel;
+        juce::TextEditor first, codeField, second;
+        juce::TextButton go, cancel, copyBtn;
         struct LinkButton : juce::TextButton                      // schlichter Text-Link
         {
             void paintButton (juce::Graphics& g, bool over, bool) override
@@ -221,14 +323,16 @@ namespace KickUi
                 g.setFont (juce::FontOptions (12.5f));
                 g.drawText (Lang::tr (getButtonText()), getLocalBounds(), juce::Justification::centredLeft, true);
             }
-        } switchBtn;
+        } switchBtn, forgotBtn;
         Spinner spinner;
-        bool done = false;
+        juce::String shownCode;
+        bool done = false, pendingSuccess = false;
     };
 
-    inline void open (juce::Component* parent, License::Manager& m, Dialog::Mode mode, std::function<void()> onSuccess = {})
+    inline void open (juce::Component* parent, License::Manager& m, Dialog::Mode mode, std::function<void()> onSuccess = {},
+                      const juce::String& code = {})
     {
-        auto* d = new Dialog (m, mode, std::move (onSuccess));
+        auto* d = new Dialog (m, mode, std::move (onSuccess), code);
         juce::DialogWindow::LaunchOptions o;
         o.dialogTitle = d->title;
         o.content.setOwned (d);
@@ -246,7 +350,7 @@ namespace KickUi
         void paint (juce::Graphics& g) override
         {
             const char* items[] = { "Einmaliger Kauf", "Dauerhafter Zugriff", "Keine monatlichen Kosten",
-                                    "Lizenz an dein Benutzerkonto gebunden", "Wiederherstellung nach Gerätewechsel" };
+                                    "Lizenz an dein Benutzerkonto gebunden", "Rechnerwechsel mit Wiederherstellungscode" };
             int y = 2;
             for (auto* t : items)
             {
@@ -289,6 +393,9 @@ public:
         accountRow = acc.add (de ("Nicht angemeldet"), de ("Mit einem Konto bleibt deine Lizenz nach Neuinstallation und auf weiteren Rechnern erhalten."),
                               &accountButtons, 300);
         checkRow = acc.add (de ("Lizenz prüfen"), {}, &checkBtn, 170);
+        recoveryRow = acc.add (de ("Wiederherstellungscode"),
+                               de ("Damit setzt du dein Passwort zurück, falls du es vergisst. Ein neuer Code ersetzt den alten."),
+                               &recoveryBtn, 170);
 
         activateBtn.setButtonText (de ("Lizenz aktivieren"));
         activateBtn.getProperties().set ("hot", true);
@@ -301,6 +408,19 @@ public:
         createBtn.onClick = [this] { KickUi::open (this, manager, KickUi::Dialog::Mode::create); };
         logoutBtn.setButtonText (de ("Abmelden"));
         logoutBtn.onClick = [this] { manager.signOut(); };
+        recoveryBtn.setButtonText (de ("Neuen Code erstellen"));
+        recoveryBtn.onClick = [this]
+        {
+            recoveryBtn.setEnabled (false);
+            juce::Component::SafePointer<KickBuilderPage> safe (this);
+            manager.newRecoveryCode ([safe] (juce::String code, juce::String error)
+            {
+                if (safe == nullptr) return;
+                safe->recoveryBtn.setEnabled (true);
+                if (error.isNotEmpty()) { safe->recoveryRow->setDescription (License::message (error)); safe->relayout(); return; }
+                KickUi::open (safe.getComponent(), safe->manager, KickUi::Dialog::Mode::showCode, {}, code);
+            });
+        };
         checkBtn.setButtonText (de ("Erneut prüfen"));
         checkBtn.onClick = [this] { manager.refresh(); };
         for (auto* b : { &loginBtn, &createBtn, &logoutBtn }) accountButtons.addChildComponent (b);
@@ -330,12 +450,17 @@ public:
         activateRow->setVisible (ready);
         setupRow->setVisible (! ready);
         buyRow->setVisible (true);
+        benefits.repaint();
         doneCard->setVisible (on);
         doneText.setText (Lang::tr ("Aktiv"), juce::dontSendNotification);
 
         bool in = manager.loggedIn();
         accountRow->titleLabel.setText (in ? Lang::tr (de ("Angemeldet als ")) + manager.username() : Lang::tr (de ("Nicht angemeldet")),
                                         juce::dontSendNotification);
+        accountRow->setDescription (in ? de ("Dieser Rechner ist dein Gerät. Ein Konto gehört nur einer Person und gilt auf einem Rechner.")
+                                   : (manager.lastProblem == "device_replaced" || manager.lastProblem == "device_mismatch")
+                                         ? License::message (manager.lastProblem)
+                                         : de ("Mit einem Konto bleibt deine Lizenz nach Neuinstallation erhalten. Rechnerwechsel mit deinem Wiederherstellungscode."));
         loginBtn.setVisible (! in);
         createBtn.setVisible (! in);
         logoutBtn.setVisible (in);
@@ -352,6 +477,7 @@ public:
         else if (in && p.reason == "expired") state = de ("Der Offline-Nachweis ist abgelaufen – bitte einmal online prüfen.");
         else if (in) state = de ("Für dieses Konto ist noch keine Lizenz aktiv.");
         checkRow->setVisible (in);
+        recoveryRow->setVisible (in);
         checkRow->setDescription (state);
         checkBtn.setEnabled (! manager.busy);
         if (onStateChanged) onStateChanged();
@@ -385,9 +511,9 @@ private:
     License::Manager& manager;
     Ui::Card* unlockCard = nullptr;
     Ui::Card* doneCard = nullptr;
-    Ui::Row *activateRow = nullptr, *buyRow = nullptr, *setupRow = nullptr, *doneRow = nullptr, *accountRow = nullptr, *checkRow = nullptr;
+    Ui::Row *activateRow = nullptr, *buyRow = nullptr, *setupRow = nullptr, *doneRow = nullptr, *accountRow = nullptr, *checkRow = nullptr, *recoveryRow = nullptr;
     KickUi::Benefits benefits;
-    juce::TextButton activateBtn, buyBtn, loginBtn, createBtn, logoutBtn, checkBtn;
+    juce::TextButton activateBtn, buyBtn, loginBtn, createBtn, logoutBtn, checkBtn, recoveryBtn;
     juce::Label doneText;
     struct Holder : juce::Component { std::function<void()> onResize; void resized() override { if (onResize) onResize(); } } accountButtons;
 };

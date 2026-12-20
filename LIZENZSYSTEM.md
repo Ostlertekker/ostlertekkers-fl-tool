@@ -21,8 +21,14 @@ eingebauten öffentlichen Schlüssel
   nur der Server mit dem geheimen Schlüssel erzeugen. Eine bearbeitete lokale Datei schaltet nichts frei.
 - **Einmalig:** Ein Schlüssel kann nur einmal eingelöst werden. Das Einlösen läuft als Transaktion
   („wer zuerst kommt“) – bei gleichzeitigen Versuchen gewinnt genau ein Konto (getestet).
-- **Konto statt Rechner:** Neuinstallation oder neuer Rechner → im FL Tool anmelden → Lizenz ist wieder da.
-- **Offline:** Der Nachweis gilt 14 Tage. Danach muss das FL Tool einmal kurz online prüfen. Ist der Server
+- **Ein Konto = eine Person = ein Rechner:** Die erste Anmeldung macht den Rechner zum Hauptgerät.
+  Anmeldung von einem anderen Rechner → **kein Zugriff**, sondern „Neues Gerät erkannt“. Wechseln geht nur mit
+  dem **Wiederherstellungscode** (hat nur der Besitzer). Dabei wird der alte Rechner abgemeldet und widerrufen.
+  Höchstens **2 Wechsel in 30 Tagen**, danach nur per Admin-Freigabe im Dashboard.
+- **Nur eine Sitzung:** Jede Anmeldung ersetzt die vorige. Eine Sitzung gilt nur auf ihrem Rechner – eine
+  kopierte Anmelde-Datei funktioniert auf einem anderen Rechner nicht.
+- **Neuinstallation auf demselben Rechner:** einfach anmelden → Lizenz ist wieder da.
+- **Offline:** Der Nachweis gilt 3 Tage (damit ein alter Rechner schnell den Zugriff verliert). Danach muss das FL Tool einmal kurz online prüfen. Ist der Server
   nur gerade nicht erreichbar, sagt die App das genau so (und sperrt nicht vorschnell).
 - **Schutz:** Durchprobieren wird gebremst (Einlösen: 10/Stunde pro Konto, 20/Stunde pro Anschluss;
   Anmelden: 10 Versuche/15 Min.; Konto anlegen: 5/Stunde). Admin-Funktionen nur mit deinem Dashboard-Passwort.
@@ -63,6 +69,27 @@ Benötigte Secrets beim Server: `ADMIN_PASSWORD` (gab es schon), `LICENSE_PRIVAT
   Eingelöste Lizenzen werden nie still auf ein anderes Konto übertragen.
 - **Protokoll:** Jede Erstellung, Einlösung, Zuordnung und Sperrung steht im Protokoll (aufklappen).
 
+## Passwort vergessen / Rechner gewechselt (für Käufer)
+
+- **Wiederherstellungscode:** Wird beim Konto erstellen einmal angezeigt (aufschreiben!). Neuen Code jederzeit
+  unter Kick Builder → Konto → „Neuen Code erstellen“ (der alte wird ungültig). Jeder Code gilt nur einmal;
+  nach Benutzung gibt es automatisch einen neuen.
+- **Passwort vergessen:** Kick Builder → Anmelden → „Passwort vergessen?“ → Benutzername + Code + neues Passwort.
+  Auf einem neuen Rechner zählt das gleichzeitig als Gerätewechsel.
+- **Neuer Rechner:** Anmelden → „Neues Gerät erkannt“ → Wiederherstellungscode eingeben → fertig.
+- **Code verloren:** Im Dashboard „Reset-Code erstellen“ (48 Stunden, einmalig) und dem Käufer schicken – den
+  gibt er statt des Wiederherstellungscodes ein.
+- **Rechner kaputt / Limit erreicht:** Im Dashboard unter „Sicherheit · Konten“ → „Gerät freigeben“. Die nächste
+  Anmeldung (egal auf welchem Rechner) wird das neue Hauptgerät.
+
+## Sicherheits-Signale (Dashboard → „Sicherheit · Konten“)
+
+Angezeigt, nie automatisch gesperrt: Anmeldung von neuem Gerät blockiert, Gerät gewechselt, Wechsel-Limit
+erreicht, falscher Code beim Wechsel, Sitzung auf anderem Gerät benutzt (kopiert), falsches Passwort,
+sehr häufige Netzwechsel einer Sitzung (nur Hinweis – eine IP-Änderung allein sperrt nie), Passwort
+zurückgesetzt, Gerät vom Admin freigegeben. Gespeichert werden keine IP-Adressen, keine E-Mail-Adressen,
+keine Rechnernamen – nur anonyme Prüfsummen.
+
 ## Wiederherstellung (für Käufer)
 
 Neuer Rechner oder FL Tool neu installiert: FL Tool → **Kick Builder** → **Anmelden** (gleicher
@@ -80,23 +107,26 @@ und dem Käufer einen neuen Schlüssel für sein neues Konto geben.
 | Schlüsselpaar + Secret | `server/download-stats/deploy.sh` |
 | App: Signaturprüfung, Konto, Abgleich | `Source/License.h` |
 | App: Kick-Builder-Seite und Dialoge | `Source/KickBuilderPage.h` |
-| Tests Server (18) | `tests/server/test_license_server.py` |
+| Tests Server (29) | `tests/server/test_license_server.py` |
 | Tests App (Signatur, Manipulation, offline, Ende-zu-Ende) | `tests/cpp/Tests.cpp`, `tests/cpp/LicenseFixtures.h` |
 
 API (alle Antworten JSON):
 
 | Methode | Pfad | Wer |
 |---|---|---|
-| POST | `/api/account/register`, `/api/account/login`, `/api/account/logout` | App |
+| POST | `/api/account/register`, `/api/account/login`, `/api/account/logout`, `/api/account/reset`, `/api/account/recovery`, `/api/account/device` | App |
 | GET | `/api/license/status` | App (angemeldet) |
 | POST | `/api/license/redeem` | App (angemeldet) |
-| GET/POST | `/api/admin/licenses`, `/api/admin/licenses/<id>/revoke`, `/api/admin/licenses/<id>/assign`, `/api/admin/audit` | nur Admin |
+| GET/POST | `/api/admin/licenses`, `/api/admin/licenses/<id>/revoke`, `/api/admin/licenses/<id>/assign`, `/api/admin/audit`, `/api/admin/users/reset`, `/api/admin/users/device`, `/api/admin/security` | nur Admin |
 
 ## Bekannte Grenzen
 
 - Passwort-Hash mit PBKDF2 (20 000 Runden, wegen des CPU-Limits im kostenlosen Cloudflare-Tarif). Zusammen
   mit dem Versuchs-Limit ausreichend; im bezahlten Tarif kann die Zahl erhöht werden (wird je Konto gespeichert).
-- Keine Passwort-zurücksetzen-Funktion per E-Mail (es werden bewusst keine E-Mail-Adressen gespeichert).
-- Offline-Nutzung bis zu 14 Tage; wer die Uhr weit zurückstellt, wird erkannt und muss online prüfen.
+- Passwort-Reset und Gerätewechsel ohne E-Mail (bewusst: keine E-Mail-Adressen gespeichert) – stattdessen
+  Wiederherstellungscode bzw. Admin-Reset-Code.
+- Wer seinen Wiederherstellungscode UND sein Passwort weitergibt, kann den Account weitergeben – dann aber
+  höchstens 2-mal in 30 Tagen, und der Besitzer wird jedes Mal abgemeldet. Gleichzeitige Nutzung ist nicht möglich.
+- Offline-Nutzung bis zu 3 Tage; wer die Uhr weit zurückstellt, wird erkannt und muss online prüfen.
 - Der eigentliche Kick Builder ist noch nicht gebaut – freigeschaltete Käufer sehen „Freigeschaltet“ und
   bekommen ihn mit einem späteren Update.

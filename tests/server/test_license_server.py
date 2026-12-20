@@ -9,7 +9,7 @@ BASE = os.environ.get("OTFL_SERVER", "http://localhost:8799")
 ADMIN = os.environ.get("OTFL_ADMIN", "testadmin123")
 PUB = serialization.load_pem_public_key(open(os.environ["OTFL_PUBKEY"], "rb").read())
 
-def call(method, path, body=None, session=None, admin=False, device=None, ip=None):
+def call(method, path, body=None, session=None, admin=False, device="dev-a", ip=None):
     req = urllib.request.Request(BASE + path, method=method, data=json.dumps(body).encode() if body is not None else None)
     req.add_header("content-type", "application/json")
     if session: req.add_header("authorization", "Session " + session)
@@ -28,11 +28,14 @@ def verify(proof):
     PUB.verify(b64d(sig), body.encode(), padding.PKCS1v15(), hashes.SHA256())   # wirft bei Faelschung
     return json.loads(b64d(body))
 
-def account(prefix="u"):
+def account(prefix="u", full=False):
     name = (prefix + uuid.uuid4().hex[:10]).lower()
     st, r = call("POST", "/api/account/register", {"username": name, "password": "geheim-123", "device": "dev-a"}, ip=uuid.uuid4().hex)
     assert st == 200 and r["ok"], r
-    return name, r["token"]
+    return (name, r["token"], r["recoveryCode"]) if full else (name, r["token"])
+
+def login(name, pw):
+    return call("POST", "/api/account/login", {"username": name, "password": pw}, ip=uuid.uuid4().hex)
 
 def new_key(note="test"):
     st, r = call("POST", "/api/admin/licenses", {"product": "kickbuilder", "note": note}, admin=True)
@@ -93,16 +96,23 @@ class LicenseServer(unittest.TestCase):
         st, r = call("GET", "/api/license/status", session=tok)
         self.assertNotIn("kickbuilder", r["products"])
 
-    def test_07_09_restore_after_reinstall_and_second_device(self):
-        name, tok = account()
+    def test_07_09_reinstall_same_device_and_device_change(self):
+        name, tok, code = account(full=True)
         call("POST", "/api/license/redeem", {"key": new_key()["key"]}, session=tok)
-        # Neuinstallation / zweites Geraet: nur neu anmelden, kein neuer Schluessel
-        st, r = call("POST", "/api/account/login", {"username": name, "password": "geheim-123", "device": "dev-b"}, ip=uuid.uuid4().hex)
+        # Neuinstallation auf DEMSELBEN Rechner: einfach anmelden
+        st, r = call("POST", "/api/account/login", {"username": name, "password": "geheim-123", "device": "dev-a"}, ip=uuid.uuid4().hex)
         self.assertEqual(st, 200)
-        st, s = call("GET", "/api/license/status", session=r["token"], device="dev-b")
+        self.assertIn("kickbuilder", call("GET", "/api/license/status", session=r["token"])[1]["products"])
+        # Neuer Rechner: erst blockiert, dann Wechsel mit Wiederherstellungscode
+        st, r2 = call("POST", "/api/account/login", {"username": name, "password": "geheim-123", "device": "dev-b"}, ip=uuid.uuid4().hex, device="dev-b")
+        self.assertEqual((st, r2["error"]), (403, "new_device")); self.assertNotIn("token", r2)
+        st, r3 = call("POST", "/api/account/device", {"ticket": r2["ticket"], "code": code}, device="dev-b")
+        self.assertEqual(st, 200, r3)
+        st, s = call("GET", "/api/license/status", session=r3["token"], device="dev-b")
         self.assertIn("kickbuilder", s["products"]); self.assertEqual(verify(s["proof"])["d"], "dev-b")
-        st, s1 = call("GET", "/api/license/status", session=tok, device="dev-a")          # erstes Geraet bleibt gueltig
-        self.assertIn("kickbuilder", s1["products"])
+        st, old = call("GET", "/api/license/status", session=r["token"], device="dev-a")
+        self.assertEqual((st, old["error"]), (401, "not_logged_in"), "altes Geraet ist abgemeldet")
+        p = verify(s["proof"]); self.assertLessEqual(p["exp"] - p["iat"], 3 * 86400, "Offline-Nachweis hoechstens 3 Tage")
 
     def test_10_wrong_password_and_unknown_user(self):
         name, _ = account()
@@ -173,6 +183,111 @@ class LicenseServer(unittest.TestCase):
         _, tok = account()
         call("POST", "/api/account/logout", session=tok)
         self.assertEqual(call("GET", "/api/license/status", session=tok)[0], 401)
+
+    def test_18_reset_with_recovery_code(self):
+        name, tok, code = account(full=True)
+        self.assertRegex(code, r"^R-[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$")
+        call("POST", "/api/license/redeem", {"key": new_key()["key"]}, session=tok)
+        st, r = call("POST", "/api/account/reset", {"username": name, "code": code.lower().replace("-", " "), "password": "neues-pass-1"})
+        self.assertEqual(st, 200, r)
+        self.assertNotEqual(r["recoveryCode"], code, "nach dem Zuruecksetzen gibt es einen neuen Code")
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[0], 401, "alte Anmeldungen werden beendet")
+        self.assertIn("kickbuilder", call("GET", "/api/license/status", session=r["token"])[1]["products"], "Lizenz bleibt erhalten")
+        self.assertEqual(login(name, "geheim-123")[0], 401, "altes Passwort gilt nicht mehr")
+        self.assertEqual(login(name, "neues-pass-1")[0], 200)
+        st, r2 = call("POST", "/api/account/reset", {"username": name, "code": code, "password": "noch-eins-12"})
+        self.assertEqual(r2["error"], "invalid_code", "Code ist nur einmal gueltig")
+
+    def test_19_reset_rejects_wrong_code_and_other_user(self):
+        name, _, code = account(full=True)
+        other, _, _ = account(full=True)
+        self.assertEqual(call("POST", "/api/account/reset", {"username": other, "code": code, "password": "neues-pass-1"})[1]["error"], "invalid_code")
+        self.assertEqual(call("POST", "/api/account/reset", {"username": name, "code": "R-AAAA-AAAA-AAAA-AAAA", "password": "neues-pass-1"})[1]["error"], "invalid_code")
+        self.assertEqual(call("POST", "/api/account/reset", {"username": name, "code": code, "password": "kurz"})[1]["error"], "bad_password")
+        self.assertEqual(login(name, "geheim-123")[0], 200, "nichts geaendert")
+
+    def test_20_reset_rate_limited(self):
+        name, _, _ = account(full=True)
+        ip = uuid.uuid4().hex
+        errs = [call("POST", "/api/account/reset", {"username": name, "code": "R-AAAA-AAAA-AAAA-AAA%d" % i, "password": "neues-pass-1"}, ip=ip)[1]["error"] for i in range(7)]
+        self.assertIn("rate_limited", errs)
+
+    def test_21_new_recovery_code_while_logged_in(self):
+        name, tok, old = account(full=True)
+        st, r = call("POST", "/api/account/recovery", session=tok)
+        self.assertEqual(st, 200); new = r["recoveryCode"]
+        self.assertEqual(call("POST", "/api/account/reset", {"username": name, "code": old, "password": "neues-pass-1"})[1]["error"], "invalid_code", "alter Code ungueltig")
+        self.assertEqual(call("POST", "/api/account/reset", {"username": name, "code": new, "password": "neues-pass-1"})[0], 200)
+        self.assertEqual(call("POST", "/api/account/recovery")[0], 401)
+
+    def test_22_admin_reset_code(self):
+        name, _ = account()
+        self.assertEqual(call("POST", "/api/admin/users/reset", {"username": name})[0], 401, "nur Admin")
+        st, r = call("POST", "/api/admin/users/reset", {"username": name}, admin=True)
+        self.assertEqual(st, 200); self.assertEqual(r["hours"], 48)
+        self.assertEqual(call("POST", "/api/account/reset", {"username": name, "code": r["code"], "password": "vom-admin-1"})[0], 200)
+        self.assertEqual(login(name, "vom-admin-1")[0], 200)
+        self.assertEqual(call("POST", "/api/admin/users/reset", {"username": "gibtsnicht42"}, admin=True)[1]["error"], "user_not_found")
+        actions = [e["action"] for e in call("GET", "/api/admin/audit", admin=True)[1]["entries"]]
+        self.assertIn("RESET_CODE", actions); self.assertIn("PASSWORD_RESET", actions)
+
+    def test_23_second_person_same_login_other_device_blocked(self):
+        name, tok = account()
+        call("POST", "/api/license/redeem", {"key": new_key()["key"]}, session=tok)
+        st, r = call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex, device="pc-vom-kumpel")
+        self.assertEqual((st, r["error"]), (403, "new_device")); self.assertNotIn("token", r)
+        # Sitzung (Token) kopiert und auf anderem Rechner benutzt -> abgelehnt
+        st, r = call("GET", "/api/license/status", session=tok, device="pc-vom-kumpel")
+        self.assertEqual((st, r["error"]), (401, "device_mismatch"))
+        self.assertIn("kickbuilder", call("GET", "/api/license/status", session=tok)[1]["products"], "Besitzer bleibt ungestoert")
+
+    def test_24_single_session_per_account(self):
+        name, tok = account()
+        st, r = call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex)
+        self.assertEqual(st, 200)
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[0], 401, "nur EINE Sitzung pro Konto")
+        self.assertEqual(call("GET", "/api/license/status", session=r["token"])[0], 200)
+
+    def test_25_device_change_limit_and_admin_release(self):
+        name, tok, code = account(full=True)
+        for dev in ["dev-b", "dev-c"]:
+            st, t = call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex, device=dev)
+            st, r = call("POST", "/api/account/device", {"ticket": t["ticket"], "code": code}, device=dev)
+            self.assertEqual(st, 200, r); code = r["recoveryCode"]
+        st, t = call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex, device="dev-d")
+        self.assertEqual(t["changesLeft"], 0)
+        st, r = call("POST", "/api/account/device", {"ticket": t["ticket"], "code": code}, device="dev-d")
+        self.assertEqual((st, r["error"]), (429, "device_limit"))
+        self.assertEqual(call("POST", "/api/admin/users/device", {"username": name})[0], 401, "nur Admin")
+        st, r = call("POST", "/api/admin/users/device", {"username": name}, admin=True)
+        self.assertTrue(r["ok"])
+        st, r = call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex, device="dev-d")
+        self.assertEqual(st, 200, "nach Admin-Freigabe wird der neue Rechner Hauptgeraet")
+
+    def test_26_ticket_single_use_and_wrong_code(self):
+        name, tok, code = account(full=True)
+        st, t = call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex, device="dev-x")
+        self.assertEqual(call("POST", "/api/account/device", {"ticket": t["ticket"], "code": "R-AAAA-AAAA-AAAA-AAAA"}, device="dev-x")[1]["error"], "invalid_code")
+        self.assertEqual(call("POST", "/api/account/device", {"ticket": "erfunden", "code": code}, device="dev-x")[1]["error"], "ticket_expired")
+        self.assertEqual(call("POST", "/api/account/device", {"ticket": t["ticket"], "code": code}, device="dev-x")[0], 200)
+        self.assertEqual(call("POST", "/api/account/device", {"ticket": t["ticket"], "code": code}, device="dev-x")[1]["error"], "ticket_expired")
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[0], 401, "altes Geraet abgemeldet")
+
+    def test_27_forgot_password_on_new_computer(self):
+        name, tok, code = account(full=True)
+        st, r = call("POST", "/api/account/reset", {"username": name, "code": code, "password": "neu-am-pc-2"}, device="neuer-pc")
+        self.assertEqual(st, 200, r)
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[0], 401, "altes Geraet abgemeldet")
+        self.assertEqual(call("GET", "/api/license/status", session=r["token"], device="neuer-pc")[0], 200)
+
+    def test_28_security_events_visible_to_admin(self):
+        name, tok = account()
+        call("POST", "/api/account/login", {"username": name, "password": "geheim-123"}, ip=uuid.uuid4().hex, device="fremd")
+        call("GET", "/api/license/status", session=tok, device="fremd")
+        call("POST", "/api/account/login", {"username": name, "password": "falsch-falsch"}, ip=uuid.uuid4().hex)
+        ev = [e["kind"] for e in call("GET", "/api/admin/security", admin=True)[1]["events"] if e["username"] == name]
+        for k in ["NEW_DEVICE_BLOCKED", "SESSION_OTHER_DEVICE", "LOGIN_FAILED"]: self.assertIn(k, ev)
+        self.assertEqual(call("GET", "/api/admin/security")[0], 401)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -293,6 +293,29 @@ struct LicenseTests : juce::UnitTest
             live.redeem ("KB-00000-00000-00000-00000-00000", [&] (juce::String e) { err = e; done = true; });
             wait (done);
             expect (err == "invalid_key" || err == "already_owned", err);
+            // Zweite Person, gleiche Zugangsdaten, anderer Rechner -> kein Zugriff ohne Wiederherstellungscode
+            auto ownerCode = live.lastRecoveryCode;
+            expect (ownerCode.startsWith ("R-"), "Wiederherstellungscode beim Konto erstellen");
+           #if ! JUCE_WINDOWS
+            setenv ("OTFL_DEVICE_ID", "rechner-vom-kumpel", 1);
+            {
+                License::Manager friendPc;
+                done = false; err = "?";
+                friendPc.signIn (false, user, "geheim-12345", [&] (juce::String e) { err = e; done = true; });
+                wait (done);
+                expectEquals (err, juce::String ("new_device"), "fremder Rechner wird blockiert");
+                expect (! friendPc.unlocked ("kickbuilder"), "fremder Rechner bleibt gesperrt (Nachweis gilt nur fuer das Geraet des Besitzers)");
+                done = false; err = "?";
+                friendPc.confirmDevice ("R-AAAA-AAAA-AAAA-AAAA", [&] (juce::String e) { err = e; done = true; });
+                wait (done);
+                expectEquals (err, juce::String ("invalid_code"), "ohne den echten Code kein Wechsel");
+            }
+            unsetenv ("OTFL_DEVICE_ID");
+            done = false;
+            live.refresh();
+            for (int i = 0; i < 100 && live.busy; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            expect (live.unlocked ("kickbuilder"), "Besitzer bleibt freigeschaltet");
+           #endif
             live.signOut();
             expect (! live.unlocked ("kickbuilder"), "nach Abmelden gesperrt");
             file.replaceWithText (backup);

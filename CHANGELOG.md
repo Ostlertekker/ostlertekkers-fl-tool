@@ -2,6 +2,16 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.22 – Passwort zurücksetzen, ein Konto = ein Rechner
+- **Passwort vergessen?** im Anmelde-Fenster: mit dem Wiederherstellungscode (wird beim Konto erstellen
+  angezeigt, „Code kopieren“) oder einem Reset-Code von OSTLERTEKKER.
+- **Strenger Kontoschutz:** Ein Konto gilt nur auf einem Rechner. Anmeldung auf einem anderen Rechner wird
+  blockiert („Neues Gerät erkannt“) – Wechsel nur mit Wiederherstellungscode, höchstens 2-mal in 30 Tagen,
+  alter Rechner wird abgemeldet. Nur eine Sitzung pro Konto; kopierte Anmeldungen gelten nicht.
+- Offline-Nachweis 3 statt 14 Tage.
+- Dashboard: „Reset-Code erstellen“, „Gerät freigeben“, Sicherheits-Signale.
+- Nach dem Update muss sich jeder einmal neu anmelden (dabei wird der Rechner als Gerät eingetragen).
+
 ## 2.0.21 – Kick Builder freischaltbar
 - Lizenzsystem eingerichtet: Kick Builder kann jetzt mit einem Lizenzschlüssel freigeschaltet werden.
 

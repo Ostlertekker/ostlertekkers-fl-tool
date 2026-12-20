@@ -5,6 +5,13 @@
 //   POST /api/account/register   {username, password}            -> {ok, token, username}
 //   POST /api/account/login      {username, password}            -> {ok, token, username}
 //   POST /api/account/logout     (Authorization: Session <token>)
+//   POST /api/account/recovery   (Authorization: Session) -> {ok, recoveryCode}   neuer Wiederherstellungscode
+//   POST /api/account/reset      {username, code, password} -> {ok, token, username, recoveryCode}
+//   POST /api/account/device     {ticket, code}            -> Geraetewechsel bestaetigen (Wiederherstellungscode)
+//
+// Ein Konto = eine Person = EIN Hauptgeraet. Anmeldung von einem anderen Geraet -> {error:"new_device", ticket}
+// ohne Sitzung. Erst mit dem Wiederherstellungscode wird gewechselt: altes Geraet + alle Sitzungen widerrufen.
+// Jede Sitzung ist an ihr Geraet gebunden (Header X-Device); kopierte Sitzungen funktionieren woanders nicht.
 //   GET  /api/license/status     (Authorization: Session <token>) -> {ok, username, products, proof}
 //   POST /api/license/redeem     {key} (Authorization: Session)  -> {ok, products, proof} | {ok:false, error}
 // Nur Admin (Authorization: Bearer <ADMIN_PASSWORD>):
@@ -13,6 +20,9 @@
 //   POST /api/admin/licenses/<id>/revoke {reason}
 //   POST /api/admin/licenses/<id>/assign {username}       (nur noch nicht eingeloeste)
 //   GET  /api/admin/audit                Protokoll
+//   POST /api/admin/users/reset          {username} -> {code}  Reset-Code fuer ein Konto (48 h, einmalig)
+//   POST /api/admin/users/device         {username}            Hauptgeraet freigeben (Verlust/Defekt)
+//   GET  /api/admin/security             Sicherheits-Signale
 //
 // Secret LICENSE_PRIVATE_KEY: RSA-Schluessel (PKCS#8, PEM) - wird von deploy.sh auf deinem Mac erzeugt.
 // Der passende oeffentliche Schluessel steckt in der App und prueft den Offline-Nachweis.
@@ -21,7 +31,9 @@ export const PRODUCTS = { kickbuilder: "Kick Builder" };
 
 const PBKDF2_ITERATIONS = 20000;           // passt in das CPU-Limit von Cloudflare; je Nutzer gespeichert
 const SESSION_DAYS = 365;
-const PROOF_DAYS = 14;                     // so lange funktioniert der Kick Builder offline
+const PROOF_DAYS = 3;                      // so lange funktioniert der Kick Builder offline (kurz: altes Geraet verliert schnell den Zugriff)
+const DEVICE_CHANGES_PER_30_DAYS = 2;      // danach nur noch per Admin-Freigabe
+const TICKET_MINUTES = 10;
 const KEY_PREFIX = "KB";
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";   // Crockford Base32 (ohne I, L, O, U)
 
@@ -68,6 +80,32 @@ export function normalizeKey(input) {
 }
 
 export const keyHash = canonical => sha256("otfl-license|" + canonical);
+
+// Wiederherstellungscode: R-XXXX-XXXX-XXXX-XXXX (16 Zeichen Base32 = 80 Bit Zufall)
+export function newRecoveryCode() {
+  let s = "";
+  for (const b of random(16)) s += ALPHABET[b & 31];
+  return "R-" + s.match(/.{4}/g).join("-");
+}
+
+export function normalizeRecovery(input) {
+  let s = String(input || "").toUpperCase().replace(/[\s\-_]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  if (s.length === 17 && s.startsWith("R")) s = s.slice(1);      // mit oder ohne "R-" davor
+  if (s.length !== 16 || [...s].some(c => !ALPHABET.includes(c))) return null;
+  return "R" + s;
+}
+
+const recoveryHash = canonical => sha256("otfl-recovery|" + canonical);
+
+async function issueRecovery(env, userId) {                // ersetzt den bisherigen eigenen Code
+  const code = newRecoveryCode();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM recovery_codes WHERE user_id = ? AND kind = 'user'").bind(userId),
+    env.DB.prepare("INSERT INTO recovery_codes (user_id, code_hash, kind, created_at) VALUES (?, ?, 'user', ?)")
+      .bind(userId, await recoveryHash(normalizeRecovery(code)), now()),
+  ]);
+  return code;
+}
 
 async function clientHash(request, salt) {
   return (await sha256(salt + "|" + (request.headers.get("cf-connecting-ip") || "local"))).slice(0, 24);
@@ -116,37 +154,106 @@ async function productsOf(env, userId) {
   return rows.map(r => r.product_id);
 }
 
-async function statusFor(env, user, device) {
+async function statusFor(env, user) {
   const products = await productsOf(env, user.id);
   const t = now();
-  const proof = await signProof(env, { v: 1, u: user.id, n: user.username, d: String(device || "").slice(0, 64),
+  const proof = await signProof(env, { v: 1, u: user.id, n: user.username, d: user.device,
                                        p: products, iat: t, exp: t + PROOF_DAYS * 86400 });
   return { ok: true, username: user.username, products, proof, configured: !!env.LICENSE_PRIVATE_KEY };
+}
+
+// ------------------------------------------------------------------ Geraete und Sicherheits-Signale
+const deviceOf = v => String(v || "").trim().slice(0, 64);
+const deviceHash = d => sha256("otfl-device|" + d);
+
+async function event(env, userId, kind, detail) {
+  await env.DB.prepare("INSERT INTO security_events (user_id, kind, at, detail) VALUES (?, ?, ?, ?)")
+    .bind(userId ?? null, kind, now(), detail ? JSON.stringify(detail) : null).run();
+}
+
+async function activeDevice(env, userId) {
+  return env.DB.prepare("SELECT id, device_hash FROM devices WHERE user_id = ? AND status = 'ACTIVE'").bind(userId).first();
+}
+
+// Geraet als Hauptgeraet eintragen; altes Geraet und ALLE Sitzungen widerrufen
+async function makeMainDevice(env, userId, devHash, via) {
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE devices SET status = 'REVOKED', revoked_at = ? WHERE user_id = ? AND status = 'ACTIVE'").bind(t, userId),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+    env.DB.prepare("INSERT INTO devices (user_id, device_hash, status, via, registered_at) VALUES (?, ?, 'ACTIVE', ?, ?)").bind(userId, devHash, via, t),
+  ]);
+}
+
+async function changesIn30Days(env, userId) {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE user_id = ? AND via = 'recovery' AND registered_at > ?")
+    .bind(userId, now() - 30 * 86400).first();
+  return r ? r.n : 0;
+}
+
+// grober Netz-Hash (/24 bzw. /48), nur um auffaellig haeufige Wechsel einer Sitzung zu bemerken - nie zum Sperren
+async function netHash(request) {
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const prefix = ip.includes(":") ? ip.split(":").slice(0, 3).join(":") : ip.split(".").slice(0, 3).join(".");
+  return (await sha256("otfl-net|" + prefix)).slice(0, 16);
+}
+
+async function noteNetwork(env, request, tokenHash, userId) {
+  const net = await netHash(request);
+  const t = now();
+  const row = await env.DB.prepare("SELECT last_net, changes, window_start FROM session_seen WHERE token_hash = ?").bind(tokenHash).first();
+  if (!row) {
+    await env.DB.prepare("INSERT INTO session_seen (token_hash, last_net, changes, window_start) VALUES (?, ?, 0, ?)").bind(tokenHash, net, t).run();
+    return;
+  }
+  if (row.last_net === net) return;
+  const fresh = t - row.window_start > 3600;
+  const changes = fresh ? 1 : row.changes + 1;
+  await env.DB.prepare("UPDATE session_seen SET last_net = ?, changes = ?, window_start = ? WHERE token_hash = ?")
+    .bind(net, changes, fresh ? t : row.window_start, tokenHash).run();
+  if (changes === 4) await event(env, userId, "NETWORK_HOPPING", { changesWithinHour: changes });   // nur Hinweis
 }
 
 // ------------------------------------------------------------------ Konten und Sitzungen
 const validName = u => typeof u === "string" && /^[a-z0-9_.-]{3,24}$/.test(u);
 const validPassword = p => typeof p === "string" && p.length >= 8 && p.length <= 128;
 
-async function newSession(env, userId, device) {
+// Neue Sitzung: nur EINE pro Konto (alte Sitzungen desselben Geraets werden ersetzt)
+async function newSession(env, userId, devHash) {
   const token = b64url(random(32));
   const t = now();
-  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(await sha256("session|" + token), userId, String(device || "").slice(0, 64), t, t, t + SESSION_DAYS * 86400).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(await sha256("session|" + token), userId, devHash, t, t, t + SESSION_DAYS * 86400),
+  ]);
   return token;
 }
 
+// Angemeldeter Nutzer - nur mit gueltiger Sitzung, vom SELBEN Geraet, das gerade Hauptgeraet ist.
+// Ergebnis: {user} oder {error} (not_logged_in | device_replaced | device_mismatch)
 async function sessionUser(request, env) {
   const h = request.headers.get("authorization") || "";
   const token = h.startsWith("Session ") ? h.slice(8).trim() : "";
-  if (!token || token.length > 100) return null;
+  if (!token || token.length > 100) return { error: "not_logged_in" };
   const tokenHash = await sha256("session|" + token);
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.disabled, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`)
+    `SELECT u.id, u.username, u.disabled, s.expires_at, s.device FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`)
     .bind(tokenHash).first();
-  if (!row || row.disabled || row.expires_at < now()) return null;
+  if (!row) {
+    return { error: "not_logged_in" };
+  }
+  if (row.disabled || row.expires_at < now()) return { error: "not_logged_in" };
+  const devHash = await deviceHash(deviceOf(request.headers.get("x-device")));
+  if (devHash !== row.device) {                                  // Sitzung auf ein anderes Geraet kopiert
+    await event(env, row.id, "SESSION_OTHER_DEVICE", null);
+    return { error: "device_mismatch" };
+  }
+  const main = await activeDevice(env, row.id);
+  if (!main || main.device_hash !== row.device) return { error: "device_replaced" };
   await env.DB.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?").bind(now(), tokenHash).run();
-  return { id: row.id, username: row.username, tokenHash };
+  await noteNetwork(env, request, tokenHash, row.id);
+  return { user: { id: row.id, username: row.username, tokenHash, devHash } };
 }
 
 async function register(request, env) {
@@ -155,6 +262,8 @@ async function register(request, env) {
   const username = String(body.username || "").trim().toLowerCase();
   if (!validName(username)) return fail("bad_username");
   if (!validPassword(body.password)) return fail("bad_password");
+  const device = deviceOf(body.device || request.headers.get("x-device"));
+  if (!device) return fail("bad_request");
   if (await tooMany(env, "reg|" + (await clientHash(request, "reg")), 5, 3600)) return fail("rate_limited", 429);
   if (await env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first()) return fail("username_taken", 409);
   const salt = hex(random(16));
@@ -165,7 +274,10 @@ async function register(request, env) {
       .bind(username, hash, salt, PBKDF2_ITERATIONS, now()).run();
     userId = r.meta.last_row_id;
   } catch { return fail("username_taken", 409); }      // gleichzeitig angelegt
-  return reply({ ok: true, token: await newSession(env, userId, body.device), username });
+  const devHash = await deviceHash(device);
+  await makeMainDevice(env, userId, devHash, "first");
+  return reply({ ok: true, token: await newSession(env, userId, devHash), username,
+                 recoveryCode: await issueRecovery(env, userId) });
 }
 
 async function login(request, env) {
@@ -179,8 +291,122 @@ async function login(request, env) {
   // Auch ohne Konto rechnen, damit die Antwortzeit nichts verraet
   const hash = await pbkdf2(String(body.password || ""), user ? user.pw_salt : "00000000000000000000000000000000",
                             user ? user.pw_iter : PBKDF2_ITERATIONS);
-  if (!user || user.disabled || !equalHex(hash, user.pw_hash)) return fail("wrong_login", 401);
-  return reply({ ok: true, token: await newSession(env, user.id, body.device), username: user.username });
+  if (!user || user.disabled || !equalHex(hash, user.pw_hash)) {
+    if (user) await event(env, user.id, "LOGIN_FAILED", null);
+    return fail("wrong_login", 401);
+  }
+  const device = deviceOf(body.device || request.headers.get("x-device"));
+  if (!device) return fail("bad_request");
+  const devHash = await deviceHash(device);
+  const main = await activeDevice(env, user.id);
+  if (!main) await makeMainDevice(env, user.id, devHash, "first");        // Konto ohne Geraet (z. B. nach Admin-Freigabe)
+  else if (main.device_hash !== devHash) {
+    // Unbekanntes Geraet: KEIN Zugriff. Wechsel nur mit Wiederherstellungscode.
+    const ticket = b64url(random(24));
+    await env.DB.prepare("INSERT INTO device_tickets (ticket_hash, user_id, device_hash, expires_at) VALUES (?, ?, ?, ?)")
+      .bind(await sha256("ticket|" + ticket), user.id, devHash, now() + TICKET_MINUTES * 60).run();
+    await event(env, user.id, "NEW_DEVICE_BLOCKED", null);
+    const left = Math.max(0, DEVICE_CHANGES_PER_30_DAYS - (await changesIn30Days(env, user.id)));
+    return fail("new_device", 403, { ticket, changesLeft: left });
+  }
+  return reply({ ok: true, token: await newSession(env, user.id, devHash), username: user.username });
+}
+
+// ------------------------------------------------------------------ Passwort zuruecksetzen
+async function resetPassword(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail("bad_request");
+  const username = String(body.username || "").trim().toLowerCase();
+  if (await tooMany(env, "reset|" + (await clientHash(request, "reset|" + username)), 5, 3600)) return fail("rate_limited", 429);
+  if (!validPassword(body.password)) return fail("bad_password");
+  const canonical = normalizeRecovery(body.code);
+  const user = validName(username) ? await env.DB.prepare("SELECT id, username, disabled FROM users WHERE username = ?").bind(username).first() : null;
+  if (!canonical || !user || user.disabled) return fail("invalid_code");
+  const hash = await recoveryHash(canonical);
+  const row = await env.DB.prepare("SELECT id, kind, expires_at FROM recovery_codes WHERE user_id = ? AND code_hash = ?").bind(user.id, hash).first();
+  if (!row) return fail("invalid_code");
+  if (row.expires_at && row.expires_at <= now()) return fail("code_expired");
+  const devHash = await deviceHash(deviceOf(body.device || request.headers.get("x-device")));
+  const main = await activeDevice(env, user.id);
+  const otherDevice = main && main.device_hash !== devHash;
+  if (otherDevice && row.kind === "user" && (await changesIn30Days(env, user.id)) >= DEVICE_CHANGES_PER_30_DAYS) {
+    await event(env, user.id, "DEVICE_LIMIT_REACHED", { via: "reset" });
+    return fail("device_limit", 429);                  // Reset vom fremden Geraet = Geraetewechsel -> gleiches Limit
+  }
+  const salt = hex(random(16));
+  const pw = await pbkdf2(body.password, salt, PBKDF2_ITERATIONS);
+  // Einmalig: Code loeschen, neues Passwort setzen, alle alten Anmeldungen beenden (falls jemand Fremdes drin war)
+  const used = await env.DB.prepare("DELETE FROM recovery_codes WHERE id = ?").bind(row.id).run();
+  if (!used.meta.changes) return fail("invalid_code");                         // gleichzeitig schon benutzt
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?").bind(pw, salt, PBKDF2_ITERATIONS, user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+  ]);
+  await audit(env, null, "user:" + user.id, "PASSWORD_RESET", { via: row.kind });
+  if (!main) await makeMainDevice(env, user.id, devHash, "first");
+  else if (otherDevice) {
+    await makeMainDevice(env, user.id, devHash, row.kind === "admin" ? "admin" : "recovery");
+    await event(env, user.id, "DEVICE_CHANGED", { via: row.kind, during: "reset" });
+  }
+  await event(env, user.id, "PASSWORD_RESET", { via: row.kind });
+  return reply({ ok: true, token: await newSession(env, user.id, devHash), username: user.username,
+                 recoveryCode: await issueRecovery(env, user.id) });
+}
+
+// Geraetewechsel: Ticket (vom Login) + Wiederherstellungscode (oder Reset-Code vom Admin)
+async function confirmDevice(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail("bad_request");
+  const ticketHash = await sha256("ticket|" + String(body.ticket || ""));
+  const ticket = await env.DB.prepare("SELECT user_id, device_hash, expires_at FROM device_tickets WHERE ticket_hash = ?").bind(ticketHash).first();
+  if (!ticket || ticket.expires_at <= now()) return fail("ticket_expired");
+  if (await tooMany(env, "device|" + ticket.user_id, 5, 3600)) return fail("rate_limited", 429);
+  const canonical = normalizeRecovery(body.code);
+  const row = canonical ? await env.DB.prepare("SELECT id, kind, expires_at FROM recovery_codes WHERE user_id = ? AND code_hash = ?")
+    .bind(ticket.user_id, await recoveryHash(canonical)).first() : null;
+  if (!row) { await event(env, ticket.user_id, "DEVICE_CHANGE_WRONG_CODE", null); return fail("invalid_code"); }
+  if (row.expires_at && row.expires_at <= now()) return fail("code_expired");
+  if (row.kind === "user" && (await changesIn30Days(env, ticket.user_id)) >= DEVICE_CHANGES_PER_30_DAYS) {
+    await event(env, ticket.user_id, "DEVICE_LIMIT_REACHED", null);
+    return fail("device_limit", 429);
+  }
+  const used = await env.DB.prepare("DELETE FROM device_tickets WHERE ticket_hash = ?").bind(ticketHash).run();
+  if (!used.meta.changes) return fail("ticket_expired");                        // schon benutzt
+  await env.DB.prepare("DELETE FROM recovery_codes WHERE id = ?").bind(row.id).run();
+  await makeMainDevice(env, ticket.user_id, ticket.device_hash, row.kind === "admin" ? "admin" : "recovery");
+  await event(env, ticket.user_id, "DEVICE_CHANGED", { via: row.kind });
+  await audit(env, null, "user:" + ticket.user_id, "DEVICE_CHANGE", { via: row.kind });
+  const user = await env.DB.prepare("SELECT id, username FROM users WHERE id = ?").bind(ticket.user_id).first();
+  return reply({ ok: true, token: await newSession(env, user.id, ticket.device_hash), username: user.username,
+                 recoveryCode: await issueRecovery(env, user.id) });
+}
+
+async function adminReleaseDevice(request, env) {
+  const body = (await readJson(request)) || {};
+  const user = await env.DB.prepare("SELECT id, username FROM users WHERE username = ?").bind(String(body.username || "").trim().toLowerCase()).first();
+  if (!user) return fail("user_not_found", 404);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE devices SET status = 'REVOKED', revoked_at = ? WHERE user_id = ? AND status = 'ACTIVE'").bind(now(), user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+  ]);
+  await event(env, user.id, "ADMIN_DEVICE_RELEASE", null);
+  await audit(env, null, "admin", "DEVICE_RELEASE", { username: user.username });
+  return reply({ ok: true, username: user.username });
+}
+
+async function adminResetCode(request, env) {
+  const body = (await readJson(request)) || {};
+  const username = String(body.username || "").trim().toLowerCase();
+  const user = await env.DB.prepare("SELECT id, username FROM users WHERE username = ?").bind(username).first();
+  if (!user) return fail("user_not_found", 404);
+  const code = newRecoveryCode();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM recovery_codes WHERE user_id = ? AND kind = 'admin'").bind(user.id),
+    env.DB.prepare("INSERT INTO recovery_codes (user_id, code_hash, kind, created_at, expires_at) VALUES (?, ?, 'admin', ?, ?)")
+      .bind(user.id, await recoveryHash(normalizeRecovery(code)), now(), now() + 48 * 3600),
+  ]);
+  await audit(env, null, "admin", "RESET_CODE", { username: user.username });
+  return reply({ ok: true, code, username: user.username, hours: 48 });
 }
 
 // ------------------------------------------------------------------ Einloesen
@@ -199,7 +425,7 @@ async function redeem(request, env, user) {
   if (lic.status === "REVOKED") return fail("revoked");
   if (lic.status === "EXPIRED" || (lic.expires_at && lic.expires_at <= t)) return fail("expired");
   if (lic.status === "REDEEMED")
-    return lic.user_id === user.id ? reply({ ...(await statusFor(env, user, body.device)), already: true }) : fail("already_redeemed", 409);
+    return lic.user_id === user.id ? reply({ ...(await statusFor(env, user)), already: true }) : fail("already_redeemed", 409);
   if ((await productsOf(env, user.id)).includes(lic.product_id)) return fail("already_owned", 409);   // Schluessel nicht verbrauchen
 
   // Atomar: nur EIN Konto kann den Schluessel bekommen (Transaktion; UNIQUE verhindert Doppelte)
@@ -217,7 +443,7 @@ async function redeem(request, env, user) {
   const check = await env.DB.prepare("SELECT status, user_id FROM licenses WHERE id = ?").bind(lic.id).first();
   if (!check || check.user_id !== user.id) return fail("already_redeemed", 409);       // jemand war schneller
   await audit(env, lic.id, "user:" + user.id, "REDEEM", { product: lic.product_id });
-  return reply(await statusFor(env, user, body.device));
+  return reply(await statusFor(env, user));
 }
 
 // ------------------------------------------------------------------ Admin
@@ -286,15 +512,24 @@ export async function handleLicense(request, env, path, isAdmin) {
   const post = request.method === "POST";
   if (path === "/api/account/register" && post) return register(request, env);
   if (path === "/api/account/login" && post) return login(request, env);
+  if (path === "/api/account/reset" && post) return resetPassword(request, env);
+  if (path === "/api/account/device" && post) return confirmDevice(request, env);
+  if (path === "/api/account/recovery" && post) {
+    const { user, error } = await sessionUser(request, env);
+    if (!user) return fail(error, 401);
+    await audit(env, null, "user:" + user.id, "RECOVERY_CODE", null);
+    return reply({ ok: true, recoveryCode: await issueRecovery(env, user.id) });
+  }
   if (path === "/api/account/logout" && post) {
-    const user = await sessionUser(request, env);
+    const { user } = await sessionUser(request, env);
     if (user) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.tokenHash).run();
     return reply({ ok: true });
   }
   if (path === "/api/license/status" || (path === "/api/license/redeem" && post)) {
-    const user = await sessionUser(request, env);
-    if (!user) return fail("not_logged_in", 401);
-    if (path === "/api/license/status") return reply(await statusFor(env, user, request.headers.get("x-device")));
+    const { user, error } = await sessionUser(request, env);
+    if (!user) return fail(error, 401);
+    user.device = deviceOf(request.headers.get("x-device"));
+    if (path === "/api/license/status") return reply(await statusFor(env, user));
     return redeem(request, env, user);
   }
   if (path.startsWith("/api/admin/")) {
@@ -303,6 +538,11 @@ export async function handleLicense(request, env, path, isAdmin) {
     if (path === "/api/admin/licenses" && post) return adminCreate(request, env);
     const m = path.match(/^\/api\/admin\/licenses\/(\d+)\/(revoke|assign)$/);
     if (m && post) return m[2] === "revoke" ? adminRevoke(request, env, Number(m[1])) : adminAssign(request, env, Number(m[1]));
+    if (path === "/api/admin/users/reset" && post) return adminResetCode(request, env);
+    if (path === "/api/admin/users/device" && post) return adminReleaseDevice(request, env);
+    if (path === "/api/admin/security")
+      return reply({ ok: true, events: (await env.DB.prepare(
+        `SELECT e.id, e.kind, e.at, e.detail, u.username FROM security_events e LEFT JOIN users u ON u.id = e.user_id ORDER BY e.id DESC LIMIT 200`).all()).results });
     if (path === "/api/admin/audit")
       return reply({ ok: true, entries: (await env.DB.prepare("SELECT * FROM license_audit_logs ORDER BY id DESC LIMIT 200").all()).results });
     return fail("unknown", 404);

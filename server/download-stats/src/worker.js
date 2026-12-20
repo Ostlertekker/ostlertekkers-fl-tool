@@ -391,7 +391,18 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <button class="hot" onclick="createLic()">Neuen Schlüssel erstellen</button></div>
 <div id="lnew" class="note"></div>
 <table id="ltbl" style="margin-top:8px"></table>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px">
+<span class="note" style="flex-basis:100%">Passwort vergessen und Wiederherstellungscode verloren? Reset-Code für das Konto erstellen (48 Stunden gültig, einmalig) und dem Käufer schicken:</span>
+<input id="ruser" placeholder="Benutzername" maxlength="24" style="flex:1;min-width:180px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit">
+<button onclick="resetCode()">Reset-Code erstellen</button></div>
+<div id="rnew" class="note"></div>
 <details style="margin-top:10px"><summary class="note">Protokoll</summary><div id="laudit" class="note"></div></details></div>
+<div class="card" style="margin-top:12px"><h2>Sicherheit · Konten</h2>
+<div class="note">Jedes Konto ist an EIN Gerät gebunden. Computer verloren oder kaputt? Gerät freigeben – die nächste Anmeldung (egal wo) wird das neue Hauptgerät.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
+<input id="duser" placeholder="Benutzername" maxlength="24" style="flex:1;min-width:180px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit">
+<button onclick="releaseDevice()">Gerät freigeben</button></div><div id="dnew" class="note"></div>
+<table id="stbl" style="margin-top:8px"></table></div>
 <p class="note" id="since"></p>
 </main></div>
 <script>
@@ -420,11 +431,26 @@ async function createLic(){const note=document.getElementById('lnote').value;
  const r=await api('/api/admin/licenses',{method:'POST',body:JSON.stringify({product:'kickbuilder',note})});
  document.getElementById('lnew').innerHTML=r.ok?'Neuer Schlüssel (wird nur JETZT angezeigt – kopieren und dem Käufer schicken):<br><code style="font-size:18px;user-select:all">'+escL(r.key)+'</code>':'Fehler: '+escL(r.error);
  document.getElementById('lnote').value='';loadLic()}
+const kindL={NEW_DEVICE_BLOCKED:'Anmeldung von neuem Gerät blockiert',DEVICE_CHANGED:'Gerät gewechselt',DEVICE_LIMIT_REACHED:'Gerätewechsel-Limit erreicht',
+ DEVICE_CHANGE_WRONG_CODE:'Gerätewechsel: falscher Code',SESSION_OTHER_DEVICE:'Sitzung auf anderem Gerät benutzt (kopiert?)',LOGIN_FAILED:'Falsches Passwort',
+ NETWORK_HOPPING:'Sehr häufige Netzwechsel (nur Hinweis)',PASSWORD_RESET:'Passwort zurückgesetzt',ADMIN_DEVICE_RELEASE:'Gerät vom Admin freigegeben'};
+async function loadSec(){try{const r=await api('/api/admin/security');const E=r.events||[];
+ let t='<tr><th>Zeit</th><th>Konto</th><th>Ereignis</th></tr>';for(const e of E)t+='<tr><td>'+dL(e.at)+'</td><td>'+escL(e.username||'–')+'</td><td style="text-align:left">'+escL(kindL[e.kind]||e.kind)+'</td></tr>';
+ document.getElementById('stbl').innerHTML=E.length?t:'<tr><td class="note">Noch keine Ereignisse.</td></tr>'}catch(e){}}
+async function releaseDevice(){const username=document.getElementById('duser').value.trim();if(!username)return;
+ if(!confirm('Gerät von '+username+' freigeben? Der Nutzer wird überall abgemeldet.'))return;
+ const r=await api('/api/admin/users/device',{method:'POST',body:JSON.stringify({username})});
+ document.getElementById('dnew').innerHTML=r.ok?'Freigegeben: <b>'+escL(r.username)+'</b> kann sich jetzt auf dem neuen Rechner anmelden.':'Fehler: '+(r.error==='user_not_found'?'Konto nicht gefunden':escL(r.error));
+ document.getElementById('duser').value='';loadSec()}
+async function resetCode(){const username=document.getElementById('ruser').value.trim();if(!username)return;
+ const r=await api('/api/admin/users/reset',{method:'POST',body:JSON.stringify({username})});
+ document.getElementById('rnew').innerHTML=r.ok?'Reset-Code für <b>'+escL(r.username)+'</b> (48 Stunden, nur jetzt sichtbar): <code style="font-size:16px;user-select:all">'+escL(r.code)+'</code><br>Der Käufer: FL Tool → Kick Builder → Anmelden → „Passwort vergessen?“':'Fehler: '+(r.error==='user_not_found'?'Konto nicht gefunden':escL(r.error));
+ document.getElementById('ruser').value='';loadLic()}
 async function revokeLic(id){if(!confirm('Lizenz '+id+' sperren? Der Käufer verliert den Zugriff.'))return;const reason=prompt('Grund (optional):')||'';
  await api('/api/admin/licenses/'+id+'/revoke',{method:'POST',body:JSON.stringify({reason})});loadLic()}
 async function assignLic(id){const username=prompt('Benutzername des Kontos:');if(!username)return;
  const r=await api('/api/admin/licenses/'+id+'/assign',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadLic()}
-async function load(){loadLic();
+async function load(){loadLic();loadSec();
  let s;try{s=await api('/api/stats')}catch(e){if(e===401){sessionStorage.removeItem('pw');location.reload()}return}
  const T=s.totals;
  document.getElementById('cards').innerHTML=card('Downloads gesamt',T.all)+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))

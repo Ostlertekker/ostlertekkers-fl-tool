@@ -110,3 +110,49 @@ CREATE TABLE IF NOT EXISTS attempts (          -- Schutz gegen Durchprobieren (n
   ts  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attempts_key ON attempts (key, ts);
+
+CREATE TABLE IF NOT EXISTS recovery_codes (    -- Passwort zuruecksetzen ohne E-Mail (nur Hash des Codes)
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users (id),
+  code_hash  TEXT    NOT NULL,
+  kind       TEXT    NOT NULL CHECK (kind IN ('user','admin')),   -- user = eigener Code, admin = von dir erstellt
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER                           -- NULL = ohne Ablauf (eigener Code); Admin-Codes 48 Stunden
+);
+CREATE INDEX IF NOT EXISTS recovery_user ON recovery_codes (user_id);
+
+-- ================================================================ Ein Konto = eine Person = ein Hauptgeraet
+CREATE TABLE IF NOT EXISTS devices (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER NOT NULL REFERENCES users (id),
+  device_hash   TEXT    NOT NULL,                -- Hash der (schon anonymen) Geraete-Kennung der App
+  status        TEXT    NOT NULL CHECK (status IN ('ACTIVE','REVOKED')),
+  via           TEXT    NOT NULL,                -- first | recovery | admin
+  registered_at INTEGER NOT NULL,
+  revoked_at    INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS devices_one_active ON devices (user_id) WHERE status = 'ACTIVE';
+
+CREATE TABLE IF NOT EXISTS device_tickets (      -- kurzlebige Anfrage "neues Geraet" (10 Minuten, einmalig)
+  ticket_hash TEXT    PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users (id),
+  device_hash TEXT    NOT NULL,
+  expires_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS security_events (     -- nachvollziehbare Sicherheits-Signale (keine IP-Adressen)
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  kind    TEXT    NOT NULL,
+  at      INTEGER NOT NULL,
+  detail  TEXT
+);
+CREATE INDEX IF NOT EXISTS security_events_at ON security_events (at);
+CREATE INDEX IF NOT EXISTS security_events_user ON security_events (user_id, at);
+
+CREATE TABLE IF NOT EXISTS session_seen (        -- grobe Netz-Wechsel je Sitzung (nur Hash, nur zur Info)
+  token_hash   TEXT    PRIMARY KEY,
+  last_net     TEXT,
+  changes      INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL
+);

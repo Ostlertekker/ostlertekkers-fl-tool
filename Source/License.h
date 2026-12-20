@@ -37,6 +37,8 @@ namespace License
     // Geraete-Kennung (Hash, verraet nichts ueber den Rechner)
     inline juce::String deviceId()
     {
+        auto test = juce::SystemStats::getEnvironmentVariable ("OTFL_DEVICE_ID", {});      // nur fuer Tests
+        if (test.isNotEmpty()) return test;
         static juce::String id = juce::SHA256 (("otfl|" + juce::SystemStats::getUniqueDeviceID()).toUTF8())
                                      .toHexString().substring (0, 32);
         return id;
@@ -195,6 +197,12 @@ namespace License
         if (code == "bad_username")     return de ("Benutzername: 3–24 Zeichen, nur a–z, 0–9, Punkt, Strich oder Unterstrich.");
         if (code == "bad_password")     return de ("Passwort: mindestens 8 Zeichen.");
         if (code == "not_logged_in")    return de ("Bitte melde dich erneut an.");
+        if (code == "invalid_code")     return de ("Benutzername oder Wiederherstellungscode stimmt nicht.");
+        if (code == "device_limit")     return de ("Zu viele Gerätewechsel (höchstens 2 in 30 Tagen). Bitte melde dich bei OSTLERTEKKER – er kann deinen Rechner freigeben.");
+        if (code == "ticket_expired")   return de ("Die Anfrage ist abgelaufen. Bitte melde dich noch einmal an.");
+        if (code == "device_replaced")  return de ("Dein Konto wurde auf einen anderen Rechner übertragen. Dieser Rechner ist abgemeldet.");
+        if (code == "device_mismatch")  return de ("Diese Anmeldung gehört zu einem anderen Rechner. Bitte hier neu anmelden.");
+        if (code == "code_expired")     return de ("Dieser Reset-Code ist abgelaufen. Bitte OSTLERTEKKER um einen neuen.");
         return de ("Unerwarteter Fehler (") + code + "). " + de ("Bitte später nochmal versuchen.");
     }
 
@@ -231,7 +239,7 @@ namespace License
             run ([session = store.session] { return request ("/api/license/status", "GET", {}, session); },
                  [this] (const Answer& a)
                  {
-                     if (a.status == 401) { forget(); return; }                       // Sitzung abgelaufen / Konto gesperrt
+                     if (a.status == 401) { forget(); lastProblem = a.error(); sendChangeMessage(); return; }   // abgemeldet (z. B. anderes Geraet)
                      if (a.ok()) adopt (a);
                      else lastProblem = a.error();
                  });
@@ -247,14 +255,72 @@ namespace License
             run ([create, body] { return request (create ? "/api/account/register" : "/api/account/login", "POST", body, {}); },
                  [this, done] (const Answer& a)
                  {
+                     if (a.error() == "new_device")
+                     {
+                         pendingTicket = a.json["ticket"].toString();
+                         changesLeft = (int) a.json.getProperty ("changesLeft", 0);
+                     }
                      if (! a.ok()) { done (a.error()); return; }
-                     store.session = a.json["token"].toString();
-                     store.username = a.json["username"].toString();
-                     store.save();
+                     acceptSession (a);
                      done ({});
                      refresh();
                  });
         }
+
+        // Neuen Rechner zum Hauptgeraet machen (nach "new_device" beim Anmelden), mit Wiederherstellungscode
+        void confirmDevice (const juce::String& code, std::function<void (juce::String)> done)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("ticket", pendingTicket);
+            o->setProperty ("code", code.trim());
+            juce::var body (o.get());
+            run ([body] { return request ("/api/account/device", "POST", body, {}); },
+                 [this, done] (const Answer& a)
+                 {
+                     if (! a.ok()) { done (a.error()); return; }
+                     pendingTicket.clear();
+                     acceptSession (a);
+                     done ({});
+                     refresh();
+                 });
+        }
+
+        juce::String pendingTicket;          // Anfrage "neues Geraet" vom Server (10 Minuten gueltig)
+        int changesLeft = 0;
+
+        // Passwort vergessen: mit Benutzername + Wiederherstellungscode (oder Reset-Code von OSTLERTEKKER)
+        void resetPassword (const juce::String& user, const juce::String& code, const juce::String& password,
+                            std::function<void (juce::String)> done)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("username", user.trim().toLowerCase());
+            o->setProperty ("code", code.trim());
+            o->setProperty ("password", password);
+            o->setProperty ("device", deviceId());
+            juce::var body (o.get());
+            run ([body] { return request ("/api/account/reset", "POST", body, {}); },
+                 [this, done] (const Answer& a)
+                 {
+                     if (! a.ok()) { done (a.error()); return; }
+                     acceptSession (a);
+                     done ({});
+                     refresh();
+                 });
+        }
+
+        // Neuen Wiederherstellungscode holen (der alte wird ungueltig)
+        void newRecoveryCode (std::function<void (juce::String code, juce::String error)> done)
+        {
+            run ([session = store.session] { return request ("/api/account/recovery", "POST", juce::var (new juce::DynamicObject()), session); },
+                 [this, done] (const Answer& a)
+                 {
+                     if (a.status == 401) { forget(); done ({}, "not_logged_in"); return; }
+                     if (! a.ok()) { done ({}, a.error()); return; }
+                     done (a.json["recoveryCode"].toString(), {});
+                 });
+        }
+
+        juce::String lastRecoveryCode;       // nach Konto erstellen / Zuruecksetzen einmal anzeigen
 
         void redeem (const juce::String& key, std::function<void (juce::String)> done)
         {
@@ -265,7 +331,7 @@ namespace License
             run ([body, session = store.session] { return request ("/api/license/redeem", "POST", body, session); },
                  [this, done] (const Answer& a)
                  {
-                     if (a.status == 401) { forget(); done ("not_logged_in"); return; }
+                     if (a.status == 401) { forget(); lastProblem = a.error(); done (a.error()); return; }
                      if (! a.ok()) { done (a.error()); return; }
                      adopt (a);
                      done (unlocked ("kickbuilder") ? juce::String() : juce::String ("signature"));
@@ -281,6 +347,14 @@ namespace License
         }
 
     private:
+        void acceptSession (const Answer& a)
+        {
+            store.session = a.json["token"].toString();
+            store.username = a.json["username"].toString();
+            store.save();
+            lastRecoveryCode = a.json.getProperty ("recoveryCode", "").toString();
+        }
+
         void adopt (const Answer& a)
         {
             lastProblem.clear();
