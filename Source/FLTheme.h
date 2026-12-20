@@ -769,7 +769,11 @@ struct FLTheme
         juce::MemoryOutputStream content;
         content.writeByte ((char) 0xef); content.writeByte ((char) 0xbb); content.writeByte ((char) 0xbf);   // UTF-8 BOM
         // Bild nur mit Dateinamen eintragen - so wie die Themes von Image-Line (liegt im selben Ordner).
-        // HTML mit vollem Pfad (FL fuer Windows und FL 2026 fuer Mac: "Set dynamic wallpaper / HTML document")
+        // HTML relativ zum Theme-Ordner (so speichert FL selbst Hintergrund-Pfade, z. B. "Ultra green.txt" oder
+        // "../../Artwork/Wallpapers/Default.txt"); FL fuer Windows und FL 2026 fuer Mac
+        if (htmlPath.isNotEmpty())
+            htmlPath = juce::File (htmlPath).getRelativePathFrom (dir)
+                         .replaceCharacter (juce::File::getSeparatorChar() == '\\' ? '/' : '\\', juce::File::getSeparatorChar());
         content << toFileText (bg.getFileName(), htmlPath, splashAnim);
         auto file = dir.getChildFile (stem + ".flstheme");
         if (! file.replaceWithData (content.getData(), content.getDataSize()))

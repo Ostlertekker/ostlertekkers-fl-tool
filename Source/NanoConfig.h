@@ -75,6 +75,7 @@ namespace Nano
         juce::String introMode = "TEXT", outroMode = "MITTE";
         double introSeconds = 4.0, outroSeconds = 6.0;
         bool autoChannels = true;                   // Taste ohne Verknuepfung folgt Kanal mit gleicher Nummer
+        juce::String preview;                       // "INTRO:<n>" / "OUTRO:<n>": laufendes FL zeigt die Lichtshow einmal
 
         // Funktion jeder Taste: "LINK" = wie bisher ueber "Link to controller" in FL
         juce::StringArray fnSolo, fnMute, fnRec;
@@ -147,6 +148,7 @@ namespace Nano
             l.add ("INTRO_SECONDS=" + juce::String (introSeconds, 1));
             l.add ("OUTRO_SECONDS=" + juce::String (outroSeconds, 1));
             l.add ("AUTO_CHANNELS=" + b (autoChannels));
+            if (preview.isNotEmpty()) l.add ("PREVIEW=" + preview);
             return l;
         }
 

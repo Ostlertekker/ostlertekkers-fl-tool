@@ -34,7 +34,7 @@ public:
             }
         }
         // Neue Programmversion: eine schon installierte, aeltere NanoKonfig gleich mit erneuern
-        if (settings->keepScriptUpdated && Nano::installState() == Nano::InstallState::outdated)
+        if (Nano::installState() == Nano::InstallState::outdated)          // immer: neue Einstellungen brauchen das neue Skript
             juce::Logger::writeToLog (juce::String ("NanoKonfig aktualisiert: ") + (Nano::install() ? "ja" : "nein"));
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         showSettings();                                   // immer zuerst die Einstellungen

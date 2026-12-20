@@ -17,7 +17,7 @@ public:
     std::function<const float* ()> getLevels;
     std::function<void()> onStatusChange;
 
-    ~NanoLive() override { setActive (false); }
+    ~NanoLive() override { pwm.stopTimer(); setActive (false); }
 
     void setActive (bool shouldRun)
     {
@@ -126,6 +126,7 @@ private:
         }
         setStatus (Status::searching);
         sent.fill (-1);
+        pwmSent.fill (-1);
         identityTries = 0;
         askIdentity();
     }
@@ -140,6 +141,8 @@ private:
 
     void disconnect()
     {
+        pwm.stopTimer();
+        const juce::ScopedLock sl (outputLock);
         if (output != nullptr && status == Status::connected)
             for (int i = 0; i < 30; ++i) output->sendMessageNow (ledMessage (i, false));    // alles aus
         if (input != nullptr) input->stop();
@@ -208,6 +211,7 @@ private:
                     for (int ch = 0; ch < 16; ++ch) sendScene (ch);
                     configured = true;
                     sent.fill (-1);
+                    pwmSent.fill (-1);
                     setStatus (Status::connected);
                 }
             }
@@ -216,19 +220,40 @@ private:
 
         if (! getLevels) return;
         auto* levels = getLevels();
+        for (int i = 0; i < 30; ++i) target[(size_t) i].store (levels[i]);
+        if (! pwm.isTimerRunning()) pwm.startTimer (4);          // 250 x pro Sekunde: weiches Heller/Dunkler
+    }
+
+    // Zwischenstufen per sehr schnellem Ein/Aus (Sigma-Delta, 250 Hz) - das Auge sieht ein gleichmaessiges Glimmen.
+    // Die LEDs selbst kennen nur an/aus.
+    struct Pwm : juce::HighResolutionTimer
+    {
+        explicit Pwm (NanoLive& o) : owner (o) {}
+        void hiResTimerCallback() override { owner.pwmTick(); }
+        NanoLive& owner;
+    };
+
+    void pwmTick()
+    {
+        const juce::ScopedLock sl (outputLock);
+        if (output == nullptr || ! configured) return;
         for (int i = 0; i < 30; ++i)
         {
-            // Zwischenstufen (Fade) per schnellem Ein/Aus wie im Skript
-            charge[(size_t) i] += levels[i];
-            bool on = charge[(size_t) i] >= 1.0f;
-            if (on) charge[(size_t) i] -= 1.0f;
-            if (levels[i] >= 0.99f) { on = true; charge[(size_t) i] = 0.0f; }
-            if (levels[i] <= 0.01f) { on = false; charge[(size_t) i] = 0.0f; }
+            float level = juce::jlimit (0.0f, 1.0f, target[(size_t) i].load());
+            bool on;
+            if (level >= 0.97f) { on = true; charge[(size_t) i] = 0.0f; }
+            else if (level <= 0.04f) { on = false; charge[(size_t) i] = 0.0f; }
+            else
+            {
+                charge[(size_t) i] += level;
+                on = charge[(size_t) i] >= 1.0f;
+                if (on) charge[(size_t) i] -= 1.0f;
+            }
             int v = on ? 1 : 0;
-            if (sent[(size_t) i] != v)
+            if (pwmSent[(size_t) i] != v)
             {
                 output->sendMessageNow (ledMessage (i, on));
-                sent[(size_t) i] = v;
+                pwmSent[(size_t) i] = v;
             }
         }
     }
@@ -245,7 +270,11 @@ private:
     std::unique_ptr<juce::MidiOutput> output;
     std::unique_ptr<juce::MidiInput> input;
     std::array<int, 30> sent {};
+    std::array<int, 30> pwmSent {};
+    std::array<std::atomic<float>, 30> target {};
     float charge[30] {};
+    juce::CriticalSection outputLock;
+    Pwm pwm { *this };
     double flCheckAt = 0.0, askedAt = 0.0;
     int identityTries = 0;
 

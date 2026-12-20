@@ -142,6 +142,7 @@ NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": 
 INTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TEXT")
 OUTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TV")
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
+PREVIEW = ""                # vom FL Tool: "INTRO:<n>" / "OUTRO:<n>" = Lichtshow jetzt einmal zeigen
 FN_LIST_KEYS = ("FN_SOLO", "FN_MUTE", "FN_REC")
 FN_KEYS = ("FN_CYCLE", "FN_REW", "FN_FF", "FN_STOP", "FN_PLAY", "FN_RECORD",
            "FN_TRACK_L", "FN_TRACK_R", "FN_SET", "FN_MARKER_L", "FN_MARKER_R")
@@ -229,6 +230,8 @@ def apply_config(text, target):
             number = min(max(number, low), high)
             target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
                                                  "GAMING_BEATS", "EYE_SECONDS") else number
+        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO") and len(value) <= 20:
+            target[key] = value.upper()
         elif key == "INTRO_MODE" and value.upper() in INTRO_MODES:
             target[key] = value.upper()
         elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
@@ -270,7 +273,7 @@ def load_config(target):
 
 def reload_if_changed():
     """Aenderungen aus dem FL Tool sofort uebernehmen, ohne FL neu zu starten"""
-    global buttons, chase, functions, look_up_at, CHASE, TEXT
+    global buttons, chase, functions, look_up_at, CHASE, TEXT, intro
     text = read_config()
     if text is None or text == config_text:
         return False
@@ -280,9 +283,12 @@ def reload_if_changed():
     if problem:
         print("OstlerTekkers NanoKonfig: " + problem + ", behalte die bisherigen Einstellungen")
         return False
+    old_preview = PREVIEW
     globals().update(values)
     if CHASE == "BWK":
         CHASE, TEXT = "TEXT", TEXT or "BWK"
+    if PREVIEW and PREVIEW != old_preview:              # "Ansehen" im FL Tool: Lichtshow jetzt am Geraet zeigen
+        intro = preview_show(PREVIEW.split(":")[0])
     old = buttons
     buttons = build()
     for key, button in buttons.items():                 # laufende Zustaende mitnehmen
@@ -668,7 +674,7 @@ class LightShow:
         else:                   # MITTE: aussen zuerst aus / innen zuerst an - trifft sich in der Mitte
             d = self.distance(cell) / self.far
             v = clamp((k * 1.35 - d) / 0.35)
-        return v * v            # wirkt fuer das Auge gleichmaessiger
+        return v * (0.35 + 0.65 * v)    # leicht gebogen: wirkt gleichmaessig, ohne unten zu flackern
 
     def levels(self, seconds, beats):
         self.time += seconds
@@ -678,6 +684,37 @@ class LightShow:
         else:
             self.done = self.time >= self.duration
         return dict((cell, self.level(cell, x)) for cell in CELLS)
+
+
+class TvShow(LightShow):
+    """Vorschau des alten Fernsehers (beim echten Beenden laeuft play_outro_tv)"""
+    def __init__(self):
+        LightShow.__init__(self, "TV", 2.4, False)
+
+    def levels(self, seconds, beats):
+        self.time += seconds
+        t, centre = self.time, LEFT + (WIDTH - LEFT - 1) / 2.0
+        self.done = t >= self.duration
+        out = {}
+        for row, col in CELLS:
+            if t < 0.12:
+                v = 1.0
+            elif t < 0.32:
+                v = 1.0 if row == 1 and col >= LEFT else 0.0
+            elif t < 0.8:
+                half = 3.5 - int((t - 0.32) / 0.12)
+                v = 1.0 if row == 1 and col >= LEFT and abs(col - centre) <= half else 0.0
+            else:
+                v = (1.0 - min(1.0, (t - 0.8) / 1.5)) ** 1.6 if row == 1 and abs(col - centre) <= 0.5 else 0.0
+            out[(row, col)] = v
+        return out
+
+
+def preview_show(kind):
+    """Lichtshow zum Ansehen (laeuft wie das Intro, solange FL nicht spielt)"""
+    if kind == "OUTRO":
+        return TvShow() if OUTRO_MODE == "TV" else LightShow(OUTRO_MODE, OUTRO_SECONDS, False)
+    return Intro() if INTRO_MODE == "TEXT" else LightShow(INTRO_MODE, INTRO_SECONDS, True)
 
 
 class Clock:
@@ -934,7 +971,7 @@ def play_outro():
             b.glimmer(light.get((b.row, b.column), 0), now)
         if show.done or now - start > 31:
             break
-        time.sleep(0.01)
+        time.sleep(0.004)
     for b in group:
         b.send(0)
 
@@ -1133,37 +1170,31 @@ class Button:
             device.midiOutMsg(self.status | (self.cc << 8) | (value << 16))
             self.sent = value
 
-    def glimmer(self, level, now):
-        """Zwischenhelligkeit: in festen Schritten aufblitzen, je heller desto oefter"""
-        if level >= 0.98:
+    def glimmer(self, level, now=None):
+        """Zwischenhelligkeit per sehr schnellem Ein/Aus (Sigma-Delta bei jedem Bild, bis 200 x pro
+        Sekunde) - so wirkt die LED gleichmaessig heller oder dunkler statt zu flackern"""
+        if level >= 0.97:
+            self.charge = 0.0
             self.send(127)
             return
-        if level <= 0.02:
+        if level <= 0.04:
             self.charge = 0.0
             self.send(0)
             return
-        if now >= self.fade_at:
-            self.fade_at = now + LightShow.RATE
-            self.charge += level
-            if self.charge >= 1.0:
-                self.charge -= 1.0
-                self.send(127)
-            else:
-                self.send(0)
+        self.charge += level
+        if self.charge >= 1.0:
+            self.charge -= 1.0
+            self.send(127)
+        else:
+            self.send(0)
 
     def fade(self, beats, now):
         turn = beats / FADE_BEATS
         level = 0.5 - 0.5 * math.cos(2 * math.pi * turn)
         if self.mode == "W" or (self.mode == "L" and int(turn) % 2):
             self.send(127 if beats % 1.0 < level else 0)    # Leuchtdauer waechst und schrumpft
-        elif now >= self.fade_at:
-            self.fade_at = now + 0.05
-            self.charge += level
-            if self.charge >= 1.0:
-                self.charge -= 1.0
-                self.send(127)
-            else:
-                self.send(0)
+        else:
+            self.glimmer(level)
 
 
 def build():

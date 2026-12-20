@@ -82,13 +82,13 @@ public:
             sl->setRange (1.0, 30.0, 0.5);
             sl->setTextValueSuffix (" s");
         }
-        introMode.onChange = [this] { store(); device.showIntro(); };
-        outroMode.onChange = [this] { store(); device.showOutro(); };
+        introMode.onChange = [this] { store(); device.showIntro(); previewOnDevice ("INTRO"); };
+        outroMode.onChange = [this] { store(); device.showOutro(); previewOnDevice ("OUTRO"); };
         introSec.onValueChange = [this] { store(); };
         outroSec.onValueChange = [this] { store(); };
-        introSec.onDragEnd = [this] { device.showIntro(); };
-        outroSec.onDragEnd = [this] { device.showOutro(); };
-        introPreview.onClick = [this] { device.showIntro(); };
+        introSec.onDragEnd = [this] { device.showIntro(); previewOnDevice ("INTRO"); };
+        outroSec.onDragEnd = [this] { device.showOutro(); previewOnDevice ("OUTRO"); };
+        introPreview.onClick = [this] { device.showIntro(); previewOnDevice ("INTRO"); };
 
         // --- Erweitert
         auto& adv = form.section ("Erweitert");
@@ -169,7 +169,7 @@ public:
         introText.onTextChange = [this] { store(); device.showIntro(); };
         intro.onClick = [this] { store(); device.showIntro(); };
         outro.onClick = [this] { store(); if (outro.getToggleState()) device.showOutro(); };
-        outroPreview.onClick = [this] { device.showOutro(); };
+        outroPreview.onClick = [this] { device.showOutro(); previewOnDevice ("OUTRO"); };
         for (auto* t : toggles) t->onClick = [this] { store(); };
         showAll.onClick = [this] { refresh(); };
         reset.onClick = [this] { settings.nano = Nano::Settings(); settings.save(); writeCfg(); refresh(); };
@@ -421,6 +421,15 @@ private:
         relayout();
     }
 
+    // Laeuft FL, steuert das Skript die LEDs: dann zeigt das Skript die Lichtshow (liest die Einstellungen jede Sekunde neu)
+    void previewOnDevice (const juce::String& kind)
+    {
+        static int counter = 0;
+        settings.nano.preview = kind + ":" + juce::String (++counter);
+        writeCfg();
+        settings.nano.preview = {};
+    }
+
     void updateShowRows()
     {
         auto& n = settings.nano;
@@ -439,6 +448,8 @@ private:
 
     void writeCfg()
     {
+        // Neue Einstellungen brauchen das passende Skript: ein aelteres installiertes Skript gleich mit erneuern
+        if (Nano::installState() == Nano::InstallState::outdated) Nano::install();
         if (Nano::installState() != Nano::InstallState::missing) Nano::writeCfg (settings.nano);
         updateStatus();
     }

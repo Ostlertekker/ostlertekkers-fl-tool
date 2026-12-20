@@ -222,5 +222,41 @@ class NanoKonfigTests(unittest.TestCase):
         self.assertEqual(m.INTRO_MODE, "TEXT", "TV gibt es nur beim Beenden")
         self.assertEqual(m.OUTRO_SECONDS, 30)
 
+    def test_glimmer_is_fast_and_even(self):
+        """Halbe Helligkeit = abwechselnd an/aus bei jedem Bild (kein langsames Flackern)"""
+        m = self.load(None)
+        b = list(m.buttons.values())[0]
+        b.sent = None
+        out = []
+        for _ in range(40):
+            b.glimmer(0.5); out.append(b.sent)
+        longest, run = 0, 0
+        for i in range(1, len(out)):
+            run = run + 1 if out[i] == out[i - 1] else 0
+            longest = max(longest, run)
+        self.assertLessEqual(longest, 1, "bei 50 % nie laenger als 2 Bilder am Stueck gleich")
+        on = [b.glimmer(0.2) or b.sent for _ in range(100)].count(127)
+        self.assertTrue(15 <= on <= 25, "20 % Helligkeit = etwa jedes 5. Bild an")
+
+    def test_preview_from_tool_plays_show_while_fl_runs(self):
+        m = self.load([("OUTRO_MODE", "MITTE")])
+        m.OnInit()
+        m.intro = None
+        cfg = os.path.join(self.dir, "OstlerTekkers_NanoKonfig.cfg")
+        write_cfg.write(cfg, [("OUTRO_MODE", "DIMMEN"), ("PREVIEW", "OUTRO:1")])
+        self.assertTrue(m.reload_if_changed())
+        self.assertIsInstance(m.intro, m.LightShow)
+        self.assertEqual(m.intro.mode, "DIMMEN")
+        self.assertFalse(m.intro.opening)
+        m.intro = None
+        write_cfg.write(cfg, [("OUTRO_MODE", "TV"), ("PREVIEW", "OUTRO:2")])
+        m.reload_if_changed()
+        self.assertIsInstance(m.intro, m.TvShow)
+        for _ in range(60): m.intro.levels(0.05, 0)
+        self.assertTrue(m.intro.done)
+        write_cfg.write(cfg, [("INTRO_MODE", "FUNKELN"), ("PREVIEW", "INTRO:3")])
+        m.reload_if_changed()
+        self.assertTrue(m.intro.opening and m.intro.mode == "FUNKELN")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

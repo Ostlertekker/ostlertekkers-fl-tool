@@ -2,6 +2,16 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.33 – Weiches Licht am nanoKONTROL2, Lichtshow-Vorschau live, Hintergrund-Pfad
+- **Effekte flackern nicht mehr:** Zwischenhelligkeiten werden jetzt bis zu 200–250 x pro Sekunde geschaltet
+  (vorher 20–30 x) – im FL-Skript und bei der Live-Ansteuerung aus dem Tool. Heller und dunkler wird dadurch weich,
+  egal welches Tempo eingestellt ist (Lichtshow, Fade, Welle, Schleife).
+- **„Ansehen“ zeigt die Lichtshow auch auf dem echten Gerät, während FL läuft** (das Skript übernimmt sie innerhalb einer
+  Sekunde, solange FL nicht abspielt). Auch beim Ändern von Art oder Dauer.
+- **Neue Einstellungen kommen sicher in FL an:** Ein älteres installiertes NanoKonfig-Skript wird jetzt immer erneuert
+  (vorher nur mit „Beim Start automatisch aktualisieren“). Neues Skript gilt ab dem nächsten FL-Start.
+- **Animierter Hintergrund:** Pfad zur Animation steht jetzt relativ zum Theme-Ordner im Theme – so wie FL selbst es speichert.
+
 ## 2.0.32 – Animierte Hintergründe in FL, nanoKONTROL2 Beat-Sync + Lichtshow, FX-Rack im Tool
 - **Animierte Hintergründe landen jetzt wirklich in FL** (Windows und FL 2026 für Mac): Das Theme trug bisher immer
   „dynamischer Hintergrund“ ein (`BackMode=2`), auf dem Mac aber ohne Datei – FL zeigte deshalb seinen Standard-Verlauf.
