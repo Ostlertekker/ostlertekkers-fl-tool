@@ -8,6 +8,8 @@
 #include "../../Source/SetupShare.h"
 #include "../../Source/Report.h"
 #include "../../Source/Lang.h"
+#include "../../Source/License.h"
+#include "LicenseFixtures.h"
 
 struct VersionTests : juce::UnitTest
 {
@@ -150,6 +152,24 @@ struct SetupShareTests : juce::UnitTest
         }
         SetupShare::importFrom (settings, evil);
         expect (settings.splashImage == juce::File(), "Fremder Dateipfad darf nicht uebernommen werden");
+
+        beginTest ("Unsinnige Werte werden begrenzt");
+        juce::ZipFile::Builder zip2;
+        auto xml2 = tmp.getChildFile ("setup2.xml");
+        xml2.replaceWithText ("<OSTLERTEKKER_SETUP format=\"1\"><value key=\"splash.seconds\" val=\"999999\"/>"
+                              "<value key=\"splash.volume\" val=\"-5\"/><value key=\"splash.bg\" val=\"42\"/>"
+                              "<value key=\"overlay.mediaOpacity\" val=\"9\"/><value key=\"theme.bgSource\" val=\"77\"/></OSTLERTEKKER_SETUP>");
+        zip2.addFile (xml2, 9, "setup.xml");
+        auto evil2 = tmp.getChildFile ("werte.otfl");
+        {
+            juce::FileOutputStream out (evil2);
+            zip2.writeToStream (out, nullptr);
+        }
+        SetupShare::importFrom (settings, evil2);
+        expect (settings.seconds <= 30.0, "Startbildschirm darf FL nicht ewig blockieren");
+        expect (settings.volume >= 0.0f && settings.volume <= 1.0f);
+        expect (settings.splashBackground >= 0 && settings.splashBackground <= 6);
+        expect (settings.overlay.mediaOpacity <= 1.0f);
         expect (settings.file->getValue ("fl.path") != "/boese", "FL-Pfad darf nicht geaendert werden");
         tmp.deleteRecursively();
     }
@@ -186,12 +206,107 @@ struct LangTests : juce::UnitTest
     }
 };
 
+struct LicenseTests : juce::UnitTest
+{
+    LicenseTests() : juce::UnitTest ("Lizenz", "OTFL") {}
+    void runTest() override
+    {
+        const juce::int64 now = 1800000000;
+        beginTest ("Gueltiger Nachweis wird angenommen");
+        auto ok = License::checkProof (Fixtures::valid, Fixtures::modulus, "dev-test", now);
+        expect (ok.valid, ok.reason);
+        expect (ok.products.contains ("kickbuilder"));
+        expectEquals (ok.username, juce::String ("tester"));
+
+        beginTest ("Manipulation, fremder Schluessel, anderes Geraet, Ablauf");
+        expectEquals (License::checkProof (Fixtures::tampered, Fixtures::modulus, "dev-test", now).reason, juce::String ("signature"));
+        expectEquals (License::checkProof (Fixtures::foreignKey, Fixtures::modulus, "dev-test", now).reason, juce::String ("signature"));
+        expectEquals (License::checkProof (Fixtures::otherDevice, Fixtures::modulus, "dev-test", now).reason, juce::String ("device"));
+        expectEquals (License::checkProof (Fixtures::expired, Fixtures::modulus, "dev-test", now).reason, juce::String ("expired"));
+        expect (! License::checkProof (Fixtures::valid, Fixtures::modulus, "dev-test", 4102444801).valid, "Offline-Nachweis darf nicht ewig gelten");
+        expect (! License::checkProof ("", Fixtures::modulus, "dev-test", now).valid);
+        expect (! License::checkProof ("abc.def", Fixtures::modulus, "dev-test", now).valid);
+        expect (! License::checkProof (Fixtures::valid, "", "dev-test", now).valid, "ohne Schluessel nie freischalten");
+        auto none = License::checkProof (Fixtures::noProducts, Fixtures::modulus, "dev-test", now);
+        expect (none.valid && ! none.products.contains ("kickbuilder"));
+
+        beginTest ("Lokale Datei bearbeiten schaltet nichts frei");
+        auto file = License::storeFile();
+        auto backup = file.loadFileAsString();
+        License::Store st;
+        st.session = "x"; st.username = "hacker";
+        st.proof = juce::String (Fixtures::valid).replace ("eyJ", "eyK", false);
+        st.save();
+        License::Manager m;
+        expect (! m.unlocked ("kickbuilder"));
+        file.replaceWithText (backup);
+
+       #if ! JUCE_WINDOWS
+        beginTest ("Server nicht erreichbar wird als solcher gemeldet (nicht als ungueltige Lizenz)");
+        {
+            auto previous = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_SERVER", {});
+            setenv ("OTFL_LICENSE_SERVER", "http://127.0.0.1:9", 1);
+            License::Manager off;
+            std::atomic<bool> fin { false };
+            juce::String code;
+            off.signIn (false, "niemand", "geheim-12345", [&] (juce::String e) { code = e; fin = true; });
+            for (int i = 0; i < 300 && ! fin; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            expectEquals (code, juce::String ("offline"));
+            expect (License::message (code).contains ("nicht erreichbar"));
+            if (previous.isNotEmpty()) setenv ("OTFL_LICENSE_SERVER", previous.toRawUTF8(), 1); else unsetenv ("OTFL_LICENSE_SERVER");
+        }
+       #endif
+
+        // Ende-zu-Ende gegen einen lokalen Test-Server (nur wenn eingerichtet)
+        auto admin = juce::SystemStats::getEnvironmentVariable ("OTFL_E2E_ADMIN", {});
+        if (admin.isNotEmpty() && License::configured())
+        {
+            beginTest ("Ende-zu-Ende: Konto, Schluessel einloesen, Nachweis pruefen");
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("product", "kickbuilder");
+            juce::String keyJson;
+            {
+                int status = 0;
+                auto url = juce::URL (License::serverUrl() + "/api/admin/licenses").withPOSTData (juce::JSON::toString (juce::var (o.get())));
+                auto stream = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
+                                                         .withExtraHeaders ("Authorization: Bearer " + admin + "\r\n").withStatusCode (&status));
+                keyJson = stream != nullptr ? stream->readEntireStreamAsString() : juce::String();
+            }
+            auto key = juce::JSON::parse (keyJson)["key"].toString();
+            expect (key.startsWith ("KB-"), keyJson);
+            auto user = "e2e" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt()).substring (0, 6);
+            auto wait = [] (std::atomic<bool>& flag) { for (int i = 0; i < 300 && ! flag; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (50); };
+            License::Manager live;
+            std::atomic<bool> done { false };
+            juce::String err = "?";
+            live.signIn (true, user, "geheim-12345", [&] (juce::String e) { err = e; done = true; });
+            wait (done);
+            expectEquals (err, juce::String(), "Konto anlegen");
+            done = false; err = "?";
+            live.redeem (key, [&] (juce::String e) { err = e; done = true; });
+            wait (done);
+            expectEquals (err, juce::String(), "Einloesen");
+            expect (live.unlocked ("kickbuilder"), "nach dem Einloesen sofort frei");
+            License::Manager afterRestart;                                        // Neustart: aus Datei
+            expect (afterRestart.unlocked ("kickbuilder"), "nach Neustart weiter frei");
+            done = false; err = "?";
+            live.redeem ("KB-00000-00000-00000-00000-00000", [&] (juce::String e) { err = e; done = true; });
+            wait (done);
+            expect (err == "invalid_key" || err == "already_owned", err);
+            live.signOut();
+            expect (! live.unlocked ("kickbuilder"), "nach Abmelden gesperrt");
+            file.replaceWithText (backup);
+        }
+    }
+};
+
 static VersionTests t1;
 static UpdateSecurityTests t2;
 static LocalServerTests t3;
 static SetupShareTests t4;
 static ReportTests t5;
 static LangTests t6;
+static LicenseTests t7;
 
 int main()
 {

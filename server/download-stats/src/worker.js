@@ -22,6 +22,8 @@ const TZ = "Europe/Berlin";
 const BOT_UA = /bot|crawler|spider|preview|discord|slack|telegram|whatsapp|facebookexternalhit|twitter|curl\/|wget|python-requests|headless/i;
 
 // ------------------------------------------------------------------ Hilfen
+import { handleLicense } from "./license.js";
+
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
@@ -383,6 +385,13 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <div class="card"><h2>Pro Version und Datei</h2><table id="tbl"></table>
 <p class="note">„Gesamt“ = Zähler von GitHub (dort laden auch die Discord-Links und die Updates aus dem Tool). „Discord“ = Klicks auf deine Tracking-Links, Link-Vorschauen und Bots zählen nicht.</p></div>
 <div class="card" style="margin-top:12px"><h2>Problemberichte</h2><div id="reports" class="note">–</div></div>
+<div class="card" style="margin-top:12px"><h2>Lizenzen · Kick Builder</h2>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px">
+<input id="lnote" placeholder="Notiz (z. B. Käufer, Bestellnummer)" maxlength="300" style="flex:1;min-width:220px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit">
+<button class="hot" onclick="createLic()">Neuen Schlüssel erstellen</button></div>
+<div id="lnew" class="note"></div>
+<table id="ltbl" style="margin-top:8px"></table>
+<details style="margin-top:10px"><summary class="note">Protokoll</summary><div id="laudit" class="note"></div></details></div>
 <p class="note" id="since"></p>
 </main></div>
 <script>
@@ -394,7 +403,28 @@ document.getElementById('pw').addEventListener('keydown',e=>e.key==='Enter'&&log
 async function act(p){const r=await api(p,{method:'POST'});alert(r.ok?'Erledigt.':(r.error||'Fehler'));load()}
 function card(t,v,s){return '<div class="card"><small>'+t+'</small><b>'+fmt(v)+'</b>'+(s?'<i>'+s+'</i>':'')+'</div>'}
 function chart(id,cfg){if(typeof Chart==='undefined')return;charts[id]?.destroy();Chart.defaults.color='#9a9aa3';Chart.defaults.borderColor='#313137';charts[id]=new Chart(document.getElementById(id),cfg)}
-async function load(){
+const escL=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pillL=st=>{const c={CREATED:'#8e8e93',REDEEMED:'#30d158',REVOKED:'#ff453a',EXPIRED:'#ff9f0a'}[st]||'#8e8e93';
+ return '<span style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:99px;color:'+c+';background:'+c+'22">'+({CREATED:'Erstellt',REDEEMED:'Eingelöst',REVOKED:'Gesperrt',EXPIRED:'Abgelaufen'}[st]||escL(st))+'</span>'};
+const dL=t=>t?new Date(t*1000).toLocaleString('de-DE'):'–';
+async function loadLic(){try{
+ const r=await api('/api/admin/licenses');const L=r.licenses||[];
+ let t='<tr><th>ID</th><th>Produkt</th><th>Status</th><th>Schlüssel</th><th>Konto</th><th>Erstellt</th><th>Eingelöst</th><th>Notiz</th><th></th></tr>';
+ for(const l of L){t+='<tr><td>'+l.id+'</td><td>'+escL(l.product_id)+'</td><td style="text-align:left">'+pillL(l.status)+'</td><td>…'+escL(l.key_hint)+'</td><td>'+escL(l.username||'–')+'</td><td>'+dL(l.created_at)+'</td><td>'+dL(l.redeemed_at)+'</td><td>'+escL(l.admin_note)+'</td><td>'
+  +(l.status==='CREATED'?'<button onclick="assignLic('+l.id+')">Zuordnen</button> ':'')
+  +(l.status!=='REVOKED'?'<button onclick="revokeLic('+l.id+')">Sperren</button>':'')+'</td></tr>'}
+ document.getElementById('ltbl').innerHTML=L.length?t:'<tr><td class="note">Noch keine Lizenzen.</td></tr>';
+ const a=await api('/api/admin/audit');document.getElementById('laudit').innerHTML=(a.entries||[]).map(e=>dL(e.timestamp)+' · Lizenz '+escL(e.license_id)+' · '+escL(e.action)+' · '+escL(e.admin_id)+' '+escL(e.metadata||'')).join('<br>')||'–';
+}catch(e){}}
+async function createLic(){const note=document.getElementById('lnote').value;
+ const r=await api('/api/admin/licenses',{method:'POST',body:JSON.stringify({product:'kickbuilder',note})});
+ document.getElementById('lnew').innerHTML=r.ok?'Neuer Schlüssel (wird nur JETZT angezeigt – kopieren und dem Käufer schicken):<br><code style="font-size:18px;user-select:all">'+escL(r.key)+'</code>':'Fehler: '+escL(r.error);
+ document.getElementById('lnote').value='';loadLic()}
+async function revokeLic(id){if(!confirm('Lizenz '+id+' sperren? Der Käufer verliert den Zugriff.'))return;const reason=prompt('Grund (optional):')||'';
+ await api('/api/admin/licenses/'+id+'/revoke',{method:'POST',body:JSON.stringify({reason})});loadLic()}
+async function assignLic(id){const username=prompt('Benutzername des Kontos:');if(!username)return;
+ const r=await api('/api/admin/licenses/'+id+'/assign',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadLic()}
+async function load(){loadLic();
  let s;try{s=await api('/api/stats')}catch(e){if(e===401){sessionStorage.removeItem('pw');location.reload()}return}
  const T=s.totals;
  document.getElementById('cards').innerHTML=card('Downloads gesamt',T.all)+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))
@@ -436,6 +466,10 @@ export default {
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
+      if (path.startsWith("/api/account/") || path.startsWith("/api/license/") || path.startsWith("/api/admin/")) {
+        const r = await handleLicense(request, env, path, isAdmin);
+        if (r) return r;
+      }
       if (path.startsWith("/api/")) {
         if (!(await isAdmin(request, env))) return json({ error: "Nicht angemeldet" }, 401);
         if (path === "/api/stats") return json(await stats(env));

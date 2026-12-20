@@ -167,6 +167,14 @@ namespace Nano
                     for (int i = 0; i < 11; ++i)
                         if (key == otherKeys()[i]) fnOther[i] = v;
             }
+            // Bereiche wie im Skript (z. B. bei einem geteilten Setup von jemand anderem)
+            ledEarlyMs  = juce::jlimit (0, 200, ledEarlyMs);
+            fadeBeats   = juce::jlimit (1, 64, fadeBeats);
+            gamingBeats = juce::jlimit (1, 64, gamingBeats);
+            eyeSeconds  = juce::jlimit (2, 60, eyeSeconds);
+            chaseBeats  = juce::jlimit (0.1, 4.0, chaseBeats);
+            text = text.substring (0, 40);
+            introText = introText.substring (0, 40);
         }
     };
 

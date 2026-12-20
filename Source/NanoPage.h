@@ -170,7 +170,7 @@ public:
 
     void resized() override
     {
-        device.setBounds (getLocalBounds().withTrimmedTop (92).withHeight (deviceHeight).reduced (32, 0));
+        device.setBounds (getLocalBounds().withTrimmedTop (84).withHeight (deviceHeight).reduced (32, 0));
         Ui::Page::resized();
     }
 
@@ -179,7 +179,7 @@ private:
 
     juce::Rectangle<int> contentArea() const override
     {
-        return getLocalBounds().withTrimmedTop (92 + deviceHeight + 14).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
+        return getLocalBounds().withTrimmedTop (84 + deviceHeight + 10).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
     }
 
     struct ModeItem { const char* code; const char* label; bool hasDivision; bool transportOnly; };
@@ -327,7 +327,8 @@ private:
         if (loading) return;
         auto& item = modeItems[juce::jlimit (0, (int) std::size (modeItems) - 1, mode.getSelectedId() - 1)];
         juce::String v = item.code;
-        if (item.hasDivision && division.getSelectedId() != 3) v << ":" << divCodes[division.getSelectedId() - 1];
+        int d = juce::jlimit (1, 6, division.getSelectedId());
+        if (item.hasDivision && d != 3) v << ":" << divCodes[d - 1];
         modeRef (device.getSelected()) = v;
         device.showButton (device.getSelected());
         saveAll();

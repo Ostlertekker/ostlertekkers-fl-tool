@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.19")
+set(APP_VERSION "2.0.20")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -43,7 +43,10 @@ juce_add_binary_data(FLToolData SOURCES
     Resources/ANLEITUNG.txt
     Resources/logo.png
     Resources/fltool.png
-    Resources/nano_photo.png)
+    Resources/nano_photo.png
+    Resources/fonts/Inter-Regular.ttf
+    Resources/fonts/Inter-SemiBold.ttf
+    Resources/fonts/Inter-Bold.ttf)
 
 juce_generate_juce_header(OstlerTekkersFLTool)
 target_sources(OstlerTekkersFLTool PRIVATE Source/Main.cpp)
@@ -92,10 +95,10 @@ if(OTFL_BUILD_TESTS)
         target_compile_options(OstlerTekkersFLToolTests PRIVATE /utf-8)
     else()
         target_sources(OstlerTekkersFLToolTests PRIVATE Source/Platform_linux.cpp)
-        target_link_libraries(OstlerTekkersFLToolTests PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+        target_link_libraries(OstlerTekkersFLToolTests PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS curl)
     endif()
     target_compile_definitions(OstlerTekkersFLToolTests PRIVATE
-        JUCE_WEB_BROWSER=1 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_UNIT_TESTS=1
+        JUCE_WEB_BROWSER=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_USE_CURL=$<IF:$<PLATFORM_ID:Linux>,1,0> JUCE_USE_MP3AUDIOFORMAT=1 JUCE_UNIT_TESTS=1
         JUCE_APPLICATION_NAME_STRING="OstlerTekkers FL Tool"
         JUCE_APPLICATION_VERSION_STRING="${APP_VERSION}")
     target_link_libraries(OstlerTekkersFLToolTests PRIVATE

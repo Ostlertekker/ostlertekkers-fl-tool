@@ -26,13 +26,13 @@ namespace Ui
             : control (c), width (controlWidth), height (customHeight)
         {
             titleLabel.setText (title, juce::dontSendNotification);
-            titleLabel.setFont (juce::FontOptions (14.0f));
+            titleLabel.setFont (juce::FontOptions (13.5f));
             titleLabel.setColour (juce::Label::textColourId, Theme::chrome);
             titleLabel.setInterceptsMouseClicks (false, false);
             titleLabel.setBorderSize ({});
             descLabel.setBorderSize ({});
             descLabel.setText (description, juce::dontSendNotification);
-            caption (descLabel, 12.0f);
+            caption (descLabel, 11.5f);
             descLabel.setInterceptsMouseClicks (false, false);
             addAndMakeVisible (titleLabel);
             addChildComponent (descLabel);
@@ -49,8 +49,8 @@ namespace Ui
         int idealHeight (int totalWidth) const
         {
             if (height > 0) return height;
-            if (width == 0) return 10 + 20 + descLines (totalWidth - 32) * 16 + (control != nullptr ? control->getHeight() + 8 : 0) + 12;
-            return juce::jmax (52, 20 + descLines (totalWidth - controlWidthFor (totalWidth - 32) - 48) * 16 + 22);
+            if (width == 0) return 9 + 18 + descLines (totalWidth - 32) * 15 + (control != nullptr ? control->getHeight() + 7 : 0) + 10;
+            return juce::jmax (44, 18 + descLines (totalWidth - controlWidthFor (totalWidth - 32) - 48) * 15 + 16);   // 44 = Apple-Zeilenhoehe
         }
 
         // Bedienelement nimmt hoechstens 55 % der Zeile, damit die Beschriftung lesbar bleibt
@@ -69,23 +69,23 @@ namespace Ui
             if (width < 0) return;                                  // freier Inhalt (setzt die Karte)
             if (width == 0)
             {
-                r.removeFromTop (10);
-                titleLabel.setBounds (r.removeFromTop (20));
+                r.removeFromTop (9);
+                titleLabel.setBounds (r.removeFromTop (18));
                 int lines = descLines (r.getWidth());
-                if (lines > 0) descLabel.setBounds (r.removeFromTop (lines * 16));
-                r.removeFromTop (8);
+                if (lines > 0) descLabel.setBounds (r.removeFromTop (lines * 15));
+                r.removeFromTop (7);
                 if (control != nullptr) control->setBounds (r.removeFromTop (control->getHeight()));
                 return;
             }
             auto right = r.removeFromRight (controlWidthFor (r.getWidth()));
             r.removeFromRight (16);
             int lines = descLines (r.getWidth());
-            auto text = r.withSizeKeepingCentre (r.getWidth(), 20 + lines * 16);
-            titleLabel.setBounds (text.removeFromTop (20));
+            auto text = r.withSizeKeepingCentre (r.getWidth(), 18 + lines * 15);
+            titleLabel.setBounds (text.removeFromTop (18));
             if (lines > 0) descLabel.setBounds (text);
             if (control != nullptr)
             {
-                int ch = juce::jmin (control->getHeight() > 0 ? control->getHeight() : 30, getHeight() - 12);
+                int ch = juce::jmin (control->getHeight() > 0 ? control->getHeight() : 28, getHeight() - 12);
                 control->setBounds (right.withSizeKeepingCentre (right.getWidth(), ch));
             }
         }
@@ -102,7 +102,7 @@ namespace Ui
         Row* add (const juce::String& title, const juce::String& desc, juce::Component* control, int controlWidth = 240, int h = 0)
         {
             if (control != nullptr && control->getHeight() == 0)
-                control->setSize (controlWidth > 0 ? controlWidth : 300, 30);
+                control->setSize (controlWidth > 0 ? controlWidth : 300, 28);
             auto* r = rows.add (new Row (title, desc, control, controlWidth, h));
             addAndMakeVisible (r);
             return r;
@@ -191,10 +191,10 @@ namespace Ui
             {
                 if (! s->card->isVisible()) continue;
                 s->titleY = y;
-                y += s->hint.isNotEmpty() ? 44 : 26;
+                y += s->hint.isNotEmpty() ? 40 : 24;
                 int h = s->card->idealHeight (w);
                 s->card->setBounds (0, y, w, h);
-                y += h + 26;
+                y += h + 20;
             }
             if (footer != nullptr) { footer->setBounds (0, y, w, footerHeight); y += footerHeight + 10; }
             setSize (w, y + 10);
@@ -207,13 +207,13 @@ namespace Ui
             {
                 if (! s->card->isVisible()) continue;
                 g.setColour (Theme::chrome.withAlpha (0.92f));
-                g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
-                g.drawText (Lang::tr (s->title), 6, s->titleY, getWidth() - 12, 20, juce::Justification::centredLeft);
+                g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+                g.drawText (Lang::tr (s->title), 6, s->titleY, getWidth() - 12, 18, juce::Justification::centredLeft);
                 if (s->hint.isNotEmpty())
                 {
                     g.setColour (Theme::dim);
-                    g.setFont (juce::FontOptions (12.5f));
-                    g.drawText (Lang::tr (s->hint), 6, s->titleY + 19, getWidth() - 12, 18, juce::Justification::centredLeft, true);
+                    g.setFont (juce::FontOptions (12.0f));
+                    g.drawText (Lang::tr (s->hint), 6, s->titleY + 17, getWidth() - 12, 17, juce::Justification::centredLeft, true);
                 }
             }
         }
@@ -251,11 +251,11 @@ namespace Ui
             g.fillAll (Theme::bg);
             auto r = getLocalBounds().reduced (36, 0);
             g.setColour (Theme::chrome);
-            g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
-            g.drawText (Lang::tr (title), r.getX(), 24, r.getWidth(), 36, juce::Justification::centredLeft);
+            g.setFont (juce::FontOptions (28.0f).withStyle ("Heavy"));
+            g.drawText (Lang::tr (title), r.getX(), 20, r.getWidth(), 36, juce::Justification::centredLeft);
             g.setColour (Theme::dim);
-            g.setFont (juce::FontOptions (13.5f));
-            g.drawText (Lang::tr (subtitle), r.getX(), 60, r.getWidth(), 20, juce::Justification::centredLeft, true);
+            g.setFont (juce::FontOptions (13.0f));
+            g.drawText (Lang::tr (subtitle), r.getX(), 55, r.getWidth(), 18, juce::Justification::centredLeft, true);
         }
 
         void resized() override
@@ -269,7 +269,9 @@ namespace Ui
     protected:
         virtual juce::Rectangle<int> contentArea() const
         {
-            return getLocalBounds().withTrimmedTop (98).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
+            // Inhalt nicht endlos breit ziehen (wie die macOS-Einstellungen): hoechstens 820 Pixel
+            auto r = getLocalBounds().withTrimmedTop (88).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
+            return r.withWidth (juce::jmin (r.getWidth(), 820));
         }
 
         juce::Viewport viewport;
@@ -282,7 +284,7 @@ namespace Ui
     public:
         FilePickRow()
         {
-            caption (name, 13.0f);
+            caption (name, 12.5f);
             name.setJustificationType (juce::Justification::centredRight);
             button.setButtonText (de ("Auswählen …"));
             addAndMakeVisible (name);

@@ -155,6 +155,7 @@ public:
     void preview (double secondsToShow)
     {
         previewUntil = juce::Time::getMillisecondCounterHiRes() + secondsToShow * 1000.0;
+        if (! isTimerRunning()) startTimerHz (8);
         timerCallback();
     }
 
@@ -191,6 +192,14 @@ private:
         else if (window != nullptr && window->isVisible())
         {
             window->setVisible (false);
+        }
+
+        // Reine Vorschau (ohne FL-Start) vorbei: Fenster weg, nicht weiter im Hintergrund pruefen
+        if (! onFLClosed && now >= previewUntil)
+        {
+            stopTimer();
+            window.reset();
+            return;
         }
 
         // FL beendet (oder nie gestartet): Bescheid geben

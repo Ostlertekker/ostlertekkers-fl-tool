@@ -2,6 +2,21 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.20 – Apple-Design, Kick-Builder-Lizenzen, Stabilität
+- **Apple-Schrift:** Inter (dem San Francisco von Apple nachempfunden) auf Mac und Windows; vorher Helvetica.
+- **Kompakter, aufgeräumter:** 44-Punkt-Zeilen wie bei Apple, ruhigere Abstände, Inhalt nicht mehr endlos breit,
+  zusammengelegte Gruppen („Allgemein“, „Effekte“), große Titel in Bold.
+- **Kick Builder:** eigene Seite mit Freischaltung – Konto erstellen/anmelden, Lizenzschlüssel aktivieren,
+  Erfolgsanzeige, verständliche Fehlermeldungen, Offline-Nutzung bis 14 Tage. Lizenz hängt am Konto
+  (Neuinstallation/anderer Rechner: einfach anmelden). Details: LIZENZSYSTEM.md.
+- **Dashboard:** neuer Bereich „Lizenzen“ (Schlüssel erstellen, sperren, zuordnen, Protokoll).
+- **Behoben (Windows):** Nach dem Beenden von FL kam das FL Tool unter Umständen nicht zurück, weil eine
+  wiederverwendete Prozess-ID für FL gehalten wurde.
+- **Behoben:** Nach „8 Sekunden testen“ lief die Overlay-Vorschau unsichtbar im Hintergrund weiter.
+- **Sicherheit:** Werte aus geteilten Setups (.otfl) werden begrenzt (z. B. konnte ein manipuliertes Setup den
+  Startbildschirm beliebig lange stehen lassen).
+- **Geprüft:** Klick-Stresstest mit Speicher-Prüfung (AddressSanitizer) über alle Seiten ohne Fehler.
+
 ## 2.0.19 – nano: Tasten ganz einfach belegen, Röhren-TV, Optionen live
 - Jede nano-Taste einfach einstellen: Taste antippen → „Was soll die Taste machen?“ – Auswahl in Gruppen (Abspielen, Kanal, Mixer, Pattern, Sonstiges); eine Nummer wird nur gefragt, wenn sie gebraucht wird.
 - Unter dem Gerät steht, was die gewählte Taste macht.

@@ -126,9 +126,29 @@ namespace Theme
         }
     }
 
+    // Schrift wie bei Apple: Inter (frei, SIL Open Font License) ist dem San Francisco von Apple
+    // nachempfunden und sieht auf Mac und Windows gleich aus. Fett = Semibold, Stil Heavy = Bold (Titel).
+    inline juce::Typeface::Ptr appleFont (int weight)          // 0 = normal, 1 = semibold, 2 = bold
+    {
+        static juce::Typeface::Ptr faces[3] = {
+            juce::Typeface::createSystemTypefaceFor (BinaryData::InterRegular_ttf,  (size_t) BinaryData::InterRegular_ttfSize),
+            juce::Typeface::createSystemTypefaceFor (BinaryData::InterSemiBold_ttf, (size_t) BinaryData::InterSemiBold_ttfSize),
+            juce::Typeface::createSystemTypefaceFor (BinaryData::InterBold_ttf,     (size_t) BinaryData::InterBold_ttfSize) };
+        return faces[juce::jlimit (0, 2, weight)];
+    }
+
     class LookAndFeel : public juce::LookAndFeel_V4
     {
     public:
+        juce::Typeface::Ptr getTypefaceForFont (const juce::Font& f) override
+        {
+            if (f.getTypefaceName() != juce::Font::getDefaultSansSerifFontName())
+                return juce::LookAndFeel_V4::getTypefaceForFont (f);
+            auto style = f.getTypefaceStyle();
+            if (style == "Heavy") return appleFont (2);            // grosse Titel
+            return appleFont (f.isBold() ? 1 : 0);
+        }
+
         LookAndFeel()
         {
             setColourScheme ({ bg, panel, panel, line, chrome, red, juce::Colours::white, panel, chrome });
@@ -168,8 +188,8 @@ namespace Theme
         {
             return juce::FontOptions (juce::jmin (14.0f, h * 0.45f), juce::Font::plain);
         }
-        juce::Font getComboBoxFont (juce::ComboBox&) override  { return juce::FontOptions (13.5f); }
-        juce::Font getPopupMenuFont() override                  { return juce::FontOptions (14.0f); }
+        juce::Font getComboBoxFont (juce::ComboBox&) override  { return juce::FontOptions (13.0f); }
+        juce::Font getPopupMenuFont() override                  { return juce::FontOptions (13.5f); }
         juce::Font getLabelFont (juce::Label& l) override       { return l.getFont(); }
 
         void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
@@ -195,7 +215,7 @@ namespace Theme
         {
             g.setColour (b.isEnabled() ? juce::Colours::white.withAlpha (0.95f) : dim.withAlpha (0.6f));
             bool primary = b.getProperties()["hot"];
-            g.setFont (juce::FontOptions (primary ? 15.0f : 13.5f, primary ? juce::Font::bold : juce::Font::plain));
+            g.setFont (juce::FontOptions (primary ? 14.5f : 13.0f, primary ? juce::Font::bold : juce::Font::plain));
             if (primary && b.isEnabled()) g.setColour (juce::Colours::white);
             g.drawText (Lang::tr (b.getButtonText()), b.getLocalBounds().reduced (10, 0), juce::Justification::centred, true);
         }
@@ -295,7 +315,7 @@ namespace Theme
             if (b.getButtonText().isNotEmpty())
             {
                 g.setColour (b.isEnabled() ? chrome : dim);
-                g.setFont (juce::FontOptions (13.5f));
+                g.setFont (juce::FontOptions (13.0f));
                 g.drawText (Lang::tr (b.getButtonText()), r.withTrimmedLeft (50), juce::Justification::centredLeft, true);
             }
         }
@@ -350,9 +370,9 @@ namespace Theme
         }
 
         int getAlertWindowButtonHeight() override { return 34; }
-        juce::Font getAlertWindowTitleFont() override   { return juce::FontOptions (17.0f, juce::Font::bold); }
-        juce::Font getAlertWindowMessageFont() override { return juce::FontOptions (14.0f); }
-        juce::Font getAlertWindowFont() override        { return juce::FontOptions (14.0f); }
+        juce::Font getAlertWindowTitleFont() override   { return juce::FontOptions (15.0f, juce::Font::bold); }
+        juce::Font getAlertWindowMessageFont() override { return juce::FontOptions (13.0f); }
+        juce::Font getAlertWindowFont() override        { return juce::FontOptions (13.0f); }
 
         void drawCallOutBoxBackground (juce::CallOutBox&, juce::Graphics& g, const juce::Path& path, juce::Image&) override
         {

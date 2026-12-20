@@ -155,6 +155,17 @@ struct AppSettings
         o.tint = 0; o.border = false; o.watermark = false; o.flicker = false; o.onlyWhenFront = true;
         updateLastCheck = p.getValue ("update.lastCheck", "0").getLargeIntValue();
         updateSnoozeUntil = p.getValue ("update.snooze", "0").getLargeIntValue();
+        // Werte begrenzen (z. B. aus einem geteilten Setup von jemand anderem)
+        splashBackground = juce::jlimit (0, 6, splashBackground);
+        volume = juce::jlimit (0.0f, 1.0f, volume);
+        seconds = juce::jlimit (3.0, 30.0, seconds);
+        if (language != "de" && language != "en") language = "auto";
+        o.scanlines = juce::jlimit (0.0f, 1.0f, o.scanlines);
+        o.vignette = juce::jlimit (0.0f, 1.0f, o.vignette);
+        o.watermarkSize = juce::jlimit (0.02f, 0.5f, o.watermarkSize);
+        o.watermarkOpacity = juce::jlimit (0.0f, 1.0f, o.watermarkOpacity);
+        o.mediaOpacity = juce::jlimit (0.0f, 1.0f, o.mediaOpacity);
+        o.corner = juce::jlimit (0, 3, o.corner);
         theme.load (p);
         themeAutoInstall = p.getBoolValue ("theme.autoInstall", themeAutoInstall);
         nano.load (p);

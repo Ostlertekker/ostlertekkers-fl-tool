@@ -87,6 +87,20 @@ if ! echo "$SECRETS" | grep -q DISCORD_WEBHOOK_URL; then
   if [ -n "$HOOK" ]; then printf '%s' "$HOOK" | $W secret put DISCORD_WEBHOOK_URL >/dev/null; fi
 fi
 
+# Lizenzsystem (Kick Builder): RSA-Schluesselpaar. Der GEHEIME Teil bleibt nur auf diesem Mac
+# (~/.fltool-downloads/license_private.pem) und bei Cloudflare - nie im Repo, nie im Chat.
+KEYFILE="$WORK/license_private.pem"
+if [ ! -f "$KEYFILE" ]; then
+  echo ""
+  echo "Erzeuge den Schluessel fuer das Lizenzsystem ..."
+  ( umask 077; openssl genrsa 2048 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out "$KEYFILE" )
+  chmod 600 "$KEYFILE"
+fi
+openssl rsa -in "$KEYFILE" -noout -modulus 2>/dev/null | sed 's/^Modulus=//' > "$WORK/license_public_modulus.txt"
+if ! echo "$SECRETS" | grep -q LICENSE_PRIVATE_KEY; then
+  $W secret put LICENSE_PRIVATE_KEY < "$KEYFILE" >/dev/null && echo "Lizenz-Schluessel bei Cloudflare hinterlegt."
+fi
+
 if ! echo "$SECRETS" | grep -q REPORT_WEBHOOK_URL; then
   echo ""
   echo "Problemberichte (optional): in einem PRIVATEN Kanal (nur du) einen zweiten Webhook anlegen"
@@ -113,6 +127,10 @@ if [ -n "$URL" ]; then
   echo "   Windows:                   $URL/dl/windows"
   echo "   Mac (DMG):                 $URL/dl/mac"
   echo "   Mac (PKG):                 $URL/dl/pkg"
+  echo ""
+  echo " Lizenzen (Kick Builder): im Dashboard unter 'Lizenzen'."
+  echo " Oeffentlicher App-Schluessel (nicht geheim) liegt in:"
+  echo "   $WORK/license_public_modulus.txt"
   echo "=================================================================="
   open "$URL/admin" 2>/dev/null || true
 else

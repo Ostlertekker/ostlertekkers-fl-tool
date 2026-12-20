@@ -1,0 +1,319 @@
+#pragma once
+#include <JuceHeader.h>
+#include "Text.h"
+#if JUCE_MAC || JUCE_LINUX
+ #include <sys/stat.h>
+#endif
+
+// Lizenz fuer bezahlte Bereiche (Kick Builder).
+// - Konto + Freischaltung laufen ueber den Server (server/download-stats, Endpunkte /api/account/*, /api/license/*).
+// - Der Server stellt einen signierten Nachweis aus (RSA-SHA256, 14 Tage gueltig). Die App prueft die Signatur
+//   mit dem eingebauten oeffentlichen Schluessel. Eine veraenderte lokale Datei schaltet daher nichts frei.
+// - Offline: der letzte Nachweis gilt bis zu seinem Ablauf; danach muss einmal online geprueft werden.
+namespace License
+{
+    // Oeffentlicher Schluessel (RSA-Modulus, hex) aus ~/.fltool-downloads/license_public_modulus.txt.
+    // Leer = Lizenzsystem noch nicht eingerichtet (dann zeigt die App das ehrlich an).
+    static const char* const publicModulusHex = "";
+
+    inline juce::String serverUrl()
+    {
+        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_SERVER", {});   // nur fuer Tests
+        return env.isNotEmpty() ? env : juce::String ("https://fltool-downloads.fatbroslife.workers.dev");
+    }
+
+    inline juce::String modulus()
+    {
+        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_MODULUS", {});  // nur fuer Tests
+        return env.isNotEmpty() ? env : juce::String (publicModulusHex);
+    }
+
+    inline bool configured() { return modulus().length() >= 256; }
+
+    // Geraete-Kennung (Hash, verraet nichts ueber den Rechner)
+    inline juce::String deviceId()
+    {
+        static juce::String id = juce::SHA256 (("otfl|" + juce::SystemStats::getUniqueDeviceID()).toUTF8())
+                                     .toHexString().substring (0, 32);
+        return id;
+    }
+
+    // ---------------------------------------------------------------- Signaturpruefung (RSASSA-PKCS1-v1_5, SHA-256)
+    inline juce::MemoryBlock fromBase64Url (juce::String s)
+    {
+        s = s.replaceCharacter ('-', '+').replaceCharacter ('_', '/');
+        while (s.length() % 4 != 0) s << "=";
+        juce::MemoryOutputStream out;
+        if (! juce::Base64::convertFromBase64 (out, s)) return {};
+        return out.getMemoryBlock();
+    }
+
+    inline juce::BigInteger fromBigEndian (const juce::MemoryBlock& b)
+    {
+        juce::MemoryBlock little (b.getSize());
+        for (size_t i = 0; i < b.getSize(); ++i)
+            little[i] = b[b.getSize() - 1 - i];
+        juce::BigInteger v;
+        v.loadFromMemoryBlock (little);
+        return v;
+    }
+
+    inline bool verifySignature (const juce::String& message, const juce::MemoryBlock& signature, const juce::String& modulusHex)
+    {
+        juce::BigInteger n;
+        n.parseString (modulusHex.trim(), 16);
+        const int k = (n.getHighestBit() + 8) / 8;
+        if (n.getHighestBit() < 2047 || (int) signature.getSize() != k) return false;
+
+        auto s = fromBigEndian (signature);
+        if (s.compare (n) >= 0) return false;
+        s.exponentModulo (juce::BigInteger (65537), n);                       // s^e mod n
+
+        // erwartet: 00 01 FF..FF 00 || DigestInfo(SHA-256) || Hash
+        static const juce::uint8 digestInfo[] = { 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65,
+                                                  0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
+        auto hash = juce::SHA256 (message.toUTF8()).getRawData();
+        juce::MemoryBlock em ((size_t) k, true);
+        auto* p = static_cast<juce::uint8*> (em.getData());
+        const int tail = (int) sizeof (digestInfo) + 32;
+        p[0] = 0x00; p[1] = 0x01;
+        for (int i = 2; i < k - tail - 1; ++i) p[i] = 0xff;
+        p[k - tail - 1] = 0x00;
+        memcpy (p + k - tail, digestInfo, sizeof (digestInfo));
+        memcpy (p + k - 32, hash.getData(), 32);
+        return s == fromBigEndian (em);
+    }
+
+    struct Proof
+    {
+        bool valid = false;
+        juce::String reason;                 // warum ungueltig ("signature", "expired", "device", ...)
+        juce::String username;
+        juce::StringArray products;
+        juce::int64 expires = 0;
+    };
+
+    inline Proof checkProof (const juce::String& proof, const juce::String& modulusHex, const juce::String& device, juce::int64 nowSeconds)
+    {
+        Proof r;
+        auto body = proof.upToFirstOccurrenceOf (".", false, false);
+        auto sig = proof.fromFirstOccurrenceOf (".", false, false);
+        if (body.isEmpty() || sig.isEmpty() || modulusHex.length() < 256) { r.reason = "missing"; return r; }
+        if (! verifySignature (body, fromBase64Url (sig), modulusHex)) { r.reason = "signature"; return r; }
+        auto json = juce::JSON::parse (fromBase64Url (body).toString());
+        r.username = json["n"].toString();
+        r.expires = (juce::int64) json["exp"];
+        if (auto* list = json["p"].getArray())
+            for (auto& v : *list) r.products.add (v.toString());
+        if (json["d"].toString() != device) { r.reason = "device"; return r; }
+        if (r.expires <= nowSeconds) { r.reason = "expired"; return r; }
+        r.valid = true;
+        return r;
+    }
+
+    // ---------------------------------------------------------------- Lokale Daten (Sitzung + letzter Nachweis)
+    inline juce::File storeFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                   .getChildFile ("OstlerTekkers FL Tool").getChildFile ("license.json");
+    }
+
+    struct Store
+    {
+        juce::String session, username, proof;
+        juce::int64 latestSeen = 0;          // groesste gesehene Uhrzeit (gegen Zuruckstellen der Uhr)
+
+        void load()
+        {
+            auto json = juce::JSON::parse (storeFile());
+            session = json["session"].toString();
+            username = json["username"].toString();
+            proof = json["proof"].toString();
+            latestSeen = (juce::int64) json["seen"];
+        }
+
+        void save() const
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("session", session);
+            o->setProperty ("username", username);
+            o->setProperty ("proof", proof);
+            o->setProperty ("seen", latestSeen);
+            auto f = storeFile();
+            f.getParentDirectory().createDirectory();
+            f.replaceWithText (juce::JSON::toString (juce::var (o.get())));
+           #if JUCE_MAC || JUCE_LINUX
+            chmod (f.getFullPathName().toRawUTF8(), 0600);                  // nur fuer den eigenen Benutzer lesbar
+           #endif
+        }
+    };
+
+    // ---------------------------------------------------------------- Server-Anfragen (im Hintergrund)
+    struct Answer
+    {
+        int status = 0;                      // 0 = keine Verbindung
+        juce::var json;
+        juce::String error() const { return json.getProperty ("error", status == 0 ? "offline" : "server").toString(); }
+        bool ok() const { return status == 200 && (bool) json.getProperty ("ok", false); }
+    };
+
+    inline Answer request (const juce::String& path, const juce::String& method, const juce::var& body, const juce::String& session)
+    {
+        Answer a;
+        juce::String headers = "Content-Type: application/json\r\nUser-Agent: OstlerTekkersFLTool\r\nX-Device: " + deviceId() + "\r\n";
+        if (session.isNotEmpty()) headers << "Authorization: Session " << session << "\r\n";
+        auto url = juce::URL (serverUrl() + path);
+        if (method == "POST") url = url.withPOSTData (juce::JSON::toString (body, true));
+        auto options = juce::URL::InputStreamOptions (method == "POST" ? juce::URL::ParameterHandling::inPostData
+                                                                         : juce::URL::ParameterHandling::inAddress)
+                           .withExtraHeaders (headers).withConnectionTimeoutMs (12000).withStatusCode (&a.status)
+                           .withHttpRequestCmd (method);
+        if (auto stream = url.createInputStream (options))
+            a.json = juce::JSON::parse (stream->readEntireStreamAsString());
+        else
+            a.status = 0;
+        return a;
+    }
+
+    // Verstaendliche Meldung fuer einen Fehlercode des Servers
+    inline juce::String message (const juce::String& code)
+    {
+        if (code == "invalid_key")      return de ("Ungültiger Lizenzschlüssel. Bitte genau so eingeben, wie du ihn bekommen hast.");
+        if (code == "already_redeemed") return de ("Dieser Schlüssel wurde bereits mit einem anderen Konto eingelöst.");
+        if (code == "already_owned")    return de ("Dein Konto hat den Kick Builder schon – der Schlüssel wurde nicht verbraucht.");
+        if (code == "revoked")          return de ("Dieser Schlüssel wurde gesperrt. Bitte melde dich bei OSTLERTEKKER.");
+        if (code == "expired")          return de ("Dieser Schlüssel ist abgelaufen.");
+        if (code == "rate_limited")     return de ("Zu viele Versuche. Bitte warte etwas und versuch es dann nochmal.");
+        if (code == "offline")          return de ("Server momentan nicht erreichbar. Prüfe deine Internetverbindung und versuch es nochmal.");
+        if (code == "not_configured")   return de ("Das Lizenzsystem wird gerade eingerichtet. Bitte später nochmal versuchen.");
+        if (code == "wrong_login")      return de ("Benutzername oder Passwort stimmt nicht.");
+        if (code == "username_taken")   return de ("Diesen Benutzernamen gibt es schon.");
+        if (code == "bad_username")     return de ("Benutzername: 3–24 Zeichen, nur a–z, 0–9, Punkt, Strich oder Unterstrich.");
+        if (code == "bad_password")     return de ("Passwort: mindestens 8 Zeichen.");
+        if (code == "not_logged_in")    return de ("Bitte melde dich erneut an.");
+        return de ("Unerwarteter Fehler (") + code + "). " + de ("Bitte später nochmal versuchen.");
+    }
+
+    // ---------------------------------------------------------------- Zustand fuer die Oberflaeche
+    class Manager : public juce::ChangeBroadcaster
+    {
+    public:
+        Manager() { store.load(); }
+
+        bool loggedIn() const          { return store.session.isNotEmpty(); }
+        juce::String username() const  { return store.username; }
+
+        // Darf das Produkt benutzt werden? Nur mit gueltig signiertem, nicht abgelaufenem Nachweis fuer dieses Geraet.
+        bool unlocked (const juce::String& product) const
+        {
+            auto p = proof();
+            return p.valid && p.products.contains (product);
+        }
+
+        Proof proof() const
+        {
+            auto t = juce::Time::currentTimeMillis() / 1000;
+            if (store.latestSeen > t + 86400) { Proof r; r.reason = "clock"; return r; }   // Uhr zurueckgestellt
+            return checkProof (store.proof, modulus(), deviceId(), t);
+        }
+
+        juce::String lastProblem;            // z. B. "offline" nach einer fehlgeschlagenen Pruefung
+        bool busy = false;
+
+        // Status beim Server holen (beim Start, alle 6 Stunden, auf Knopfdruck)
+        void refresh()
+        {
+            if (! loggedIn() || busy) return;
+            run ([session = store.session] { return request ("/api/license/status", "GET", {}, session); },
+                 [this] (const Answer& a)
+                 {
+                     if (a.status == 401) { forget(); return; }                       // Sitzung abgelaufen / Konto gesperrt
+                     if (a.ok()) adopt (a);
+                     else lastProblem = a.error();
+                 });
+        }
+
+        void signIn (bool create, const juce::String& user, const juce::String& password, std::function<void (juce::String)> done)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("username", user.trim().toLowerCase());
+            o->setProperty ("password", password);
+            o->setProperty ("device", deviceId());
+            juce::var body (o.get());
+            run ([create, body] { return request (create ? "/api/account/register" : "/api/account/login", "POST", body, {}); },
+                 [this, done] (const Answer& a)
+                 {
+                     if (! a.ok()) { done (a.error()); return; }
+                     store.session = a.json["token"].toString();
+                     store.username = a.json["username"].toString();
+                     store.save();
+                     done ({});
+                     refresh();
+                 });
+        }
+
+        void redeem (const juce::String& key, std::function<void (juce::String)> done)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("key", key.trim());
+            o->setProperty ("device", deviceId());
+            juce::var body (o.get());
+            run ([body, session = store.session] { return request ("/api/license/redeem", "POST", body, session); },
+                 [this, done] (const Answer& a)
+                 {
+                     if (a.status == 401) { forget(); done ("not_logged_in"); return; }
+                     if (! a.ok()) { done (a.error()); return; }
+                     adopt (a);
+                     done (unlocked ("kickbuilder") ? juce::String() : juce::String ("signature"));
+                 });
+        }
+
+        void signOut()
+        {
+            auto session = store.session;
+            forget();
+            if (session.isNotEmpty())
+                juce::Thread::launch ([session] { request ("/api/account/logout", "POST", juce::var (new juce::DynamicObject()), session); });
+        }
+
+    private:
+        void adopt (const Answer& a)
+        {
+            lastProblem.clear();
+            auto proofText = a.json["proof"].toString();
+            if (proofText.isNotEmpty()) store.proof = proofText;
+            store.username = a.json.getProperty ("username", store.username).toString();
+            store.latestSeen = juce::jmax (store.latestSeen, juce::Time::currentTimeMillis() / 1000);
+            store.save();
+            sendChangeMessage();
+        }
+
+        void forget()
+        {
+            store = {};
+            store.save();
+            sendChangeMessage();
+        }
+
+        // Anfrage im Hintergrund, Ergebnis im Haupt-Thread (nur solange der Manager lebt)
+        void run (std::function<Answer()> work, std::function<void (const Answer&)> then)
+        {
+            busy = true;
+            sendChangeMessage();
+            juce::Thread::launch ([work, then, safe = juce::WeakReference<Manager> (this)]
+            {
+                auto answer = work();
+                juce::MessageManager::callAsync ([answer, then, safe]
+                {
+                    if (safe == nullptr) return;
+                    safe->busy = false;
+                    then (answer);
+                    safe->sendChangeMessage();
+                });
+            });
+        }
+
+        Store store;
+        JUCE_DECLARE_WEAK_REFERENCEABLE (Manager)
+    };
+}

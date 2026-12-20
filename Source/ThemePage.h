@@ -462,7 +462,7 @@ private:
 
     juce::Rectangle<int> contentArea() const override
     {
-        return getLocalBounds().withTrimmedTop (98).withTrimmedLeft (36).withTrimmedRight (rightWidth() + 6).withTrimmedBottom (30);
+        return getLocalBounds().withTrimmedTop (88).withTrimmedLeft (36).withTrimmedRight (rightWidth() + 6).withTrimmedBottom (30);
     }
 
     void refreshAll()

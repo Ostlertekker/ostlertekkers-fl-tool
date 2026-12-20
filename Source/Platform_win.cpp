@@ -6,10 +6,13 @@
 
 namespace
 {
-    // Merkt sich pro Prozess-ID, ob es FL Studio ist (FL64.exe / FL.exe)
-    bool isFLProcess (DWORD pid)
+    // Ist der Prozess FL Studio (FL64.exe / FL.exe)? Der Zwischenspeicher gilt nur fuer EINE Suche,
+    // denn Windows vergibt Prozess-IDs neu - ein dauerhafter Speicher haelt sonst ein anderes
+    // Programm fuer FL (dann kaeme das FL Tool nach dem Beenden von FL nicht zurueck).
+    using PidCache = std::map<DWORD, bool>;
+
+    bool isFLProcess (DWORD pid, PidCache& cache)
     {
-        static std::map<DWORD, bool> cache;
         auto it = cache.find (pid);
         if (it != cache.end()) return it->second;
 
@@ -21,11 +24,10 @@ namespace
             if (QueryFullProcessImageNameW (h, 0, path, &size))
             {
                 auto name = juce::File (juce::String (path)).getFileName().toLowerCase();
-                isFL = (name == "fl64.exe" || name == "fl.exe");
+                isFL = (name == "fl64.exe" || name == "fl.exe" || name == "fl64 (scaled).exe");
             }
             CloseHandle (h);
         }
-        if (cache.size() > 512) cache.clear();
         cache[pid] = isFL;
         return isFL;
     }
@@ -35,6 +37,7 @@ namespace
         Platform::FLWindow result;
         HWND best = nullptr;
         long long bestArea = 0;
+        PidCache cache;
     };
 
     BOOL CALLBACK visit (HWND hwnd, LPARAM param)
@@ -44,7 +47,7 @@ namespace
             return TRUE;
         DWORD pid = 0;
         GetWindowThreadProcessId (hwnd, &pid);
-        if (! isFLProcess (pid))
+        if (! isFLProcess (pid, s->cache))
             return TRUE;
         s->result.running = true;
         if (! IsWindowVisible (hwnd) || IsIconic (hwnd))
@@ -73,7 +76,7 @@ Platform::FLWindow Platform::findFL()
         s.result.bounds = juce::Desktop::getInstance().getDisplays().physicalToLogical (s.result.bounds);
         DWORD fgPid = 0;
         GetWindowThreadProcessId (GetForegroundWindow(), &fgPid);
-        s.result.frontmost = isFLProcess (fgPid);
+        s.result.frontmost = isFLProcess (fgPid, s.cache);
     }
     return s.result;
 }

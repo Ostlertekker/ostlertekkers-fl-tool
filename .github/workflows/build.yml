@@ -44,7 +44,7 @@ jobs:
       - name: NanoKonfig-Skript
         run: python3 tests/python/test_nanokonfig.py
       - name: Server-Code (Syntax)
-        run: node --check server/download-stats/src/worker.js
+        run: node --check server/download-stats/src/worker.js && node --check server/download-stats/src/license.js
       - name: JUCE laden
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
       - name: Testprogramm bauen
@@ -53,6 +53,27 @@ jobs:
           cmake --build build-tests --target OstlerTekkersFLToolTests -j4
       - name: Tests ausfuehren
         run: HOME=$(mktemp -d) xvfb-run -a build-tests/OstlerTekkersFLToolTests_artefacts/Release/OstlerTekkersFLToolTests
+      - name: Lizenz-Server lokal starten (Wegwerf-Testschluessel)
+        run: |
+          pip install --quiet cryptography
+          mkdir -p /tmp/srv && cp -r server/download-stats/src server/download-stats/schema.sql /tmp/srv/
+          sed 's/WIRD_VON_DEPLOY_SH_EINGETRAGEN/00000000-0000-0000-0000-000000000000/' server/download-stats/wrangler.toml > /tmp/srv/wrangler.toml
+          cd /tmp/srv
+          openssl genrsa 2048 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out test_priv.pem
+          openssl pkey -in test_priv.pem -pubout -out test_pub.pem
+          { printf 'ADMIN_PASSWORD="ci-admin-123"\nLICENSE_PRIVATE_KEY="'; awk '{printf "%s\\n",$0}' test_priv.pem; printf '"\n'; } > .dev.vars
+          npm install --silent wrangler@3 >/dev/null
+          npx wrangler d1 execute fltool-downloads --local --file=schema.sql >/dev/null
+          nohup npx wrangler dev --local --port 8799 > dev.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8799/robots.txt >/dev/null && break; sleep 2; done
+      - name: Lizenz-Server testen
+        run: OTFL_ADMIN=ci-admin-123 OTFL_PUBKEY=/tmp/srv/test_pub.pem python3 tests/server/test_license_server.py
+      - name: Lizenz Ende-zu-Ende (App gegen Server)
+        run: |
+          cd /tmp/srv && npx wrangler d1 execute fltool-downloads --local --command "DELETE FROM attempts" >/dev/null && cd -
+          MOD=$(openssl rsa -in /tmp/srv/test_priv.pem -noout -modulus | sed 's/Modulus=//')
+          HOME=$(mktemp -d) OTFL_LICENSE_SERVER=http://localhost:8799 OTFL_LICENSE_MODULUS=$MOD OTFL_E2E_ADMIN=ci-admin-123 \
+            xvfb-run -a build-tests/OstlerTekkersFLToolTests_artefacts/Release/OstlerTekkersFLToolTests
 
   windows:
     needs: [check, tests]
@@ -104,6 +125,7 @@ jobs:
       - name: DMG erstellen
         run: |
           APP="build/OstlerTekkersFLTool_artefacts/Release/OstlerTekkers FL Tool.app"
+          cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/Drittanbieter.txt"      # Lizenzhinweise (u. a. Schrift Inter)
           codesign --force --deep -s - "$APP"
           mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Programme
           hdiutil create -volname "OstlerTekkers FL Tool" -srcfolder dmg -ov -format UDZO OstlerTekkers-FL-Tool-Mac.dmg

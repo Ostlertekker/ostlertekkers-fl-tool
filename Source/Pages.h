@@ -12,6 +12,7 @@
 #include "NanoPage.h"
 #include "ThemePage.h"
 #include "Updater.h"
+#include "KickBuilderPage.h"
 
 inline juce::Point<int> mainScreenSize()
 {
@@ -85,7 +86,7 @@ public:
         exportBtn.onClick = [this] { exportSetup(); };
         importBtn.onClick = [this] { importSetup(); };
 
-        auto& lang = form.section ("Sprache / Language");
+        auto& lang = form.section ("Allgemein");
         langBox.addItem (de ("Automatisch"), 1);
         langBox.addItem ("Deutsch", 2);
         langBox.addItem ("English", 3);
@@ -105,8 +106,7 @@ public:
             w->enterModalState (true, juce::ModalCallbackFunction::create ([] (int r) { if (r == 1) restartApp(); }), true);
         };
 
-        auto& opts = form.section ("Automatik");
-        opts.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
+        lang.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
                   &autoUpdate, 44);
 
         flButton.setButtonText (de ("Ändern …"));
@@ -146,14 +146,14 @@ public:
         footer.onResize = [this]
         {
             auto r = footer.getLocalBounds();
-            auto buttons = r.removeFromTop (48);
-            go.setBounds (buttons.removeFromRight (240));
+            auto buttons = r.removeFromTop (40);
+            go.setBounds (buttons.removeFromRight (220));
             buttons.removeFromRight (10);
-            test.setBounds (buttons.removeFromRight (200).reduced (0, 4));
-            r.removeFromTop (10);
+            test.setBounds (buttons.removeFromRight (190).reduced (0, 4));
+            r.removeFromTop (8);
             note.setBounds (r);
         };
-        form.addFooter (&footer, 96);
+        form.addFooter (&footer, 84);
         refresh();
     }
 
@@ -304,7 +304,7 @@ public:
         imageMode.addItem ("Als Logo in der Mitte", 2);
         imageMode.addItem ("Ganzer Hintergrund", 3);
         modeRow = bg.add ("Darstellung", de ("Logos (z. B. PNG mit durchsichtigem Rand) erscheinen in normaler Größe in der Mitte."), &imageMode, 240);
-        imageMode.onChange = [this] { settings.splashImageMode = imageMode.getSelectedId() - 1; settings.save(); };
+        imageMode.onChange = [this] { settings.splashImageMode = juce::jlimit (0, 2, imageMode.getSelectedId() - 1); settings.save(); };
         linkRow = bg.add ("Link", Media::supportedLinksText(), &link, 0);
 
         auto& snd = form.section ("Ton");
@@ -436,7 +436,7 @@ public:
         alwaysOn.setJustificationType (juce::Justification::centredRight);
         wm.add ("OstlerTekker-Logo unten rechts", "Dezent eingeblendet, solange FL im Vordergrund ist.", &alwaysOn, 120);
 
-        auto& video = form.section (de ("Bewegter Effekt über FL"));
+        auto& video = form.section ("Effekte");
         if (OverlayWindow::mediaSupported())
         {
             video.add ("Effekt einblenden", de ("Legt einen ★-Effekt hauchdünn über FL (FL für Mac kann keinen bewegten Hintergrund)."), &mediaOn, 44);
@@ -454,7 +454,7 @@ public:
             video.add ("Video-Hintergrund", de ("Einstellen unter FL-Design → Hintergrund in FL."), nullptr, 0);
         }
 
-        auto& retro = form.section ("Retro-Filter");
+        auto& retro = video;                                         // eine Gruppe statt zwei
         retro.add ("Retro-Filter", "Feine Bildschirm-Streifen und dunklere Ecken.", &retroOn, 44);
         strengthRow = retro.add (de ("Stärke"), {}, &strength, 260);
 
@@ -669,12 +669,12 @@ public:
           overlay (s, std::move (overlayChanged), std::move (overlayPreview)),
           look (s), nano (s), updates (s, updater, [this] { updateNow(); })
     {
-        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "Updates" };
-        pages = { &start, &splash, &look, &nano, &overlay, &updates };
+        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "Kick Builder", "Updates" };
+        pages = { &start, &splash, &look, &nano, &overlay, &kick, &updates };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
-                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::update };
-        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xff8e8e93 };
-        for (int i = 0; i < 6; ++i)
+                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::kick, Theme::Symbol::update };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff375f, 0xff8e8e93 };
+        for (int i = 0; i < 7; ++i)
         {
             auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
             b->onClick = [this, i] { show (i); };
@@ -684,7 +684,12 @@ public:
         start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
         addAndMakeVisible (discord);
         addAndMakeVisible (glitchLogo);
-        addAndMakeVisible (kickBuilder);
+        kick.onStateChanged = [this]
+        {
+            nav[kickPage]->tag = licenses.unlocked ("kickbuilder") ? juce::String() : juce::String ("PAID");
+            nav[kickPage]->repaint();
+        };
+        kick.onStateChanged();
         show (0);
         setSize (1180, 780);
         disableWheel (*this);
@@ -703,7 +708,7 @@ public:
     // "Jetzt aktualisieren": herunterladen, pruefen, nachfragen, installieren
     void updateNow()
     {
-        show (5);
+        show (updatesPage);
         installWhenReady = true;
         if (updater.getState() == Updater::State::ready) changeListenerCallback (&updater);
         else updater.download();
@@ -735,7 +740,8 @@ public:
         }
         if (index == 0) start.refresh();
         if (index == 4) overlay.refresh();
-        if (index == 5) updates.refresh();
+        if (index == updatesPage) updates.refresh();
+        if (index == kickPage) kick.refresh();
     }
 
     void paint (juce::Graphics& g) override
@@ -771,13 +777,9 @@ public:
         side.removeFromTop (120);
         for (int i = 0; i < nav.size(); ++i)
         {
-            if (i == 5)
-            {
-                side.removeFromTop (10);
-                kickBuilder.setBounds (side.removeFromTop (42).reduced (10, 2));   // "Coming soon" ueber Updates
-                side.removeFromTop (6);
-            }
-            nav[i]->setBounds (side.removeFromTop (36).reduced (10, 2));
+            if (i == kickPage) side.removeFromTop (12);          // bezahlter Bereich etwas abgesetzt
+            if (i == updatesPage) side.removeFromTop (4);
+            nav[i]->setBounds (side.removeFromTop (34).reduced (10, 2));
         }
         for (auto* p : pages) p->setBounds (r);
         auto sideAll = getLocalBounds().removeFromLeft (sidebarWidth);
@@ -819,26 +821,7 @@ private:
     DiscordButton discord;
     GlitchLogo glitchLogo;
 
-    // Angekuendigtes Programm in der Seitenleiste: nur Anzeige, bewusst NICHT anklickbar
-    struct ComingSoon : juce::Component
-    {
-        ComingSoon() { setInterceptsMouseClicks (false, false); }
-        void paint (juce::Graphics& g) override
-        {
-            auto r = getLocalBounds().toFloat();
-            g.setOpacity (1.0f);
-            auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (22.0f).withSizeKeepingCentre (22.0f, 22.0f);
-            Theme::drawSymbol (g, Theme::Symbol::kick, icon, juce::Colour (0xffff375f).withMultipliedSaturation (0.45f).darker (0.35f));
-            auto text = r.withTrimmedLeft (40.0f);
-            g.setColour (Theme::chrome.withAlpha (0.45f));
-            g.setFont (juce::FontOptions (14.0f));
-            g.drawText ("Kick Builder", text.removeFromTop (r.getHeight() * 0.55f), juce::Justification::bottomLeft);
-            g.setColour (Theme::red.withAlpha (0.7f));
-            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-            g.drawText (juce::String::fromUTF8 ("PAID  \xc2\xb7  COMING SOON"), text, juce::Justification::topLeft);
-        }
-    };
-    ComingSoon kickBuilder;
+
 
     // Eintrag der Seitenleiste wie in den macOS-Systemeinstellungen: farbiges Symbol + Text,
     // Auswahl als gefuellte, abgerundete Zeile in der Akzentfarbe
@@ -858,11 +841,20 @@ private:
                 g.setColour (juce::Colours::white.withAlpha (down ? 0.1f : 0.06f));
                 g.fillRoundedRectangle (r, 8.0f);
             }
-            auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (22.0f).withSizeKeepingCentre (22.0f, 22.0f);
+            auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (20.0f).withSizeKeepingCentre (20.0f, 20.0f);
             Theme::drawSymbol (g, symbol, icon, tile);
             g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (0.88f));
-            g.setFont (juce::FontOptions (14.0f, selected ? juce::Font::bold : juce::Font::plain));
-            g.drawText (Lang::tr (getButtonText()), r.withTrimmedLeft (40), juce::Justification::centredLeft);
+            g.setFont (juce::FontOptions (13.5f, selected ? juce::Font::bold : juce::Font::plain));
+            g.drawText (Lang::tr (getButtonText()), r.withTrimmedLeft (37), juce::Justification::centredLeft);
+            if (tag.isNotEmpty())                               // z. B. "PAID"
+            {
+                auto pill = juce::Rectangle<float> (r.getRight() - 44, r.getCentreY() - 8, 36, 16);
+                g.setColour (selected ? juce::Colours::white.withAlpha (0.25f) : Theme::red.withAlpha (0.18f));
+                g.fillRoundedRectangle (pill, 8.0f);
+                g.setColour (selected ? juce::Colours::white : Theme::red.brighter (0.2f));
+                g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+                g.drawText (tag, pill, juce::Justification::centred);
+            }
             if (badge)
             {
                 auto dot = juce::Rectangle<float> (r.getRight() - 22, r.getCentreY() - 5, 10, 10);
@@ -873,14 +865,15 @@ private:
         Theme::Symbol symbol;
         juce::Colour tile;
         bool selected = false, badge = false;
+        juce::String tag;
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override
     {
         settings.updateLastCheck = updater.getLastCheck().toMilliseconds();
         settings.save();
-        nav[5]->badge = updater.updateAvailable();
-        nav[5]->repaint();
+        nav[updatesPage]->badge = updater.updateAvailable();
+        nav[updatesPage]->repaint();
         if (start.isVisible()) start.refresh();
 
         if (installWhenReady && updater.getState() == Updater::State::ready)
@@ -903,6 +896,7 @@ private:
     }
 
     static constexpr int sidebarWidth = 210;
+    static constexpr int kickPage = 5, updatesPage = 6;
     AppSettings& settings;
     Updater updater;
     bool installWhenReady = false;
@@ -912,6 +906,8 @@ private:
     ThemePage look;
     NanoPage nano;
     UpdatesPage updates;
+    License::Manager licenses;
+    KickBuilderPage kick { licenses };
     std::vector<juce::Component*> pages;
     juce::OwnedArray<NavButton> nav;
     juce::TooltipWindow tips { this, 500 };

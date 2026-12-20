@@ -236,7 +236,7 @@ struct FLTheme
         if (! p.containsKey ("theme.data")) return;
         name = p.getValue ("theme.name", name);
         fromFileText (p.getValue ("theme.data"));
-        backgroundSource = p.getIntValue ("theme.bgSource", backgroundSource);
+        backgroundSource = juce::jlimit (0, 9, p.getIntValue ("theme.bgSource", backgroundSource));
         backgroundImage = juce::File (p.getValue ("theme.bgImage"));
         backgroundMediaFile = p.getValue ("theme.bgMedia");
         backgroundLink = p.getValue ("theme.bgLink");
