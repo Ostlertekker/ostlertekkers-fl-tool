@@ -47,9 +47,9 @@ public:
 
     static juce::String showName (const juce::String& mode, bool opening)
     {
-        if (mode == "MITTE") return opening ? de ("Licht wächst aus der Mitte") : de ("Lichter treffen sich in der Mitte");
-        if (mode == "DIMMEN") return opening ? de ("alle langsam heller") : de ("alle langsam dunkler");
-        if (mode == "FUNKELN") return opening ? de ("funkelnd an") : de ("funkelnd aus");
+        if (mode == "MITTE") return opening ? de ("von der Mitte nach außen an") : de ("von außen zur Mitte aus");
+        if (mode == "DIMMEN") return de ("Welle von links nach rechts");
+        if (mode == "FUNKELN") return opening ? de ("einzeln zufällig an") : de ("einzeln zufällig aus");
         return mode;
     }
 

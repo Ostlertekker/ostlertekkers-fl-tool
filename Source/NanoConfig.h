@@ -45,21 +45,26 @@ namespace Nano
     // x = 0..1 Fortschritt, opening = beim Start (sonst beim Beenden)
     inline float showLevel (const juce::String& mode, bool opening, int row, int col, float x)
     {
-        float k = opening ? x : 1.0f - x;
-        float v;
-        if (mode == "DIMMEN") v = k;
-        else if (mode == "FUNKELN")
+        // Wie LightShow im Skript: jede LED ruhig an oder aus, nacheinander (ohne Flackern)
+        struct Cell { int row, col; };
+        static const std::vector<Cell> cells = []
         {
-            int h = ((row * 73856093) ^ (col * 19349663)) & 0xFFFF;
-            v = juce::jlimit (0.0f, 1.0f, (k * 1.5f - (float) (h % 997) / 997.0f) / 0.5f);
-        }
-        else
-        {
-            const float centre = 6.0f, far = std::sqrt (1.0f + 0.09f);
-            float d = std::sqrt (std::pow ((col - centre) / centre, 2.0f) + std::pow ((row - 1) * 0.3f, 2.0f)) / far;
-            v = juce::jlimit (0.0f, 1.0f, (k * 1.35f - d) / 0.35f);
-        }
-        return v * v;
+            std::vector<Cell> v;
+            for (int r = 0; r < 3; ++r) for (int c = 0; c < 13; ++c) v.push_back ({ r, c });
+            return v;
+        }();
+        auto dist = [] (const Cell& c) { return std::sqrt (std::pow ((c.col - 6.0) / 6.0, 2.0) + std::pow ((c.row - 1) * 0.3, 2.0)); };
+        auto hash = [] (const Cell& c) { return (((c.row * 73856093) ^ (c.col * 19349663)) & 0xFFFF) % 997; };
+        std::vector<Cell> ranked = cells;
+        if (mode == "DIMMEN") std::stable_sort (ranked.begin(), ranked.end(), [] (const Cell& a, const Cell& b) { return a.col != b.col ? a.col < b.col : a.row < b.row; });
+        else if (mode == "FUNKELN") std::stable_sort (ranked.begin(), ranked.end(), [&] (const Cell& a, const Cell& b) { return hash (a) < hash (b); });
+        else std::stable_sort (ranked.begin(), ranked.end(), [&] (const Cell& a, const Cell& b)
+                               { auto da = dist (a), db = dist (b); if (std::abs (da - db) > 1e-9) return da > db; return a.col != b.col ? a.col < b.col : a.row < b.row; });
+        float u = 1.0f;
+        for (size_t k = 0; k < ranked.size(); ++k)
+            if (ranked[k].row == row && ranked[k].col == col) { u = ((float) k + 0.5f) / (float) ranked.size(); break; }
+        if (opening) { if (mode == "MITTE") u = 1.0f - u; return x >= u ? 1.0f : 0.0f; }
+        return x < u ? 1.0f : 0.0f;
     }
 
     struct Settings

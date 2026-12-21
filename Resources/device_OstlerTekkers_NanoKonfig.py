@@ -640,23 +640,29 @@ class Intro:
 
 
 class LightShow:
-    """Lichtshow beim Start (opening) und Beenden von FL: MITTE, DIMMEN oder FUNKELN.
-    Die LEDs kennen nur an/aus - Zwischenstufen entstehen durch immer seltener bzw.
-    haeufiger aufblitzen (wie Modus F), so glimmen sie ganz langsam aus."""
+    """Lichtshow beim Start (opening) und Beenden von FL. Die LEDs des nanoKONTROL2 kennen nur an/aus -
+    jedes "Dimmen" waere schnelles Ein/Aus und flackert. Darum geht hier jede LED einzeln und ruhig
+    an bzw. aus, nacheinander in der gewaehlten Reihenfolge - komplett ohne Flackern.
+    MITTE: von aussen nach innen (Ende) / von innen nach aussen (Start), trifft sich in der Mitte.
+    DIMMEN: als Welle von links nach rechts. FUNKELN: einzeln in zufaelliger Reihenfolge."""
     cut = 0.5
-    pwm = True
-    RATE = 0.05                 # Sekunden pro Aufblitz-Schritt
+    pwm = False
 
     def __init__(self, mode, seconds, opening):
         self.mode, self.duration, self.opening = mode, max(1.0, float(seconds)), opening
         self.time = 0.0
         self.done = False
-        far = max(self.distance(cell) for cell in CELLS) or 1.0
-        self.far = far
-        self.seed = {}
-        for row, col in CELLS:
-            h = ((row * 73856093) ^ (col * 19349663)) & 0xFFFF
-            self.seed[(row, col)] = (h % 997) / 997.0
+        self.order = {}
+        cells = list(CELLS)
+        if mode == "DIMMEN":
+            ranked = sorted(cells, key=lambda c: (c[1], c[0]))
+        elif mode == "FUNKELN":
+            ranked = sorted(cells, key=lambda c: (((c[0] * 73856093) ^ (c[1] * 19349663)) & 0xFFFF) % 997)
+        else:
+            ranked = sorted(cells, key=lambda c: (-self.distance(c), c[1], c[0]))   # aussen zuerst
+        count = max(1, len(ranked))
+        for rank, cell in enumerate(ranked):
+            self.order[cell] = (rank + 0.5) / count          # 0..1: wann diese LED dran ist
 
     @staticmethod
     def distance(cell):
@@ -665,16 +671,12 @@ class LightShow:
         return math.sqrt(((col - centre) / centre) ** 2 + ((row - 1) * 0.3) ** 2)
 
     def level(self, cell, x):
-        """x = 0..1 Fortschritt. Ergebnis 0..1 Helligkeit"""
-        k = x if self.opening else 1.0 - x
-        if self.mode == "DIMMEN":
-            v = k
-        elif self.mode == "FUNKELN":
-            v = clamp((k * 1.5 - self.seed[cell]) / 0.5)
-        else:                   # MITTE: aussen zuerst aus / innen zuerst an - trifft sich in der Mitte
-            d = self.distance(cell) / self.far
-            v = clamp((k * 1.35 - d) / 0.35)
-        return v * (0.35 + 0.65 * v)    # leicht gebogen: wirkt gleichmaessig, ohne unten zu flackern
+        """x = 0..1 Fortschritt. Ergebnis 1 (an) oder 0 (aus) - nie dazwischen"""
+        u = self.order.get(cell, 1.0)
+        if self.opening:
+            u = 1.0 - u if self.mode == "MITTE" else u      # Start: Mitte zuerst an
+            return 1.0 if x >= u else 0.0
+        return 1.0 if x < u else 0.0                       # Ende: in Reihenfolge aus, die Mitte zuletzt
 
     def levels(self, seconds, beats):
         self.time += seconds
@@ -705,7 +707,7 @@ class TvShow(LightShow):
                 half = 3.5 - int((t - 0.32) / 0.12)
                 v = 1.0 if row == 1 and col >= LEFT and abs(col - centre) <= half else 0.0
             else:
-                v = (1.0 - min(1.0, (t - 0.8) / 1.5)) ** 1.6 if row == 1 and abs(col - centre) <= 0.5 else 0.0
+                v = 1.0 if row == 1 and abs(col - centre) <= 0.5 and t < 2.0 else 0.0
             out[(row, col)] = v
         return out
 
@@ -968,10 +970,10 @@ def play_outro():
         light = show.levels(now - last, 0.0)
         last = now
         for b in group:
-            b.glimmer(light.get((b.row, b.column), 0), now)
+            b.send(127 if light.get((b.row, b.column), 0) >= 0.5 else 0)
         if show.done or now - start > 31:
             break
-        time.sleep(0.004)
+        time.sleep(0.01)
     for b in group:
         b.send(0)
 
@@ -994,17 +996,9 @@ def play_outro_tv():
     for half in (3.5, 2.5, 1.5, 0.5):                   # Linie schrumpft zur Mitte
         show(lambda b, h=half: b.row == 1 and b.column >= LEFT and abs(b.column - centre) <= h)
         time.sleep(0.12)
-    # Punkt glimmt aus: die LEDs kennen nur an/aus, also immer kuerzer aufleuchten
-    dot = [b for b in group if b.row == 1 and b.column >= LEFT and abs(b.column - centre) <= 0.5]
-    steps = 16
-    for i in range(steps):
-        on = 0.085 * (1.0 - i / float(steps)) ** 1.6 + 0.004
-        for b in dot:
-            b.send(127)
-        time.sleep(on)
-        for b in dot:
-            b.send(0)
-        time.sleep(0.09 - min(on, 0.085) + 0.005)
+    # Punkt bleibt ruhig stehen und geht dann aus (kein Flackern)
+    show(lambda b: b.row == 1 and b.column >= LEFT and abs(b.column - centre) <= 0.5)
+    time.sleep(1.2)
     show(lambda b: False)
 
 

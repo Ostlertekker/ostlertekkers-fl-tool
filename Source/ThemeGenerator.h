@@ -70,6 +70,8 @@ namespace ThemeGen
             startTimerHz (30);
         }
 
+        std::function<void()> onWidthChanged;
+        int lastWidth = -1;
         static constexpr int cardW = 142, cardH = 104, gap = 10;
 
         int columnsFor (int w) const { return juce::jmax (1, (w + gap) / (cardW + gap)); }
@@ -79,6 +81,7 @@ namespace ThemeGen
             return rows * (cardH + gap);
         }
 
+        void resized() override { if (getWidth() != lastWidth) { lastWidth = getWidth(); if (onWidthChanged) juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<Gallery> (this)] { if (sp && sp->onWidthChanged) sp->onWidthChanged(); }); } }
         void setSelected (int i) { selected = i; repaint(); }
         int getSelected() const { return selected; }
         int count() const { return names.size(); }

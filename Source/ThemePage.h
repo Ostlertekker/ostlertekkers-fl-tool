@@ -8,6 +8,7 @@
 #include "Media.h"
 #include "Ui.h"
 #include "ThemeGenerator.h"
+#include "HoloColorPack.h"
 #include "StartSound.h"
 
 // Farbfeld: Klick oeffnet einen Farbwaehler
@@ -365,6 +366,18 @@ public:
         col.add ("Helligkeit", {}, &lightness, 260);
         col.add ("Kontrast", {}, &contrast, 260);
 
+        // --- Holo Color Pack
+        auto& holoSec = form.section ("Holo Color Pack", de ("Holographic-Liquid-Farben: suchen, kopieren, zuweisen, kombinieren, exportieren"));
+        holoSec.addCustom (&holo, 600);
+        holoRow = dynamic_cast<Ui::Row*> (holo.getParentComponent());
+        holo.onHeightChanged = [this] { if (holoRow != nullptr) updateAdvancedHeight(); };
+        gallery.onWidthChanged = holo.onWidthChanged = [this]
+        {
+            if (holoRow == nullptr || inHeightUpdate) return;
+            bool off = galleryRow->height != gallery.heightFor (gallery.getWidth()) + 20 || holoRow->height != holo.heightFor (holo.getWidth()) + 20;
+            if (off) { inHeightUpdate = true; updateAdvancedHeight(); inHeightUpdate = false; }
+        };
+
         // --- 3. Animierter Hintergrund
         auto& bg = form.section ("Hintergrund in FL", de ("12 animierte Effekte, die es nur im FL Tool gibt"));
         bgBox.addItemList ({ "Logo auf dunklem Grund", "Logo auf Schwarz", "Logo leuchtend", "Eigenes Bild",
@@ -578,7 +591,11 @@ private:
     void updateAdvancedHeight()
     {
         int w = juce::jmax (300, contentArea().getWidth() - 14 - 32);
-        galleryRow->height = gallery.heightFor (w) + 20;
+        // Hoehe aus der echten Breite (die Zeile zieht innen Rand ab), sonst aus der geschaetzten
+        int gw = gallery.getWidth() > 0 ? gallery.getWidth() : w;
+        int hw = holo.getWidth() > 0 ? holo.getWidth() : w;
+        galleryRow->height = gallery.heightFor (gw) + 20;
+        if (holoRow != nullptr) holoRow->height = holo.heightFor (hw) + 20;
         controls.setSize (w, controls.getHeight());
         advancedRow->height = controls.getHeight() + 20;
         relayout();
@@ -701,6 +718,7 @@ public:
     // Test-Zugriff
     ThemeGen::Gallery& getGallery() { return gallery; }
     ThemeGen::BootPreview& getBootPreview() { return bootPreview; }
+    HoloColorPack& getHolo() { return holo; }
     void testPick (int i) { gallery.setSelected (i); applyTheme (FLTheme::preset (i)); }
     void testRandom (juce::int64 seed) { applyTheme (ThemeGen::random (seed)); }
 private:
@@ -728,6 +746,9 @@ private:
     ThemePreview preview;
     ThemeGen::Gallery gallery { [this] (int i) { applyTheme (FLTheme::preset (i)); } };
     ThemeGen::BootPreview bootPreview;
+    HoloColorPack holo { settings.theme, *settings.file, [this] { refreshAll(); changed(); } };
+    Ui::Row* holoRow = nullptr;
+    bool inHeightUpdate = false;
     StartSound tester;
     ThemeControls controls;
     juce::ComboBox bgBox, bootSrc, bootStyle, soundBox;

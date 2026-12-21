@@ -17,6 +17,8 @@ struct FLTheme
     juce::Colour selected, highlight, mute, option, stepEven, stepOdd, textColour;
     juce::Colour meters[6];
     juce::Colour waveColours[6];
+    juce::Colour noteColours[16];       // Notenfarben (NoteColor0-15), nur geschrieben wenn useNoteColours
+    bool useNoteColours = false;
     float waveSpots[6] { 0.0f, 0.15f, 0.3f, 0.475f, 0.9f, 1.0f };
     struct Grid { juce::Colour back; bool custom = false; int contrast = 100; };
     Grid pianoRoll, playlist, eventEditor;
@@ -86,7 +88,8 @@ struct FLTheme
         names.add (de ("★ LIVEGIG – Club (Liquid Glass)"));
         for (auto* n : { "Quecksilber", "Laser Bunker", "Tunnel 666", "Plasma Rave", "Ölfilm Asphalt", "Nordlicht Tekk",
                          "Neon Raster 1999", "Lava Bude", "Bass Welle", "Rotlicht Bunker", "Giftmüll Plasma", "Eis-Tunnel",
-                         "Goldchrom", "Mitternachts-Holo", "Blackout Club", "Säure Raster" })
+                         "Goldchrom", "Mitternachts-Holo", "Blackout Club", "Säure Raster",
+                         "◆ Liquid Prism", "◆ Holographic Ocean", "◆ Liquid Aurora", "◆ Oil Slick", "◆ Prism Chrome", "◆ Cyber Iridescent" })
             names.add (juce::String::fromUTF8 (n));
         return names;
     }
@@ -104,6 +107,7 @@ struct FLTheme
             for (auto* g : { &t.pianoRoll, &t.playlist, &t.eventEditor }) { g->back = c (grid); g->custom = true; }
             t.pianoRoll.contrast = 60; t.playlist.contrast = 40; t.eventEditor.contrast = 60;
         };
+        auto notes = [&] (std::array<juce::uint32, 16> n) { for (int i = 0; i < 16; ++i) t.noteColours[i] = c (n[(size_t) i]); t.useNoteColours = true; };
         switch (index)
         {
             default:
@@ -221,6 +225,38 @@ struct FLTheme
                      fill (0xd8ff00, 0xff00d0, 0xfcffe0, { 0x2a3a00, 0x5a8000, 0xa0d000, 0xd8ff00, 0xff00d0, 0xffffff },
                            { 0x5a8000, 0xd8ff00, 0xff00d0, 0x00e0ff, 0xffffff, 0xa0d000 }, 0x060800);
                      t.backgroundSource = sourceForEffect (HoloFx::Effect::grid); t.fxThemeColours = true; t.fxSpeed = 1.3f; t.bootStyle = 6; break;
+
+            // ---------------- Holographic Liquid Theme Pack (Farben aus dem Holo Color Pack)
+            case 25: t.name = "OT Liquid Prism"; t.hue = 20; t.saturation = -30; t.lightness = -112; t.contrast = 35; t.text = 15;
+                     fill (0x2EF2FF, 0xFF1FB4, 0xEEF6FF, { 0x2D3CFF, 0x9B5CFF, 0xFF1FB4, 0xFFC94A, 0x2EF2FF, 0xFFFFFF },
+                           { 0x2D3CFF, 0x2EF2FF, 0x9B5CFF, 0xFF6BD6, 0xFFE53D, 0xEEF6FF }, 0x07060D);
+                     notes ({ 0x2EF2FF, 0x3D8BFF, 0x9B5CFF, 0xB13DFF, 0xFF1FB4, 0xFF6BD6, 0xFFC94A, 0xFFE53D, 0x00F0C8, 0x1F6BFF, 0xC8A8FF, 0xFF2E93, 0xFF7A1A, 0xF5FF5C, 0x7FFFF0, 0xEEF6FF });
+                     t.backgroundSource = sourceForEffect (HoloFx::Effect::holo); t.fxThemeColours = true; t.fxSpeed = 0.8f; t.bootStyle = 4; break;
+            case 26: t.name = "OT Holographic Ocean"; t.hue = -60; t.saturation = -40; t.lightness = -110; t.contrast = 30; t.text = 15;
+                     fill (0x00D9F5, 0x3D8BFF, 0xBDF4FF, { 0x0B1E6E, 0x0A4FB8, 0x1F6BFF, 0x00D9F5, 0x7FFFF0, 0xFFFFFF },
+                           { 0x0A4FB8, 0x1F6BFF, 0x00D9F5, 0x00F0C8, 0xBDF4FF, 0xEEF6FF }, 0x050B1C);
+                     notes ({ 0x00D9F5, 0x00F0C8, 0x7FFFF0, 0xBDF4FF, 0x1F6BFF, 0x3D8BFF, 0x0A4FB8, 0x2D3CFF, 0x45B6FF, 0x1FB8B0, 0x5CFFC8, 0x8FB4E8, 0x9EEBFF, 0x007E94, 0xA7AEBB, 0xC7CCD6 });
+                     t.backgroundSource = sourceForEffect (HoloFx::Effect::chrome); t.fxThemeColours = true; t.fxSpeed = 0.6f; t.bootStyle = 2; break;
+            case 27: t.name = "OT Liquid Aurora"; t.hue = 60; t.saturation = -30; t.lightness = -110; t.contrast = 30; t.text = 15;
+                     fill (0x9B5CFF, 0xFF6BD6, 0xF6F0FF, { 0x2A0B5C, 0x8A1CFF, 0x9B5CFF, 0xFF6BD6, 0x2EF2FF, 0xFFFFFF },
+                           { 0x8A1CFF, 0x9B5CFF, 0xFF6BD6, 0x2EF2FF, 0xC8A8FF, 0xEEF6FF }, 0x0A0518);
+                     notes ({ 0x9B5CFF, 0x8A1CFF, 0xB13DFF, 0xC8A8FF, 0xD89BFF, 0xFF6BD6, 0xFF1FB4, 0xFF8FB8, 0x2EF2FF, 0x00D9F5, 0x5CFFC8, 0x3D8BFF, 0xFFA8E8, 0x7FFFF0, 0xF2B6DA, 0xEEF6FF });
+                     t.backgroundSource = sourceForEffect (HoloFx::Effect::aurora); t.fxThemeColours = true; t.fxSpeed = 0.7f; t.bootStyle = 0; break;
+            case 28: t.name = "OT Oil Slick"; t.hue = 0; t.saturation = -110; t.lightness = -125; t.contrast = 55; t.text = 25;
+                     fill (0x00F0C8, 0xB13DFF, 0xE6E8EE, { 0x23252E, 0x1F6BFF, 0x00F0C8, 0xF5FF5C, 0xFF1FB4, 0xFFFFFF },
+                           { 0x6B707C, 0x00F0C8, 0x1F6BFF, 0xB13DFF, 0xFF1FB4, 0xF5FF5C }, 0x0E0F16);
+                     notes ({ 0x00F0C8, 0x1F6BFF, 0xB13DFF, 0xFF1FB4, 0xF5FF5C, 0xFF7A1A, 0x2EF2FF, 0x9B5CFF, 0xFF6BD6, 0xFFC94A, 0x5CFFC8, 0x3D8BFF, 0xD89BFF, 0xFF2448, 0xC6FF3D, 0xA7AEBB });
+                     t.backgroundSource = sourceForEffect (HoloFx::Effect::oil); t.fxSpeed = 0.7f; t.bootStyle = 6; break;
+            case 29: t.name = "OT Prism Chrome"; t.hue = -10; t.saturation = -100; t.lightness = -95; t.contrast = 40; t.text = 20;
+                     fill (0xC7CCD6, 0xFF6BD6, 0xF4F0EE, { 0x6B707C, 0xA7AEBB, 0xC7CCD6, 0x8FB4E8, 0xFF6BD6, 0xFFFFFF },
+                           { 0x8A8F99, 0xA7AEBB, 0x8FB4E8, 0xF2B6DA, 0xEEF6FF, 0xFFFFFF }, 0x15161C);
+                     notes ({ 0xC7CCD6, 0x8FB4E8, 0xF2B6DA, 0xFF6BD6, 0xEEF6FF, 0xA7AEBB, 0x3D8BFF, 0xD89BFF, 0xF4F0EE, 0x8A8F99, 0xBDF4FF, 0xFF8FB8, 0xC8A8FF, 0xD9B25E, 0x9EEBFF, 0xFFFFFF });
+                     t.backgroundSource = sourceForEffect (HoloFx::Effect::chrome); t.bootStyle = 2; break;
+            case 30: t.name = "OT Cyber Iridescent"; t.hue = 40; t.saturation = -20; t.lightness = -112; t.contrast = 40; t.text = 10;
+                     fill (0x1F6BFF, 0xFF1FB4, 0xEAF4FF, { 0x101A4A, 0x1F6BFF, 0x2EF2FF, 0x8A1CFF, 0xFF1FB4, 0xFFFFFF },
+                           { 0x1F6BFF, 0x2EF2FF, 0x8A1CFF, 0xFF1FB4, 0xFF6BD6, 0xEEF6FF }, 0x060818);
+                     notes ({ 0x1F6BFF, 0x2EF2FF, 0x8A1CFF, 0xFF1FB4, 0x00F0C8, 0x9B5CFF, 0xFF2E93, 0x45B6FF, 0x2D3CFF, 0xB13DFF, 0xFF6BD6, 0x00D9F5, 0x3D8BFF, 0xD89BFF, 0x7FFFF0, 0xEEF6FF });
+                     t.backgroundSource = sourceForEffect (HoloFx::Effect::plasma); t.fxThemeColours = true; t.fxSpeed = 1.1f; t.bootStyle = 1; break;
         }
         if (index >= 6) t.flSplashOn = true;           // Spezial- und Pack-Themes bringen ihr animiertes FL-Bootlogo mit
         t.backColour = juce::Colours::black;
@@ -276,6 +312,9 @@ struct FLTheme
         grid ("PR", pianoRoll);
         grid ("PL", playlist);
         grid ("EE", eventEditor);
+        if (useNoteColours)
+            for (int i = 0; i < 16; ++i)
+                l.add ("NoteColor" + juce::String (i) + "=" + encode (noteColours[i], false));
         // BackMode wie in den Themes von Image-Line (FL Studio 2026 geprueft): 0 = Bild (BackPicFilename),
         // 2 = dynamischer Hintergrund / HTML-Dokument (BackHTMLFileName). Bewegt = HTML, sonst das Bild.
         add ("BackMode", htmlPath.isNotEmpty() ? "2" : "0");
@@ -309,6 +348,7 @@ struct FLTheme
             else if (k == "BackColor") backColour = decode (v);
             else if (k.startsWith ("Meter")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 6) meters[i] = decode (v); }
             else if (k.startsWith ("WaveClr")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 6) waveColours[i] = decode (v); }
+            else if (k.startsWith ("NoteColor")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 16) { noteColours[i] = decode (v); useNoteColours = true; } }
             else if (k.startsWith ("WaveSpc")) { int i = k.getTrailingIntValue(); if (i >= 0 && i < 6) waveSpots[i] = (float) v.getDoubleValue(); }
             else
             {
@@ -778,6 +818,14 @@ struct FLTheme
        #endif
         content << toFileText (bg.getFileName(), htmlPath, splashAnim);
         auto file = dir.getChildFile (stem + ".flstheme");
+        // Sicherung: ein vorhandenes Theme mit gleichem Namen wird vorher kopiert (Endung .bak - FL zeigt sie nicht an)
+        juce::MemoryBlock old;
+        if (file.existsAsFile() && file.loadFileAsData (old) && old != juce::MemoryBlock (content.getData(), content.getDataSize()))
+        {
+            auto backups = dir.getChildFile ("_Sicherungen");
+            backups.createDirectory();
+            file.copyFileTo (backups.getChildFile (stem + "_" + juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".flstheme.bak"));
+        }
         if (! file.replaceWithData (content.getData(), content.getDataSize()))
             return juce::Result::fail ("Theme-Datei konnte nicht geschrieben werden.");
         return juce::Result::ok();

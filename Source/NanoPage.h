@@ -73,8 +73,8 @@ public:
         outroPreview.setButtonText ("Ansehen");
         outroPreviewRow = show.add (de ("Vorschau Schließen"), de ("Zeigt den Effekt oben am Gerät."), &outroPreview, 140);
         introPreview.setButtonText ("Ansehen");
-        introMode.addItemList ({ de ("Licht wächst aus der Mitte"), "Alle langsam heller", "Funkelnd an", "Laufschrift (Intro-Text)" }, 1);
-        outroMode.addItemList ({ "Lichter treffen sich in der Mitte", "Alle langsam dunkler", "Funkelnd aus", "Alter Fernseher" }, 1);
+        introMode.addItemList ({ de ("Von der Mitte nach außen an"), "Welle von links nach rechts", de ("Einzeln zufällig an"), "Laufschrift (Intro-Text)" }, 1);
+        outroMode.addItemList ({ de ("Von außen zur Mitte aus"), "Welle von links nach rechts", de ("Einzeln zufällig aus"), "Alter Fernseher" }, 1);
         for (auto* sl : { &introSec, &outroSec })
         {
             sl->setSliderStyle (juce::Slider::LinearHorizontal);

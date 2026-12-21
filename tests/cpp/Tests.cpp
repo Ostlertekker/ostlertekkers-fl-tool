@@ -1,3 +1,4 @@
+#include <set>
 // Automatische Tests fuer OstlerTekkers FL Tool (laufen in GitHub Actions unter Linux).
 // Start:  OstlerTekkersFLToolTests   -> Rueckgabewert 0 = alles bestanden
 // Prueft echte Programmlogik (keine Attrappen): Versionsvergleich, Update-Sicherheit,
@@ -11,6 +12,7 @@
 #include "../../Source/License.h"
 #include "../../Source/FLTheme.h"
 #include "../../Source/ThemeGenerator.h"
+#include "../../Source/HoloColorPack.h"
 #include "../../Source/StartSound.h"
 #include "LicenseFixtures.h"
 
@@ -546,3 +548,96 @@ struct ThemeGeneratorTests : juce::UnitTest
     }
 };
 static ThemeGeneratorTests themeGeneratorTests;
+
+
+struct HoloPackTests : juce::UnitTest
+{
+    HoloPackTests() : juce::UnitTest ("Holo Color Pack", "OTFL") {}
+    void runTest() override
+    {
+        beginTest ("Farbbibliothek: viele Farben, eindeutige Namen, alle Kategorien");
+        auto& lib = Holo::library();
+        expect (lib.size() >= 50, "mindestens 50 Farben (" + juce::String ((int) lib.size()) + ")");
+        juce::StringArray names; std::set<int> cats;
+        for (auto& d : lib) { expect (! names.contains (d.name), juce::String ("doppelt: ") + d.name); names.add (d.name); cats.insert (d.category); }
+        expect ((int) cats.size() == Holo::categories().size(), "jede Kategorie hat Farben");
+        for (auto* must : { "Holographic Cyan", "Liquid Magenta", "Oil Slick Black", "Chrome Gold", "Pearl White", "Deep Iris" })
+            expect (Holo::indexOf (must) >= 0, must);
+        expect (Holo::hexOf (lib[(size_t) Holo::indexOf ("Holographic Cyan")]) == "#2EF2FF");
+        expect (Holo::rgbOf (lib[(size_t) Holo::indexOf ("Holographic Cyan")]) == "46, 242, 255");
+
+        beginTest ("Export JSON / HEX / TXT");
+        std::vector<int> all; for (int i = 0; i < (int) lib.size(); ++i) all.push_back (i);
+        auto v = juce::JSON::parse (Holo::toJson (all, "Alle"));
+        expect (v["colors"].size() == (int) lib.size() && v["colors"][0]["hex"].toString().startsWith ("#"), "JSON gueltig");
+        expect (juce::StringArray::fromLines (Holo::toHexList (all).trim()).size() == (int) lib.size(), "HEX-Liste");
+        expect (Holo::toText (all, "Alle").contains ("RGB"), "Textliste");
+
+        beginTest ("Zuweisen und Kombination ins Theme, Favoriten bleiben gespeichert");
+        juce::PropertiesFile::Options o; o.applicationName = "OTFLHolo"; o.filenameSuffix = ".settings";
+        juce::PropertiesFile pf (juce::File::createTempFile ("holo.xml"), o);
+        FLTheme t = FLTheme::preset (0);
+        int changes = 0;
+        {
+            HoloColorPack pack (t, pf, [&] { ++changes; });
+            pack.setSize (800, 900);
+            int cyan = Holo::indexOf ("Holographic Cyan"), mag = Holo::indexOf ("Liquid Magenta"), gold = Holo::indexOf ("Holographic Gold");
+            pack.assign (cyan, HoloColorPack::tAccent);
+            expect (t.selected == Holo::byName ("Holographic Cyan") && t.stepEven == t.selected, "Akzent zugewiesen");
+            pack.assign (gold, HoloColorPack::tNote0 + 3);
+            expect (t.useNoteColours && t.noteColours[3] == Holo::byName ("Holographic Gold"), "Notenfarbe zugewiesen");
+            expect (t.toFileText ("x.png").contains ("NoteColor3="), "Notenfarben in der Theme-Datei");
+            for (int i : { cyan, mag, gold }) pack.addToCombination (i);
+            pack.applyCombination();
+            expect (t.selected == Holo::byName ("Holographic Cyan") && t.highlight == Holo::byName ("Liquid Magenta"), "Kombination: Akzent + Zweitfarbe");
+            expect (t.meters[5] == Holo::byName ("Holographic Gold") && t.noteColours[1] == Holo::byName ("Liquid Magenta"), "Kombination: Verlauf + Noten");
+            pack.toggleFavourite (mag);
+            pack.setSearch ("magenta");
+            expect (pack.visible().size() == 1 && pack.visible()[0] == mag, "Suche");
+            pack.setSearch ("#2EF2FF");
+            expect (pack.visible().size() == 1 && pack.visible()[0] == cyan, "Suche per HEX");
+            pack.setSearch ({});
+            pack.setFilter (2);
+            expect (pack.visible().size() == 1, "Filter Favoriten");
+            pack.setFilter (10 + 6);
+            for (int i : pack.visible()) expect (lib[(size_t) i].category == 6, "Filter Kategorie");
+            expect (changes >= 3, "Theme-Aenderung gemeldet");
+        }
+        {
+            FLTheme t2 = FLTheme::preset (0);
+            HoloColorPack again (t2, pf, [] {});
+            again.setSize (800, 900);
+            again.setFilter (2);
+            expect (again.visible().size() == 1 && again.getCombination().size() == 3, "Favoriten und Kombination nach Neustart da");
+        }
+
+        beginTest ("6 Holographic-Liquid-Themes");
+        auto pn = FLTheme::presetNames();
+        for (int i = 25; i <= 30; ++i)
+        {
+            auto t3 = FLTheme::preset (i);
+            expect (pn[i].contains (juce::String::fromUTF8 ("◆")), pn[i]);
+            expect (t3.useNoteColours && t3.effect() != HoloFx::Effect::none && t3.usesOwnFLSplash(), t3.name + ": Noten, Effekt, Bootlogo");
+            FLTheme back { FLTheme::Blank{} };
+            back.fromFileText (t3.toFileText ("x.png"));
+            expect (back.noteColours[15] == t3.noteColours[15], t3.name + ": Notenfarben hin und zurueck");
+        }
+       #if JUCE_LINUX
+        beginTest ("Installieren: vorhandenes Theme wird vorher gesichert, Originale bleiben");
+        {
+            auto home = juce::File::createTempFile ("home2"); home.createDirectory();
+            auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+            setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+            auto t4 = FLTheme::preset (28);
+            expect (t4.install ({ 320, 180 }).wasOk());
+            t4.selected = juce::Colours::red;
+            expect (t4.install ({ 320, 180 }).wasOk());
+            auto backups = FLTheme::themeFolder().getChildFile ("_Sicherungen").findChildFiles (juce::File::findFiles, false, "*.bak");
+            expect (backups.size() == 1, "eine Sicherung des alten Themes");
+            setenv ("HOME", oldHome.toRawUTF8(), 1);
+            home.deleteRecursively();
+        }
+       #endif
+    }
+};
+static HoloPackTests holoPackTests;

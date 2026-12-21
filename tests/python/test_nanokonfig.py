@@ -196,11 +196,27 @@ class NanoKonfigTests(unittest.TestCase):
         centre, edge = (1, 6), (1, 12)
         self.assertEqual(show.level(centre, 0.0), 1.0)
         self.assertEqual(show.level(edge, 0.0), 1.0)
-        self.assertLess(show.level(edge, 0.5), show.level(centre, 0.5), "aussen geht zuerst aus")
-        self.assertGreater(show.level(centre, 0.8), 0.0, "die Mitte leuchtet am laengsten")
+        off_at = lambda cell: next(x / 1000.0 for x in range(1001) if show.level(cell, x / 1000.0) == 0.0)
+        self.assertLess(off_at(edge), off_at(centre), "aussen geht zuerst aus, die Mitte zuletzt")
         self.assertEqual(show.level(centre, 1.0), 0.0)
         opening = m.LightShow("MITTE", 4, True)
-        self.assertGreater(opening.level(centre, 0.3), opening.level(edge, 0.3), "beim Start: Mitte zuerst")
+        on_at = lambda cell: next(x / 1000.0 for x in range(1001) if opening.level(cell, x / 1000.0) == 1.0)
+        self.assertLess(on_at(centre), on_at(edge), "beim Start: Mitte zuerst")
+
+    def test_shows_never_flicker(self):
+        """Jede LED wechselt in einer Lichtshow genau einmal - kein Flackern, keine Zwischenstufen"""
+        m = self.load(None)
+        for mode in ("MITTE", "DIMMEN", "FUNKELN"):
+            for opening in (True, False):
+                show = m.LightShow(mode, 3, opening)
+                self.assertFalse(getattr(show, "pwm", False))
+                for cell in m.CELLS:
+                    values = [show.level(cell, x / 200.0) for x in range(201)]
+                    self.assertTrue(all(v in (0.0, 1.0) for v in values), mode)
+                    changes = sum(1 for i in range(1, len(values)) if values[i] != values[i - 1])
+                    self.assertEqual(changes, 1, "%s %s %s" % (mode, opening, cell))
+                times = sorted(next(x for x in range(201) if show.level(c, x / 200.0) != show.level(c, 0.0)) for c in m.CELLS)
+                self.assertGreater(len(set(times)), len(m.CELLS) * 0.6, "nacheinander, nicht alle auf einmal")
 
     def test_all_show_modes_run_and_end(self):
         import time as _t

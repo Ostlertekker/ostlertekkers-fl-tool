@@ -2,6 +2,22 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.36 – Holographic Liquid Pack + nanoKONTROL2-Licht ohne Flackern
+- **Holo Color Pack** (FL-Design): 56 Holographic-Liquid-Farben in 7 Kategorien (Cyan & Türkis, Blau, Violett & Lila,
+  Pink & Magenta, Gelb & Gold, Orange & Rot, Schwarz/Weiß/Metallic) mit Name, HEX, RGB und Vorschau.
+  Suche (Name oder #HEX), Kategorie-Filter, Favoriten, HEX/RGB kopieren, jede Farbe einer Theme-Stelle zuweisen
+  (Akzent, Zweitfarbe, Text, 6 Meter, 6 Waveform-Stufen, 16 Notenfarben, Raster), eigene Kombination bauen und
+  als Theme-Farben übernehmen, Export als JSON / HEX-Liste / Text. Favoriten und Kombination bleiben gespeichert.
+  FL Studio hat keinen Import für Farbpaletten – die Farben kommen über das Theme (.flstheme) in FL.
+- **Holographic Liquid Theme Pack:** 6 neue Themes – Liquid Prism, Holographic Ocean, Liquid Aurora, Oil Slick,
+  Prism Chrome, Cyber Iridescent – jeweils mit Akzent-, Meter-, Waveform-, Raster- und **16 Notenfarben**, Effekt und Bootlogo.
+- Themes schreiben jetzt auch **Notenfarben** (NoteColor0–15), wie die Themes von Image-Line.
+- **Sicherung:** Wird ein Theme mit gleichem Namen überschrieben, landet das alte vorher in `Themes/_Sicherungen`.
+  Original-Themes von FL werden nie angefasst.
+- **nanoKONTROL2 – Licht beim Start/Schließen ohne Flackern:** Die LEDs kennen nur an/aus, Dimmen war schnelles
+  Ein/Aus und flackerte. Jetzt geht jede LED einzeln und ruhig an bzw. aus, nacheinander (von außen zur Mitte,
+  Welle von links nach rechts oder zufällig). Auch beim „alten Fernseher“ bleibt der Punkt ruhig stehen.
+
 ## 2.0.35 – FL-Hintergrund: Mac zeigt das Bild, Windows die Animation
 - Direkt in FL Studio 2026 für Mac geprüft: Themes mit dynamischem/HTML-Hintergrund (`BackMode=2`) zeigen dort nur Grau –
   egal ob HTML-Animation, Video-HTML oder FLs eigene .txt-Hintergründe. Nur Bild-Hintergründe (`BackMode=0`) funktionieren.
