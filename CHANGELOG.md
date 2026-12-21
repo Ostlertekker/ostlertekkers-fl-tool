@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.37 – KICK PRO: Soundbank + ESX-1 Kick Builder
+- **Sounds** (neuer Knopf neben „Bibliothek“): 294 eigene, im Tool erzeugte Sounds – 48 Kicks, 36 Snares, 36 Hihats,
+  30 Claps, 36 Hits, 36 cleane Bässe und 72 Basslines (1 Takt bei 150 BPM, Rolling/Galopp/Offbeat in allen 12 Tönen).
+  Anklicken = anhören (Pfeiltasten blättern, Leertaste spielt), Doppelklick oder „Als Sample-Ebene“ = in die Kick,
+  „Im ESX-1 Builder benutzen“, als WAV speichern, ganze Kategorie speichern oder direkt nach FL ziehen.
+  Keine fremden Samples – alles wird synthetisch erzeugt.
+- **ESX-1 Kick Builder** (eigener Knopf): Kicks bauen wie auf einem Drum-Part der Korg Electribe ESX-1 –
+  PITCH, EG TIME, START POINT, LEVEL, AMP EG (Decay/Gate), REVERSE; MODULATION (Sägezahn, Rechteck, Dreieck,
+  Sample & Hold, EG) auf Pitch/Cutoff/Amp/Pan mit SPEED, DEPTH und BPM Sync; FILTER (LPF/HPF/BPF) mit CUTOFF,
+  EG INT, RESONANCE; Effekt (Distortion, Decimator, Compressor, Ring Mod, Grain Shifter) und Röhrenstufe.
+  12 Hardtekk-Rezepte + Zufall. „In KICK PRO übernehmen“, Export im ESX-Format (44,1 kHz / 16 Bit / Mono) oder nach FL ziehen.
+  Wertebereiche wie auf dem Gerät; wie stark ein Wert klingt, ist nachgebaut (Korg hat die Interna nicht veröffentlicht).
+- Vorhören läuft als eigene Stimme und ersetzt die aktuelle Kick nicht.
+
 ## 2.0.36 – Holographic Liquid Pack + nanoKONTROL2-Licht ohne Flackern
 - **Holo Color Pack** (FL-Design): 56 Holographic-Liquid-Farben in 7 Kategorien (Cyan & Türkis, Blau, Violett & Lila,
   Pink & Magenta, Gelb & Gold, Orange & Rot, Schwarz/Weiß/Metallic) mit Name, HEX, RGB und Vorschau.
