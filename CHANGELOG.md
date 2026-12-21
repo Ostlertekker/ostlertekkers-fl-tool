@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.40 – KICK PRO aufgeräumt im Apple-Stil
+- **Neues Logo:** „Kick“ mit hochgestelltem PRO-Abzeichen im Stil von ULTRA IPTV (Akzentfarbe → Weiß, dunkle, extra fette Schrift).
+- **Feste Kopfzeile** mit Segment-Umschalter *Kick · Bibliothek · Sounds · ESX-1 · FX* statt vieler einzelner Knöpfe;
+  Sounds, ESX-1 und FX öffnen sich darunter, die Kopfzeile bleibt stehen.
+- Preset-Wahl als eine Kapsel (‹ Name ›), Rückgängig/Wiederholen, Abspielen/Schleife/Stopp und Konto als gezeichnete Symbole.
+- Ruhigere Knöpfe: Lila nur noch für die Hauptaktion, eingeschaltete Knöpfe leicht getönt statt vollfarbig.
+- ESX-1 Builder: Part 1/2 und Summe/Ebenen als Segmente, „Part an“ und „FX Send“ als echte Schalter, klare Kopfzeile.
+
 ## 2.0.39 – ESX-1 Kick Builder: zwei Drum-Parts, Valve Force 1:1, deine ESX-Samples
 - **Zwei Drum-Parts** wie auf der ESX-1: Part 1 (Körper) und Part 2 (Attack/Klick), jeder mit eigener Quelle,
   Pitch, EG Time, Start, Level, Amp EG, Reverse, Modulation und Filter, an/aus und **FX Send** (wie auf dem Gerät).
