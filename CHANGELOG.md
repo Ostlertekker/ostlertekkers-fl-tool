@@ -2,6 +2,24 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.43 – KICK PRO: Pitch Designer + Distortion Lab
+- **Pitch Designer** (neuer Reiter „Pitch“ oben): Form des Pitch-Falls der Bassline – Klassisch (wie bisher, CURVE-Regler),
+  Linear, Exponentiell, Logarithmisch, Fast Drop, Slow Drop und **Eigene Kurve** mit 6 Punkten zum Ziehen
+  (Doppelklick = gerade Linie). Ein Punkt in einer anderen Form gezogen übernimmt diese Form als Ausgangspunkt.
+- **Pitch-Attack** (Ton steigt erst vom Grundton zum Startton) und **Pitch-Release** (Ton fällt im Ausklang um bis zu 24 Halbtöne).
+- Die Grafik rechnet mit **genau derselben Funktion, die gerendert wird**. Auch die violette Pitch-Linie in der
+  Wellenform nutzt jetzt diese Funktion (vorher war sie nur angenähert und passte nicht exakt zum Klang).
+  Ansicht „Drop“ oder „Ganze Kick“.
+- **Distortion Lab** (neues FX-Modul): Das Signal wird verzerrt, danach getrennt – oben dreckig, unten bleibt der
+  Sub je nach **Sub-Schutz** sauber (Split 40–600 Hz, Linkwitz-Riley). Zwei Stufen hintereinander mit je 9 Algorithmen:
+  Soft Clip, Hard Clip, Röhre, Asymmetrisch, Waveshaper, Foldback, Bitcrush, Sample-Rate-Reduktion, Quantisierung.
+  Die klassischen Verzerrer laufen mit 4-fachem Oversampling (Latenz wird ausgeglichen), DC-Sperre, weiche Decke,
+  Lautstärke wird energiegleich gehalten. 7 Modul-Presets, Anzeige vorher/nachher an einer Test-Kick.
+- Alte Presets klingen unverändert (neue Regler stehen standardmäßig neutral).
+- Getestet (automatisch): jede Kurvenform startet/endet richtig und fällt nur; gemessene Tonhöhe der gerenderten Bassline
+  passt zur Kurve; Sub 30–70 Hz bleibt bei 100 % Sub-Schutz innerhalb 1,5 dB; alle 90 Stufen-Kombinationen ohne NaN
+  und unter der Decke. Nicht auf echter Hardware/in FL Studio angehört.
+
 ## 2.0.42 – Nano Control Center (Teil 2: LED-Sequencer)
 - **Neuer Reiter „Sequencer“:** 16 Schritte × 30 LEDs als Raster – klicken oder ziehen zum Malen (auch schnelles Ziehen
   ohne Lücken), mehrere LEDs pro Schritt. Auf eine Schrittnummer tippen zeigt den Schritt oben am Gerät; dort LEDs
