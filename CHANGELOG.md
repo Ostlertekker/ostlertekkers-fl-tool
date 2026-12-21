@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.38 – nanoKONTROL2: jede Taste blinkt wie ihr Sound
+- **Verknüpfte Tasten haben Vorrang:** Sobald eine Taste per „Link to controller“ oder eigener Funktion verknüpft ist,
+  blinken nur noch verknüpfte Tasten. Die automatische Zuordnung (Spalte 1–8 = Kanal 1–8) greift nur noch, wenn gar
+  nichts verknüpft ist – vorher blinkten z. B. Spalte 3 und 4 mit Kanälen, die gar nicht daran hingen.
+- **Tasten mit Mixer-Insert verknüpft** (z. B. Mute von Insert 16): blinken jetzt mit dem Ton, der auf dem Insert läuft,
+  und zeigen dessen echten Mute-Zustand. Vorher merkte sich das Skript nur „gedrückt“ und leuchtete dann dauerhaft
+  bzw. blinkte stur im Viertel-Takt.
+
 ## 2.0.37 – KICK PRO: Soundbank + ESX-1 Kick Builder
 - **Sounds** (neuer Knopf neben „Bibliothek“): 294 eigene, im Tool erzeugte Sounds – 48 Kicks, 36 Snares, 36 Hihats,
   30 Claps, 36 Hits, 36 cleane Bässe und 72 Basslines (1 Takt bei 150 BPM, Rolling/Galopp/Offbeat in allen 12 Tönen).

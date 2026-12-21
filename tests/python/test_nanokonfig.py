@@ -152,6 +152,58 @@ class NanoKonfigTests(unittest.TestCase):
         self.assertEqual(b.channel, 1)
         self.assertEqual(b.hits, [4, 12])
 
+    def test_own_links_switch_off_auto_columns(self):
+        """Sobald eine Taste verknuepft ist, blinken nur verknuepfte Tasten - keine Spalte mit fremdem Kanal"""
+        m = self.load(None)
+        import channels, device, midi
+        self._patterns(channels)
+        snare_cc = m.SOLO_CC[6]
+        links = {snare_cc: (1 << 16) | midi.REC_Chan_Mute}             # Taste 7 = Snare (Kanal 1)
+        midi.EncodeRemoteControlID = lambda p, c, cc: cc
+        device.findEventID = lambda code, f: links.get(code, 0xFFFFFFFF)
+        m.OnInit()
+        m.find_links()
+        solo = [m.buttons[(0xB0 | (m.GROUP_CH - 1), cc)] for cc in m.SOLO_CC]
+        for b in solo:
+            b.look_up(); b.follow_channel()
+        self.assertTrue(m.HAS_LINKS)
+        self.assertEqual(solo[6].channel, 1, "verknuepfte Taste blinkt mit der Snare")
+        self.assertEqual([b.channel for b in solo[:4]], [None] * 4, "Spalte 1-4 blinkt nicht mehr mit Kanal 1-4")
+        lit = self._lit_per_step(m, solo[6])
+        self.assertTrue(lit[4] and lit[12] and not lit[0], "Snare-Taste blinkt auf 5 und 13")
+        self.assertFalse(any(self._lit_per_step(m, solo[2])), "unverknuepfte Spalte 3 bleibt dunkel")
+
+    def test_insert_link_blinks_with_insert_sound(self):
+        """Taste mit Mixer-Insert 16 verknuepft: blinkt mit dem Ton auf Insert 16, folgt dessen Mute"""
+        m = self.load(None)
+        import channels, device, midi, mixer, time as _t
+        self._patterns(channels)
+        right_s, right_m = m.SOLO_CC[7], m.MUTE_CC[7]
+        mute16 = midi.REC_Plug_Mute + ((16 << 6) << 16)
+        links = {right_s: mute16, right_m: mute16}
+        midi.EncodeRemoteControlID = lambda p, c, cc: cc
+        device.findEventID = lambda code, f: links.get(code, 0xFFFFFFFF)
+        state = {"peak": 0.0, "muted": False}
+        mixer.trackCount = lambda: 20
+        mixer.getTrackPluginId = lambda t, i: (t << 6) + i
+        mixer.getTrackPeaks = lambda t, mode: state["peak"] if t == 16 else 0.0
+        mixer.isTrackMuted = lambda t: state["muted"] if t == 16 else False
+        m.OnInit()
+        b = m.buttons[(0xB0 | (m.GROUP_CH - 1), right_s)]
+        b.look_up(); b.follow_channel()
+        self.assertEqual(b.track, 16)
+        self.assertIsNone(b.channel)
+        self.assertTrue(b.active)
+        self.assertFalse(b.wants_light(0.5), "Insert still: Taste aus (kein Viertel-Takt-Blinken)")
+        state["peak"] = 0.9
+        self.assertTrue(b.wants_light(0.5), "Schlag auf Insert 16: Taste an")
+        state["peak"] = 0.3
+        _t.sleep(0.08)
+        self.assertFalse(b.wants_light(0.6), "Schlag klingt aus: Taste wieder aus")
+        state["muted"] = True
+        b.follow_channel()
+        self.assertFalse(b.active, "Insert 16 stumm: Taste folgt dem echten Zustand")
+
     def test_auto_channels_can_be_switched_off(self):
         m = self.load([("AUTO_CHANNELS", "false")])
         import channels

@@ -1035,6 +1035,42 @@ def channel_muted(channel):
                        lambda: channels.isChannelMuted(channel)))
 
 
+def mixer_track_of(event_id):
+    """Mixer-Insert, auf den eine Verknuepfung zeigt (Mute, Lautstaerke, Pan ...), sonst None"""
+    first = getattr(midi, "REC_Plug_First", None)
+    if event_id is None or first is None or not first <= event_id <= midi.REC_Plug_Last:
+        return None
+    count = fl_try(lambda: mixer.trackCount()) or 0
+    for track in range(count):
+        pid = fl_try(lambda: mixer.getTrackPluginId(track, 0))
+        if pid is None:
+            continue
+        for cand in (pid, pid << 16):
+            if midi.REC_Plug_General_First <= event_id - cand <= midi.REC_Mixer_Last:
+                return track
+    return None
+
+
+def track_muted(track):
+    return bool(fl_try(lambda: mixer.isTrackMuted(track)))
+
+
+PEAK_HOLD = {}
+
+
+def track_hit(track):
+    """Spielt auf dem Insert gerade ein Schlag? Vergleicht den Pegel mit dem zuletzt
+    gehaltenen Hoechstwert - so blinkt die Taste mit jedem Schlag statt dauerhaft zu leuchten."""
+    peak = fl_try(lambda: mixer.getTrackPeaks(track, midi.PEAK_LR),
+                  lambda: mixer.getTrackPeaks(track, 2),
+                  lambda: mixer.getTrackPeaks(track, 0))
+    if peak is None:
+        return None
+    hold = max(PEAK_HOLD.get(track, 0.0) * 0.93, peak)
+    PEAK_HOLD[track] = hold
+    return peak > 0.02 and peak >= hold * 0.72
+
+
 def channel_activity(channel):
     """Wie laut der Kanal gerade spielt (0..1) - auch bei Piano-Roll-Noten, Loops und im
     Song-Modus. None = diese FL-Version kann das nicht."""
@@ -1059,6 +1095,7 @@ class Button:
         self.column = None      # Spalte 0-12 im Effekt-Feld
         self.row = None         # Zeile 0-2 (S, M, R)
         self.channel = None     # verknuepfter Kanal im Channel Rack
+        self.track = None       # verknuepfter Mixer-Insert
         self.auto = False       # Kanal nur automatisch zugeordnet (Spalte = Kanal)
         self.was_auto = False
         self.glow_until = 0.0   # Aktivitaet: LED kurz nachleuchten lassen
@@ -1097,6 +1134,13 @@ class Button:
             return True
         if position is None:
             return STOPPED_LIT and self.mode in ("S", "B") and not self.auto
+        if self.mode == "S" and self.track is not None:
+            hit = track_hit(self.track)                 # Taste blinkt wie der Ton auf dem Insert
+            if hit is not None:
+                now = time.perf_counter()
+                if hit:
+                    self.glow_until = now + 0.06
+                return now < self.glow_until
         if self.mode == "S" and self.hits:
             return self.on_hit(position * 4)
         if self.mode == "S" and self.channel is not None:
@@ -1118,7 +1162,7 @@ class Button:
 
     def look_up(self):
         """Welcher Kanal haengt an der Taste, und wann spielt er?"""
-        self.channel, self.hits, self.auto = None, [], False
+        self.channel, self.hits, self.auto, self.track = None, [], False, None
         code = functions.get((self.status, self.cc)) if "functions" in globals() else None
         own = fn_channel(code)
         count = channel_count()
@@ -1128,12 +1172,15 @@ class Button:
             event_id = (own << 16) | midi.REC_Chan_Mute     # wie eine Verknuepfung behandeln
         else:
             event_id = linked_event(self.status & 0x0F, self.cc)
-        if (event_id is None and AUTO_CHANNELS and self.mode == "S" and self.row is not None
+        if (event_id is None and AUTO_CHANNELS and not HAS_LINKS and self.mode == "S" and self.row is not None
                 and self.column is not None and self.column >= LEFT and (code or "LINK") == "LINK"):
             column = self.column - LEFT                  # Spalte 1-8 = Kanal 1-8 im Channel Rack
             if column < count:
                 event_id, self.auto = (column << 16) | midi.REC_Chan_Mute, True
-        if event_id is None or event_id & 0xFFFF != midi.REC_Chan_Mute:
+        if event_id is not None and event_id & 0xFFFF != midi.REC_Chan_Mute:
+            self.track = mixer_track_of(event_id)        # z. B. Mute von Insert 16
+            return
+        if event_id is None:
             return
         if event_id >> 16 >= count:
             return
@@ -1149,6 +1196,8 @@ class Button:
         """LED-Zustand = tatsaechlicher Zustand des Kanals (auch bei Mausklick)"""
         if self.channel is not None:
             self.active = not channel_muted(self.channel)   # automatisch: blinkt, solange der Kanal nicht stumm ist
+        elif self.track is not None:
+            self.active = not track_muted(self.track)       # echter Zustand des Inserts, nicht nur "gedrueckt"
         elif self.was_auto:
             self.active = False
         self.was_auto = self.auto
@@ -1211,6 +1260,22 @@ def build():
 
 
 buttons = build()
+HAS_LINKS = False   # Hat der Nutzer eigene Verknuepfungen? Dann blinken nur verknuepfte Tasten.
+
+
+def find_links():
+    """Automatische Kanaele (Spalte = Kanal) nur, solange keine Taste verknuepft ist -
+    sonst blinkten Spalten mit Kanaelen, die gar nicht an ihnen haengen."""
+    global HAS_LINKS
+    found = False
+    for button in buttons.values():
+        if button.row is None or button.row > 2 or not button.toggles:
+            continue
+        code = functions.get((button.status, button.cc)) if "functions" in globals() else None
+        if fn_channel(code) is not None or linked_event(button.status & 0x0F, button.cc) is not None:
+            found = True
+            break
+    HAS_LINKS = found
 intro = None        # laufendes Intro
 chase = make_chase()
 refresh_at = None   # einmaliges Nachsenden kurz nach dem Start
@@ -1264,6 +1329,7 @@ def update_buttons():
     now = time.perf_counter()
     if now >= look_up_at:
         look_up_at = now + 0.5
+        find_links()
         for button in buttons.values():
             button.look_up()
     position = current_position()
