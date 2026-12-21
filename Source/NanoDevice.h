@@ -48,8 +48,14 @@ public:
     void showStudio (const Nano::Studio::Scene* scene, int editFrame = -1, bool animate = true)
     {
         view = View::studio; focusIndex = -1; studioScene = scene; studioFrame = editFrame; studioAnimate = animate; studioStart = clockSeconds;
+        externalMask = nullptr;
     }
     bool isStudio() const        { return view == View::studio; }
+    // Sequencer: die Seite liefert das Bild selbst (eigene Uhr mit Start/Pause/Stop)
+    void showExternal (std::function<Nano::Studio::Mask()> source)
+    {
+        view = View::studio; focusIndex = -1; studioScene = nullptr; externalMask = std::move (source);
+    }
     std::function<void (int)> onStudioClick;            // LED angeklickt (nur im Lichtstudio)
     std::function<bool (int)> studioMarked;             // LED ist ausgewaehlt (Rahmen)
     juce::String studioCaption;
@@ -84,6 +90,7 @@ public:
         if (c == "TEXT" || c == "BWK") return "Lauflicht: Laufschrift \"" + Nano::cleanText (settings.text) + "\"";
         if (c == "LICHT") return de ("Lauflicht: Lichtsäule");
         if (c == "STUDIO") return de ("Lauflicht: Lichtstudio");
+        if (c == "SEQ") return de ("Lauflicht: Sequencer");
         return "Lauflicht aus";
     }
 
@@ -447,6 +454,7 @@ public:
 
         if (view == View::studio)
         {
+            if (externalMask) { auto e = externalMask(); for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (e, i) ? 1.0f : 0.0f; return; }
             if (studioScene == nullptr) return;
             Nano::Studio::Mask m = 0;
             if (studioFrame >= 0) m = studioFrame < (int) studioScene->frames.size() ? studioScene->frames[(size_t) studioFrame] : 0;
@@ -519,6 +527,11 @@ public:
             double len = rows[0].length() + 11;
             drawText (rows, std::fmod (beats / perCol, len));
         }
+        else if (c == "SEQ")
+        {
+            auto m = Nano::Seq::mask (settings.seq, beats);
+            for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
+        }
         else if (c == "STUDIO")
         {
             auto m = Nano::Studio::mask (settings.studio, beats);
@@ -560,6 +573,7 @@ public:
     std::map<int, juce::Rectangle<float>> hitAreas;
     double pressTime[35] { -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10 };
     const Nano::Studio::Scene* studioScene = nullptr;
+    std::function<Nano::Studio::Mask()> externalMask;
     int studioFrame = -1;
     bool studioAnimate = true;
     double studioStart = 0.0;

@@ -68,18 +68,19 @@ namespace Nano::Presets
         if (key.startsWith ("FN_")) return validFunction (v) ? juce::String() : key + ": unbekannte Funktion \"" + v + "\"";
         if (juce::StringArray { "CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD" }.contains (key)) return validMode (v) ? juce::String() : key + ": unbekannter Licht-Modus";
         if (juce::StringArray { "STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING", "SMOOTH", "AUTO_SETUP",
-                                "PATTERN_MODE", "AUTO_CHANNELS" }.contains (key))
+                                "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP" }.contains (key))
             return v == "true" || v == "false" ? juce::String() : key + ": true oder false erwartet";
         if (juce::StringArray { "LED_EARLY_MS", "FADE_BEATS", "GAMING_BEATS", "EYE_SECONDS", "CHASE_BEATS", "INTRO_SECONDS",
-                                "OUTRO_SECONDS", "STUDIO_RATE" }.contains (key))
+                                "OUTRO_SECONDS", "STUDIO_RATE", "SEQ_RATE", "SEQ_LEN" }.contains (key))
             return v.trim().containsOnly ("0123456789.-") && v.isNotEmpty() ? juce::String() : key + ": Zahl erwartet";
-        if (key == "CHASE") return juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "" }.contains (v.toUpperCase()) ? juce::String() : "CHASE: unbekanntes Lauflicht";
+        if (key == "CHASE") return juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "" }.contains (v.toUpperCase()) ? juce::String() : "CHASE: unbekanntes Lauflicht";
         if (key == "INTRO_MODE") return Settings::introModes().contains (v.toUpperCase()) ? juce::String() : "INTRO_MODE: unbekannt";
         if (key == "OUTRO_MODE") return Settings::outroModes().contains (v.toUpperCase()) ? juce::String() : "OUTRO_MODE: unbekannt";
         if (key == "STUDIO_FX") { for (auto& e : Studio::effects()) if (v.toUpperCase() == e.code) return {}; return "STUDIO_FX: unbekannter Effekt"; }
         if (key == "STUDIO_DIR") { for (auto& d : Studio::directions()) if (v.toUpperCase() == d.code) return {}; return "STUDIO_DIR: unbekannte Richtung"; }
         if (key == "STUDIO_LEDS") { Studio::Mask m; return Studio::maskFromString (v, m) ? juce::String() : "STUDIO_LEDS: 30 Zeichen 0/1 erwartet"; }
         if (key == "STUDIO_FRAMES") { Studio::Scene sc; return sc.setFramesText (v) ? juce::String() : "STUDIO_FRAMES: ungueltige Bilder"; }
+        if (key == "SEQ_STEPS") { Seq::Pattern pt; return pt.setStepsText (v) ? juce::String() : "SEQ_STEPS: 16 Schritte mit je 30 Zeichen 0/1 erwartet"; }
         if (key == "TEXT" || key == "INTRO_TEXT") return v.length() <= 40 ? juce::String() : key + ": hoechstens 40 Zeichen";
         return {};
     }

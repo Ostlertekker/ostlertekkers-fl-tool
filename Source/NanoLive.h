@@ -27,6 +27,8 @@ public:
         else { stopTimer(); disconnect(); setStatus (Status::off); }
     }
 
+    Status getStatus() const { return status; }
+
     juce::String statusText() const
     {
         switch (status)

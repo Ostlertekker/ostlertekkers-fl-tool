@@ -776,7 +776,7 @@ struct NanoCenterTests : juce::UnitTest
                 NanoPage page (app);
                 page.setPresetFolderForTests (dir.getChildFile ("seite"));
                 page.setSize (1100, 1000);
-                for (int t = 0; t < 5; ++t) { page.showTab (t); expectEquals (page.currentTab(), t); }
+                for (int t = 0; t < 6; ++t) { page.showTab (t); expectEquals (page.currentTab(), t); }
                 page.showTab (NanoPage::tabStudio);
                 // LEDs an-/abwaehlen
                 app.nano.studio.leds = Studio::allMask();
@@ -825,3 +825,134 @@ struct NanoCenterTests : juce::UnitTest
     }
 };
 static NanoCenterTests nanoCenterTests;
+
+
+// ================================================================== NANO CONTROL CENTER (Update B: Sequencer)
+struct NanoSequencerTests : juce::UnitTest
+{
+    NanoSequencerTests() : juce::UnitTest ("NANO Sequencer", "OTFL") {}
+    void runTest() override
+    {
+        using namespace Nano;
+        beginTest ("Sequencer rechnet exakt wie das FL-Skript (Referenzdatei)");
+        {
+            auto f = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("data/seq_masks.json");
+            expect (f.existsAsFile());
+            int checked = 0, wrong = 0;
+            auto all = juce::JSON::parse (f.loadFileAsString());
+            if (auto* arr = all.getArray())
+                for (auto& c : *arr)
+                {
+                    Seq::Pattern p;
+                    juce::StringArray st; if (auto* a = c["steps"].getArray()) for (auto& x : *a) st.add (x.toString());
+                    expect (p.setStepsText (st.joinIntoString ("/")));
+                    p.rate = (double) c["rate"]; p.length = (int) c["length"]; p.loop = (bool) c["loop"];
+                    if (auto* m = c["masks"].getArray())
+                        for (int k = 0; k < m->size(); ++k, ++checked)
+                            if (Seq::mask (p, k * 0.0625 + 0.01) != (juce::uint32) (juce::int64) (*m)[k]) ++wrong;
+                }
+            expect (checked >= 32 * 80);
+            expectEquals (wrong, 0);
+        }
+        beginTest ("Sequencer: Schritte, Schleife, Schieben");
+        {
+            Seq::Pattern p; p.steps[0] = 1; p.steps[3] = 8; p.length = 4; p.rate = 0.25;
+            expectEquals (Seq::stepAt (p, 0.01), 0); expectEquals (Seq::stepAt (p, 0.76), 3); expectEquals (Seq::stepAt (p, 1.01), 0);
+            p.loop = false; expectEquals (Seq::stepAt (p, 1.01), -1); expectEquals ((int) Seq::mask (p, 1.01), 0);
+            Seq::shift (p, 1); expectEquals ((int) p.steps[1], 1); expectEquals ((int) p.steps[0], 8);
+            Seq::shift (p, -1); expectEquals ((int) p.steps[0], 1); expectEquals ((int) p.steps[3], 8);
+        }
+        beginTest ("Sequencer in cfg und Preset");
+        {
+            Settings s; s.chase = "SEQ"; s.seq.steps[2] = 0x5; s.seq.length = 12; s.seq.loop = false; s.seq.rate = 0.5;
+            Settings t; t.loadLines (s.lines());
+            expect (t.seq == s.seq && t.chase == "SEQ");
+            expect (s.cfgText().contains ("SEQ_LEN=12") && s.cfgText().contains ("SEQ_LOOP=false"));
+            auto dir = juce::File::createTempFile ("seqp"); dir.createDirectory();
+            auto f = Presets::save ("Seq", s, "x", dir);
+            auto pp = Presets::parse (f.loadFileAsString());
+            expect (pp.ok && pp.settings.seq == s.seq);
+            juce::String head = "{\"format\":\"" + juce::String (Presets::formatName) + "\",\"version\":1,\"name\":\"x\",\"settings\":";
+            expect (! Presets::parse (head + "{\"SEQ_STEPS\":\"" + juce::String::repeatedString ("0", 30) + "\"}}").ok, "zu wenige Schritte");
+            dir.deleteRecursively();
+        }
+        beginTest ("Pattern-Bibliothek: speichern, laden, Import pruefen");
+        {
+            auto dir = juce::File::createTempFile ("seqlib"); dir.createDirectory();
+            Seq::Pattern p; p.steps[5] = 0x3FFFFFFF; p.length = 8;
+            auto f = Seq::save ("Kick Flash", p, dir);
+            auto r = Seq::parse (f.loadFileAsString());
+            expect (r.ok && r.name == "Kick Flash" && r.pattern == p);
+            expectEquals ((int) Seq::list (dir).size(), 1);
+            juce::File bad = dir.getChildFile ("kaputt.json");
+            bad.replaceWithText ("{\"format\":\"OstlerTekkers Nano Pattern\",\"version\":1,\"steps\":[\"1\"],\"rate\":0.25,\"length\":16,\"loop\":true}");
+            juce::File imp;
+            expect (Seq::importFrom (bad, imp, dir).failed());
+            expect (Seq::importFrom (f, imp, dir).wasOk() && imp != f);
+            dir.deleteRecursively();
+        }
+       #if ! JUCE_WINDOWS
+        beginTest ("Seite: Sequencer malen, abspielen, Pause, Stopp, Bibliothek");
+        {
+            auto home = juce::File::createTempFile ("seqhome"); home.createDirectory();
+            auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+            setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+            {
+                AppSettings app;
+                NanoPage page (app);
+                auto libDir = home.getChildFile ("patterns");
+                page.setPatternFolderForTests (libDir);
+                page.setSize (1100, 1400);
+                page.showTab (NanoPage::tabSeq);
+                expectEquals (page.currentTab(), (int) NanoPage::tabSeq);
+                auto& grid = page.sequencerGrid();
+                expect (grid.getHeight() > 300, "Raster sichtbar");
+                // malen per Maus: Schritt 1, LED S1 und ziehen bis Schritt 4
+                auto c0 = grid.cell (0, 0).getCentre(), c3 = grid.cell (3, 0).getCentre();
+                auto ev = [&] (juce::Point<float> p) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier,
+                                                                               0, 0, 0, 0, 0, &grid, &grid, juce::Time::getCurrentTime(), c0, juce::Time::getCurrentTime(), 1, false); };
+                grid.mouseDown (ev (c0)); grid.mouseDrag (ev (c3)); grid.mouseUp (ev (c3));
+                for (int st = 0; st < 4; ++st) expect (Studio::has (app.nano.seq.steps[(size_t) st], 0), "Schritt " + juce::String (st + 1) + " gemalt");
+                expect (! Studio::has (app.nano.seq.steps[4], 0));
+                // LED am Geraet im gewaehlten Schritt
+                grid.selectedStep = 7;
+                page.seqLedClicked (29);
+                expect (Studio::has (app.nano.seq.steps[7], 29));
+                // abspielen (eigene Uhr): 150 BPM, 1/16 -> 0,1 s pro Schritt
+                page.seqPlay();
+                expect (page.sequencerState() == NanoPage::SeqState::playing);
+                page.seqAdvance (0.05); expectEquals (page.sequencerStep(), 0);
+                page.seqAdvance (0.25); expectEquals (page.sequencerStep(), 3);
+                page.seqPause();
+                page.seqAdvance (1.0); expectEquals (page.sequencerStep(), 3, "Pause haelt an");
+                page.seqPlay(); page.seqAdvance (0.1); expectEquals (page.sequencerStep(), 4, "nach Pause weiter");
+                page.seqStop(); expectEquals (page.sequencerStep(), -1);
+                // ohne Schleife haelt er am Ende selbst an
+                app.nano.seq.loop = false; app.nano.seq.length = 4;
+                page.seqPlay(); page.seqAdvance (0.5);
+                expect (page.sequencerState() == NanoPage::SeqState::stopped, "ohne Schleife: Ende");
+                app.nano.seq.loop = true; app.nano.seq.length = 16;
+                // verwenden
+                page.setSeqUse (false, true);
+                expect (app.nano.chase == "SEQ" && app.nano.chaseWhenPlaying && ! app.nano.chaseWhenStopped);
+                page.setSeqUse (false, false);
+                expect (app.nano.chase == "GAMING");
+                // Bibliothek
+                auto f = page.savePattern ("Rave");
+                expect (f.existsAsFile() && page.patterns().size() == 1);
+                auto saved = app.nano.seq;
+                app.nano.seq = {};
+                expect (page.loadPattern (f) && app.nano.seq == saved);
+                page.seqPlay(); page.seqAdvance (0.12);
+                auto im = page.createComponentSnapshot (page.getLocalBounds());
+                juce::File png ("/tmp/nano_seq.png"); png.deleteFile(); juce::FileOutputStream o (png); juce::PNGImageFormat().writeImageToStream (im, o);
+                page.showTab (NanoPage::tabOverview);
+                expect (page.sequencerState() == NanoPage::SeqState::stopped, "Reiter wechseln stoppt die Vorschau");
+            }
+            setenv ("HOME", oldHome.toRawUTF8(), 1);
+            home.deleteRecursively();
+        }
+       #endif
+    }
+};
+static NanoSequencerTests nanoSequencerTests;

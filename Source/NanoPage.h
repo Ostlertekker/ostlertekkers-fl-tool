@@ -8,6 +8,7 @@
 #include "NanoLive.h"
 #include "NanoPresets.h"
 #include "NanoWidgets.h"
+#include "NanoSeqGrid.h"
 
 // nanoKONTROL2: Taste am Geraet anklicken, rechts daneben einstellen. Alles andere sind wenige,
 // klar benannte Optionen. Feinheiten liegen unter "Erweitert".
@@ -62,7 +63,7 @@ public:
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
-        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Lichtstudio (eigener Effekt)", "Aus" }, 1);
+        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Lichtstudio (eigener Effekt)", "Aus", "Sequencer (16 Schritte)" }, 1);
         show.add ("Lauflicht", "Wenn keine Taste aktiv ist.", &chase, 280);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
         show.add ("Licht beim FL-Start", {}, &intro, 44);
@@ -178,6 +179,7 @@ public:
         reset.onClick = [this] { settings.nano = Nano::Settings(); settings.save(); writeCfg(); refresh(); };
 
         buildStudio();
+        buildSequencer();
         buildPresets();
         // Bereiche den Reitern zuordnen
         cardTab[&hw] = tabOverview;
@@ -191,17 +193,20 @@ public:
     }
 
     // ================================================================== Reiter
-    enum { tabOverview, tabKeys, tabShow, tabStudio, tabPresets };
+    enum { tabOverview, tabKeys, tabShow, tabStudio, tabSeq, tabPresets };
     void showTab (int t)
     {
         tabs.setSelected (t, false);
         for (auto& [card, tab] : cardTab) card->setVisible (tab == t);
+        if (t != tabSeq && seqState != SeqState::stopped) seqStop();
         if (t == tabKeys) device.select (device.getSelected());
         else if (t == tabStudio) updateStudioDevice();
+        else if (t == tabSeq) updateSeqDevice();
         else device.showChase();
         if (t == tabOverview) refreshOverview();
         if (t == tabPresets) refreshPresetList();
         if (t == tabStudio) refreshStudio();
+        if (t == tabSeq) refreshSeq();
         relayout();
     }
     int currentTab() const { return tabs.getSelected(); }
@@ -219,6 +224,9 @@ public:
         studioSumRow = st.add ("Lichtstudio", {}, &toStudioBtn, 160);
         toStudioBtn.setButtonText (de ("Lichtstudio öffnen"));
         toStudioBtn.onClick = [this] { showTab (tabStudio); };
+        seqSumRow = st.add ("Sequencer", {}, &toSeqBtn, 160);
+        toSeqBtn.setButtonText (de ("Sequencer öffnen"));
+        toSeqBtn.onClick = [this] { showTab (tabSeq); };
         presetSumRow = st.add ("Aktives Preset", {}, &toPresetsBtn, 160);
         toPresetsBtn.setButtonText ("Presets");
         toPresetsBtn.onClick = [this] { showTab (tabPresets); };
@@ -236,6 +244,16 @@ public:
                                                + ", " + (settings.nano.chaseWhenPlaying ? de ("beim Spielen") : de ("nicht beim Spielen"))
                                          : de ("Aus"));
         studioSumRow->setDescription (studioSummary());
+        {
+            auto& q = settings.nano.seq;
+            int used = 0; for (int i = 0; i < q.length; ++i) used += q.steps[(size_t) i] != 0 ? 1 : 0;
+            bool isSeq = settings.nano.chase.equalsIgnoreCase ("SEQ");
+            seqSumRow->setDescription (juce::String (q.length) + " Schritte, " + juce::String (used) + de (" mit Licht  ·  ")
+                                       + (q.loop ? "Schleife" : "einmal") + "  —  "
+                                       + (isSeq ? (settings.nano.chaseWhenStopped && settings.nano.chaseWhenPlaying ? de ("läuft bei Stop und beim Spielen")
+                                                   : settings.nano.chaseWhenPlaying ? de ("läuft beim Spielen") : settings.nano.chaseWhenStopped ? de ("läuft bei Stop") : de ("aktiv, aber Lauflicht aus"))
+                                                : de ("nicht in Verwendung")));
+        }
         auto active = settings.file->getValue ("nano.preset");
         presetSumRow->setDescription (active.isNotEmpty() ? active : de ("Keins geladen – die Einstellungen sind trotzdem gespeichert."));
         relayout();
@@ -248,6 +266,7 @@ public:
         if (c == "TEXT" || c == "BWK") return "Laufschrift \"" + Nano::cleanText (settings.nano.text) + "\"";
         if (c == "LICHT") return de ("Lichtsäule");
         if (c == "STUDIO") return "Lichtstudio";
+        if (c == "SEQ") return "Sequencer";
         return "Aus";
     }
 
@@ -341,7 +360,7 @@ public:
         useCard.add ("Beim Spielen zeigen", de ("Im Takt des Songs, solange keine Taste aktiv ist."), &usePlaying, 44);
         useStopped.onClick = usePlaying.onClick = [this] { storeUse(); };
 
-        device.onStudioClick = [this] (int i) { studioLedClicked (i); };
+        device.onStudioClick = [this] (int i) { if (tabs.getSelected() == tabSeq) seqLedClicked (i); else studioLedClicked (i); };
     }
 
     void refreshStudio()
@@ -537,6 +556,308 @@ public:
             if (r > 0) removeGroup (g[(size_t) r - 1].name);
         });
     }
+
+    // ================================================================== Sequencer
+    enum class SeqState { stopped, playing, paused };
+
+    void buildSequencer()
+    {
+        auto& sc = form.section ("Sequencer", de ("16 Schritte, jede Zeile ist eine LED. Klicken oder ziehen zum Malen, auf eine Nummer tippen zeigt den Schritt oben am Gerät."));
+        cardTab[&sc] = tabSeq;
+        seqTransport.addAndMakeVisible (seqPlayBtn); seqTransport.addAndMakeVisible (seqPauseBtn); seqTransport.addAndMakeVisible (seqStopBtn);
+        seqPlayBtn.setButtonText (juce::String::fromUTF8 ("▶  Start"));
+        seqPauseBtn.setButtonText (juce::String::fromUTF8 ("❚❚  Pause"));
+        seqStopBtn.setButtonText (juce::String::fromUTF8 ("■  Stop"));
+        seqTransport.setSize (360, 30);
+        seqTransport.onResize = [this] { NanoUi::spread (seqTransport.getLocalBounds(), { &seqPlayBtn, &seqPauseBtn, &seqStopBtn }, 6); };
+        seqPlayRow = sc.add ("Wiedergabe", {}, &seqTransport, 360);
+        seqPlayBtn.onClick = [this] { seqPlay(); };
+        seqPauseBtn.onClick = [this] { seqPause(); };
+        seqStopBtn.onClick = [this] { seqStop(); };
+        seqBpm.setRange (40, 300);
+        seqBpm.onChange = [this] { settings.file->setValue ("nano.seqBpm", seqBpm.getValue()); };
+        sc.add ("Tempo (BPM)", de ("Nur für die Vorschau ohne FL. In FL läuft der Sequencer im Song-Tempo und an der Song-Position."), &seqBpm, 200);
+        for (auto& r : Nano::Studio::rates()) seqRate.addItem (r.label, (int) (&r - &Nano::Studio::rates()[0]) + 1);
+        sc.add (de ("Schrittlänge"), de ("1/16 = 16 Schritte sind genau ein Takt."), &seqRate, 280);
+        for (int i = 1; i <= 16; ++i) seqLen.addItem (juce::String (i) + (i == 1 ? " Schritt" : " Schritte"), i);
+        sc.add (de ("Länge"), {}, &seqLen, 280);
+        sc.add ("Schleife", de ("Aus: läuft nur einmal durch."), &seqLoop, 44);
+        seqRate.onChange = seqLen.onChange = [this] { storeSeq(); };
+        seqLoop.onClick = [this] { storeSeq(); };
+        seqGrid.pattern = &settings.nano.seq;
+        seqGrid.setSize (600, NanoSeqGrid::idealHeight());
+        sc.addCustom (&seqGrid, NanoSeqGrid::idealHeight());
+        seqGrid.onChange = [this] { saveAll(); updateSeqDevice(); refreshSeqSummary(); };
+        seqGrid.onSelectStep = [this] (int) { updateSeqDevice(); };
+        seqTools.addAndMakeVisible (seqClearBtn); seqTools.addAndMakeVisible (seqLeftBtn);
+        seqTools.addAndMakeVisible (seqRightBtn); seqTools.addAndMakeVisible (seqRandomBtn);
+        seqClearBtn.setButtonText ("Leeren");
+        seqLeftBtn.setButtonText (juce::String::fromUTF8 ("◀  Schieben"));
+        seqRightBtn.setButtonText (juce::String::fromUTF8 ("Schieben  ▶"));
+        seqRandomBtn.setButtonText ("Zufall");
+        seqTools.setSize (460, 30);
+        seqTools.onResize = [this] { NanoUi::spread (seqTools.getLocalBounds(), { &seqClearBtn, &seqLeftBtn, &seqRightBtn, &seqRandomBtn }, 6); };
+        sc.add ("Werkzeuge", {}, &seqTools, 460);
+        seqClearBtn.onClick = [this] { confirm (de ("Pattern leeren?"), de ("Alle 16 Schritte werden gelöscht."), [this] { settings.nano.seq.steps = {}; seqChanged(); }); };
+        seqLeftBtn.onClick = [this] { Nano::Seq::shift (settings.nano.seq, -1); seqChanged(); };
+        seqRightBtn.onClick = [this] { Nano::Seq::shift (settings.nano.seq, 1); seqChanged(); };
+        seqRandomBtn.onClick = [this] { juce::Random r; Nano::Seq::randomise (settings.nano.seq, r); seqChanged(); };
+
+        // Bibliothek
+        auto& lib = form.section ("Pattern-Bibliothek", de ("Eigene Sequencer-Patterns sammeln und als JSON teilen."));
+        cardTab[&lib] = tabSeq;
+        patternModel.owner = this;
+        patternList.setModel (&patternModel);
+        patternList.setRowHeight (30);
+        patternList.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+        lib.addCustom (&patternList, 150);
+        patternActions.addAndMakeVisible (patLoadBtn); patternActions.addAndMakeVisible (patSaveBtn); patternActions.addAndMakeVisible (patDeleteBtn);
+        patternActions.addAndMakeVisible (patImportBtn); patternActions.addAndMakeVisible (patExportBtn);
+        patLoadBtn.setButtonText ("Laden"); patSaveBtn.setButtonText (de ("Speichern …")); patDeleteBtn.setButtonText (de ("Löschen"));
+        patImportBtn.setButtonText (de ("Importieren …")); patExportBtn.setButtonText (de ("Exportieren …"));
+        patternActions.setSize (560, 30);
+        patternActions.onResize = [this] { NanoUi::spread (patternActions.getLocalBounds(), { &patLoadBtn, &patSaveBtn, &patDeleteBtn, &patImportBtn, &patExportBtn }, 6); };
+        lib.addCustom (&patternActions, 50);
+        patLoadBtn.onClick = [this] { if (auto f = selectedPattern(); f.existsAsFile()) loadPattern (f); };
+        patSaveBtn.onClick = [this] { askText (de ("Pattern speichern"), "Name", "Mein Pattern", [this] (juce::String n) { savePattern (n); }); };
+        patDeleteBtn.onClick = [this]
+        {
+            auto f = selectedPattern();
+            if (f.existsAsFile()) confirm (de ("Pattern löschen?"), de ("Kommt in den Papierkorb."), [this, f] { (f.moveToTrash() || f.deleteFile()); refreshPatternList(); });
+        };
+        patImportBtn.onClick = [this]
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Pattern importieren", juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.json");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) importPattern (fc.getResult()); });
+        };
+        patExportBtn.onClick = [this]
+        {
+            auto f = selectedPattern();
+            if (! f.existsAsFile()) return;
+            chooser = std::make_unique<juce::FileChooser> ("Pattern exportieren", juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (f.getFileName()), "*.json");
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this, f] (const juce::FileChooser& fc)
+                                  {
+                                      if (fc.getResult() == juce::File()) return;
+                                      bool ok = f.copyFileTo (fc.getResult().withFileExtension ("json"));
+                                      status.setText (ok ? de ("Pattern exportiert.") : de ("Export fehlgeschlagen."), juce::dontSendNotification);
+                                  });
+        };
+
+        // Verwenden
+        auto& use = form.section ("Sequencer verwenden", de ("Ersetzt das Lauflicht aus „Lichtshow“. In FL taktgenau an der Song-Position."));
+        cardTab[&use] = tabSeq;
+        use.add ("Bei Stop zeigen", de ("Wenn FL nicht spielt (eigene Uhr)."), &seqUseStopped, 44);
+        use.add ("Beim Spielen zeigen", de ("Im Takt des Songs, solange keine Taste aktiv ist."), &seqUsePlaying, 44);
+        seqOnNano.setButtonText (de ("Auf der nano"));
+        use.add ("Vorschau", de ("Läuft FL, zeigt die nano das Pattern 8 Sekunden lang."), &seqOnNano, 160);
+        seqUseStopped.onClick = seqUsePlaying.onClick = [this] { storeSeqUse(); };
+        seqOnNano.onClick = [this] { previewOnDevice ("SEQ"); };
+
+        seqClock.owner = this;
+        seqBpm.setValue ((int) settings.file->getIntValue ("nano.seqBpm", 150), false);
+    }
+
+    void refreshSeq()
+    {
+        loading = true;
+        auto& q = settings.nano.seq;
+        int best = 1; double bd = 1e9;
+        for (int k = 0; k < (int) Nano::Studio::rates().size(); ++k)
+            if (std::abs (Nano::Studio::rates()[(size_t) k].beats - q.rate) < bd) { bd = std::abs (Nano::Studio::rates()[(size_t) k].beats - q.rate); best = k + 1; }
+        seqRate.setSelectedId (best, juce::dontSendNotification);
+        seqLen.setSelectedId (q.length, juce::dontSendNotification);
+        seqLoop.setToggleState (q.loop, juce::dontSendNotification);
+        bool isSeq = settings.nano.chase.equalsIgnoreCase ("SEQ");
+        seqUseStopped.setToggleState (isSeq && settings.nano.chaseWhenStopped, juce::dontSendNotification);
+        seqUsePlaying.setToggleState (isSeq && settings.nano.chaseWhenPlaying, juce::dontSendNotification);
+        loading = false;
+        refreshSeqSummary();
+        refreshPatternList();
+    }
+
+    void refreshSeqSummary()
+    {
+        auto live = this->live.getStatus();
+        juce::String mode = live == NanoLive::Status::connected ? de ("Läuft auch auf deiner nano.")
+                          : live == NanoLive::Status::paused ? de ("FL läuft: dort steuert der Song den Sequencer („Auf der nano“ zeigt ihn).")
+                          : de ("Simulation – nur hier im Tool. Für das echte Gerät in der Übersicht „Live auf der nano zeigen“ einschalten.");
+        juce::String state = seqState == SeqState::playing ? de ("Läuft") : seqState == SeqState::paused ? de ("Pausiert") : de ("Gestoppt");
+        seqPlayRow->setDescription (state + "  ·  " + mode);
+        seqPauseBtn.setEnabled (seqState == SeqState::playing);
+        seqStopBtn.setEnabled (seqState != SeqState::stopped);
+        relayout();
+    }
+
+    void storeSeq()
+    {
+        if (loading) return;
+        auto& q = settings.nano.seq;
+        q.rate = Nano::Studio::rates()[(size_t) juce::jlimit (0, (int) Nano::Studio::rates().size() - 1, seqRate.getSelectedId() - 1)].beats;
+        q.length = juce::jlimit (1, 16, seqLen.getSelectedId());
+        q.loop = seqLoop.getToggleState();
+        q.clamp();
+        seqChanged();
+    }
+    void seqChanged()
+    {
+        saveAll();
+        seqGrid.repaint();
+        updateSeqDevice();
+        refreshSeqSummary();
+    }
+    void storeSeqUse()
+    {
+        if (loading) return;
+        auto& n = settings.nano;
+        bool st = seqUseStopped.getToggleState(), pl = seqUsePlaying.getToggleState();
+        if (st || pl) { n.chase = "SEQ"; n.chaseWhenStopped = st; n.chaseWhenPlaying = pl; }
+        else if (n.chase.equalsIgnoreCase ("SEQ")) { n.chase = "GAMING"; n.chaseWhenStopped = true; n.chaseWhenPlaying = false; }
+        saveAll();
+        refresh();
+        refreshSeq();
+    }
+    void setSeqUse (bool stopped, bool playing)
+    {
+        seqUseStopped.setToggleState (stopped, juce::dontSendNotification);
+        seqUsePlaying.setToggleState (playing, juce::dontSendNotification);
+        storeSeqUse();
+    }
+
+    // LED oben angeklickt: im gewaehlten Schritt an/aus
+    void seqLedClicked (int i)
+    {
+        auto& m = settings.nano.seq.steps[(size_t) seqGrid.selectedStep];
+        m ^= 1u << i;
+        seqChanged();
+    }
+
+    // ---------- Wiedergabe im Tool (eigene Uhr; Simulation oder live auf der nano)
+    void seqPlay()
+    {
+        if (seqState == SeqState::stopped) seqPos = 0.0;
+        seqState = SeqState::playing;
+        seqLastTick = juce::Time::getMillisecondCounterHiRes();
+        seqClock.startTimerHz (60);
+        updateSeqDevice(); refreshSeqSummary();
+    }
+    void seqPause()
+    {
+        if (seqState != SeqState::playing) return;
+        seqState = SeqState::paused;
+        seqClock.stopTimer();
+        updateSeqDevice(); refreshSeqSummary();
+    }
+    void seqStop()
+    {
+        seqState = SeqState::stopped;
+        seqClock.stopTimer();
+        seqPos = 0.0;
+        seqGrid.playStep = -1;
+        seqGrid.repaint();
+        updateSeqDevice(); refreshSeqSummary();
+    }
+    // dt Sekunden weiterlaufen (Timer und Tests)
+    void seqAdvance (double seconds)
+    {
+        if (seqState != SeqState::playing) return;
+        seqPos += seconds * (double) seqBpm.getValue() / 60.0;
+        int st = Nano::Seq::stepAt (settings.nano.seq, seqPos);
+        if (st < 0) { seqStop(); return; }                               // ohne Schleife: am Ende anhalten
+        if (st != seqGrid.playStep) { seqGrid.playStep = st; seqGrid.repaint(); }
+    }
+    void updateSeqDevice()
+    {
+        device.showExternal ([this]
+        {
+            auto& q = settings.nano.seq;
+            return seqState == SeqState::stopped ? q.steps[(size_t) seqGrid.selectedStep] : Nano::Seq::mask (q, seqPos);
+        });
+        device.studioMarked = [this] (int i) { return seqState != SeqState::stopped && Nano::Studio::has (settings.nano.seq.steps[(size_t) seqGrid.selectedStep], i); };
+        device.studioCaption = seqState == SeqState::stopped
+                                   ? de ("Schritt ") + juce::String (seqGrid.selectedStep + 1) + de (" – tippe auf LEDs zum An-/Ausschalten")
+                                   : de ("Sequencer: ") + juce::String (seqBpm.getValue()) + " BPM" + (seqState == SeqState::paused ? de ("  (Pause)") : juce::String());
+    }
+    SeqState sequencerState() const { return seqState; }
+    int sequencerStep() const { return seqGrid.playStep; }
+    NanoSeqGrid& sequencerGrid() { return seqGrid; }
+
+    // ---------- Pattern-Bibliothek
+    juce::File patternFolder() const { return patternDir != juce::File() ? patternDir : Nano::Seq::folder(); }
+    void setPatternFolderForTests (const juce::File& d) { patternDir = d; refreshPatternList(); }
+    const std::vector<Nano::Seq::Entry>& patterns() const { return patternEntries; }
+    void selectPatternRow (int i) { patternList.selectRow (i); }
+    juce::File savePattern (const juce::String& name)
+    {
+        auto f = Nano::Seq::save (name, settings.nano.seq, patternFolder());
+        status.setText (f.existsAsFile() ? de ("Pattern gespeichert.") : de ("Speichern fehlgeschlagen."), juce::dontSendNotification);
+        refreshPatternList (f);
+        return f;
+    }
+    bool loadPattern (const juce::File& f)
+    {
+        auto p = Nano::Seq::parse (f.loadFileAsString());
+        if (! p.ok) { status.setText (de ("Pattern ungültig: ") + p.error, juce::dontSendNotification); return false; }
+        settings.nano.seq = p.pattern;
+        seqStop();
+        refreshSeq();
+        seqChanged();
+        status.setText (de ("Pattern geladen: ") + p.name, juce::dontSendNotification);
+        return true;
+    }
+    bool importPattern (const juce::File& src)
+    {
+        juce::File imp;
+        auto r = Nano::Seq::importFrom (src, imp, patternFolder());
+        status.setText (r.wasOk() ? de ("Pattern importiert.") : de ("Import abgelehnt: ") + r.getErrorMessage(), juce::dontSendNotification);
+        refreshPatternList (imp);
+        return r.wasOk();
+    }
+    void refreshPatternList (const juce::File& select = {})
+    {
+        patternEntries = Nano::Seq::list (patternFolder());
+        patternList.updateContent();
+        for (int i = 0; i < (int) patternEntries.size(); ++i) if (patternEntries[(size_t) i].file == select) patternList.selectRow (i);
+        patternList.repaint();
+        bool has = selectedPattern().existsAsFile();
+        for (auto* b : { &patLoadBtn, &patDeleteBtn, &patExportBtn }) b->setEnabled (has);
+    }
+    juce::File selectedPattern() const
+    {
+        int r = patternList.getSelectedRow();
+        return r >= 0 && r < (int) patternEntries.size() ? patternEntries[(size_t) r].file : juce::File();
+    }
+
+    struct PatternModel : juce::ListBoxModel
+    {
+        NanoPage* owner = nullptr;
+        int getNumRows() override { return (int) owner->patternEntries.size(); }
+        void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
+        {
+            if (row < 0 || row >= getNumRows()) return;
+            if (selected) { g.setColour (Theme::red.withAlpha (0.22f)); g.fillRoundedRectangle (0.0f, 1.0f, (float) w, (float) h - 2.0f, 8.0f); }
+            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.0f));
+            g.drawText (owner->patternEntries[(size_t) row].name, 12, 0, w - 24, h, juce::Justification::centredLeft, true);
+        }
+        void selectedRowsChanged (int) override { owner->refreshPatternButtons(); }
+        void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
+        {
+            if (row >= 0 && row < getNumRows()) owner->loadPattern (owner->patternEntries[(size_t) row].file);
+        }
+    };
+    void refreshPatternButtons() { bool has = selectedPattern().existsAsFile(); for (auto* b : { &patLoadBtn, &patDeleteBtn, &patExportBtn }) b->setEnabled (has); }
+
+    struct SeqClock : juce::Timer
+    {
+        NanoPage* owner = nullptr;
+        void timerCallback() override
+        {
+            double now = juce::Time::getMillisecondCounterHiRes();
+            owner->seqAdvance ((now - owner->seqLastTick) / 1000.0);
+            owner->seqLastTick = now;
+        }
+    };
 
     // ================================================================== Presets
     void buildPresets()
@@ -898,7 +1219,7 @@ private:
         loading = true;
         auto& n = settings.nano;
         auto c = n.chase.toUpperCase();
-        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : 5, juce::dontSendNotification);
+        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : c == "SEQ" ? 6 : 5, juce::dontSendNotification);
         text.setText (n.text, false);
         introText.setText (n.introText, false);
         intro.setToggleState (n.intro, juce::dontSendNotification);
@@ -967,8 +1288,8 @@ private:
     {
         if (loading) return;
         auto& n = settings.nano;
-        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "" };
-        n.chase = codes[juce::jlimit (0, 4, chase.getSelectedId() - 1)];
+        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ" };
+        n.chase = codes[juce::jlimit (0, 5, chase.getSelectedId() - 1)];
         n.text = Nano::cleanText (text.getText());
         n.introText = Nano::cleanText (introText.getText());
         n.intro = intro.getToggleState();
@@ -1101,11 +1422,12 @@ private:
     bool loading = false;
 
     // ---------- NANO CONTROL CENTER
-    NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Presets" } };
+    NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Sequencer", "Presets" } };
     std::map<Ui::Card*, int> cardTab;
     // Uebersicht
     juce::TextButton scriptBtn, toShowBtn, toStudioBtn, toPresetsBtn;
-    Ui::Row *scriptRow = nullptr, *chaseSumRow = nullptr, *studioSumRow = nullptr, *presetSumRow = nullptr;
+    Ui::Row *scriptRow = nullptr, *chaseSumRow = nullptr, *studioSumRow = nullptr, *presetSumRow = nullptr, *seqSumRow = nullptr;
+    juce::TextButton toSeqBtn;
     // Lichtstudio
     juce::ComboBox fxBox, rateBox, dirBox;
     NanoUi::Holder studioPlayHolder, selHolder, frameNav, frameActions;
@@ -1126,4 +1448,20 @@ private:
     juce::File presetDir;
     juce::String lastPresetMessage;
     std::unique_ptr<juce::FileChooser> chooser;
+    // Sequencer
+    NanoSeqGrid seqGrid;
+    NanoUi::Holder seqTransport, seqTools, patternActions;
+    juce::TextButton seqPlayBtn, seqPauseBtn, seqStopBtn, seqClearBtn, seqLeftBtn, seqRightBtn, seqRandomBtn, seqOnNano,
+                     patLoadBtn, patSaveBtn, patDeleteBtn, patImportBtn, patExportBtn;
+    juce::ComboBox seqRate, seqLen;
+    juce::ToggleButton seqLoop, seqUseStopped, seqUsePlaying;
+    Ui::Row* seqPlayRow = nullptr;
+    juce::ListBox patternList;
+    PatternModel patternModel;
+    std::vector<Nano::Seq::Entry> patternEntries;
+    juce::File patternDir;
+    SeqClock seqClock;
+    SeqState seqState = SeqState::stopped;
+    double seqPos = 0.0, seqLastTick = 0.0;
+    NumberField seqBpm;
 };

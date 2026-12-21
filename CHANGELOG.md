@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.42 – Nano Control Center (Teil 2: LED-Sequencer)
+- **Neuer Reiter „Sequencer“:** 16 Schritte × 30 LEDs als Raster – klicken oder ziehen zum Malen (auch schnelles Ziehen
+  ohne Lücken), mehrere LEDs pro Schritt. Auf eine Schrittnummer tippen zeigt den Schritt oben am Gerät; dort LEDs
+  antippen schaltet sie im gewählten Schritt.
+- **Wiedergabe im Tool:** Start, Pause, Stop mit eigenem Tempo (40–300 BPM). Ohne Gerät läuft er als Simulation
+  in der Gerätegrafik, mit „Live auf der nano zeigen“ zusätzlich auf der echten nano.
+- **Schrittlänge** 1/32 bis 1 Takt, **Länge** 1–16 Schritte, **Schleife** an/aus (aus: läuft einmal durch und hält an).
+- **Werkzeuge:** Leeren, nach links/rechts schieben, Zufall.
+- **In FL:** als Lauflicht „Sequencer“ bei Stop und/oder beim Spielen. Beim Spielen läuft er an der echten Song-Position –
+  taktgenau, auch bei Patterns über mehrere Takte. „Auf der nano“ zeigt das Pattern bei laufendem FL 8 Sekunden lang.
+- **Pattern-Bibliothek:** Patterns speichern, laden, löschen (Papierkorb), als JSON importieren (geprüft) und exportieren.
+  Der Sequencer steckt außerdem automatisch in jedem Preset.
+- Tool und FL-Skript rechnen auch hier exakt gleich (automatisch geprüft an 2.560 Referenzpunkten).
+
 ## 2.0.41 – Nano Control Center (Teil 1: Lichtstudio + Presets)
 - **Nano Control Center:** Die nanoKONTROL2-Seite hat jetzt Reiter: *Übersicht · Tasten · Lichtshow · Lichtstudio · Presets*.
   Alle bisherigen Einstellungen sind unverändert unter „Tasten“ und „Lichtshow“.

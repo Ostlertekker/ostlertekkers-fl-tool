@@ -3,6 +3,7 @@
 #include <array>
 #include <map>
 #include "NanoStudio.h"
+#include "NanoSequencer.h"
 
 // Einstellungen der OstlerTekkers NanoKonfig. Die Datei OstlerTekkers_NanoKonfig.cfg
 // wird mit derselben Pruefsumme geschrieben, die das FL-Skript prueft.
@@ -83,6 +84,7 @@ namespace Nano
         bool autoChannels = true;                   // Taste ohne Verknuepfung folgt Kanal mit gleicher Nummer
         juce::String preview;                       // "INTRO:<n>" / "OUTRO:<n>" / "STUDIO:<n>": laufendes FL zeigt das Licht einmal
         Studio::Scene studio;                       // Lichtstudio (CHASE = "STUDIO")
+        Seq::Pattern seq;                           // LED-Sequencer (CHASE = "SEQ")
 
         // Funktion jeder Taste: "LINK" = wie bisher ueber "Link to controller" in FL
         juce::StringArray fnSolo, fnMute, fnRec;
@@ -160,6 +162,10 @@ namespace Nano
             l.add ("STUDIO_RATE=" + juce::String (studio.rate, 4));
             l.add ("STUDIO_DIR=" + studio.dir);
             l.add ("STUDIO_FRAMES=" + studio.framesText());
+            l.add ("SEQ_STEPS=" + seq.stepsText());
+            l.add ("SEQ_RATE=" + juce::String (seq.rate, 4));
+            l.add ("SEQ_LEN=" + juce::String (seq.length));
+            l.add ("SEQ_LOOP=" + b (seq.loop));
             if (preview.isNotEmpty()) l.add ("PREVIEW=" + preview);
             return l;
         }
@@ -222,6 +228,10 @@ namespace Nano
                 else if (key == "STUDIO_RATE") studio.rate = v.getDoubleValue();
                 else if (key == "STUDIO_DIR") studio.dir = v.toUpperCase();
                 else if (key == "STUDIO_FRAMES") studio.setFramesText (v);
+                else if (key == "SEQ_STEPS") seq.setStepsText (v);
+                else if (key == "SEQ_RATE") seq.rate = v.getDoubleValue();
+                else if (key == "SEQ_LEN") seq.length = v.getIntValue();
+                else if (key == "SEQ_LOOP") seq.loop = flag();
                 else
                     for (int i = 0; i < 11; ++i)
                         if (key == otherKeys()[i]) fnOther[i] = v;
@@ -239,7 +249,8 @@ namespace Nano
             text = text.substring (0, 40);
             introText = introText.substring (0, 40);
             studio.clamp();
-            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "" }.contains (chase.toUpperCase())) chase = "GAMING";
+            seq.clamp();
+            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "" }.contains (chase.toUpperCase())) chase = "GAMING";
         }
     };
 

@@ -32,3 +32,22 @@ path = os.path.join(HERE, "..", "data", "studio_masks.json")
 with open(path, "w") as f:
     json.dump(out, f, separators=(",", ":"))
 print(len(out), "Faelle ->", path)
+
+# ---------------------------------------------------------------- Sequencer
+import random
+rnd = random.Random(666)
+seq = []
+for rate in (0.125, 0.25, 0.5, 1.0):
+    for length in (1, 5, 12, 16):
+        for loop in (True, False):
+            steps = ["".join("1" if rnd.random() < 0.2 else "0" for _ in range(30)) for _ in range(16)]
+            masks = []
+            for k in range(80):
+                pos = k * 0.0625 + 0.01
+                lit = m.seq_mask(steps, rate, length, loop, pos)
+                masks.append(sum(1 << i for i in range(30) if lit[i]))
+            seq.append({"steps": steps, "rate": rate, "length": length, "loop": loop, "masks": masks})
+path = os.path.join(HERE, "..", "data", "seq_masks.json")
+with open(path, "w") as f:
+    json.dump(seq, f, separators=(",", ":"))
+print(len(seq), "Sequencer-Faelle ->", path)

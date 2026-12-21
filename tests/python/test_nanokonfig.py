@@ -43,6 +43,47 @@ class NanoKonfigTests(unittest.TestCase):
                 got = sum(1 << i for i in range(30) if lit[i])
                 self.assertEqual(got, want, "%s %s %s Schritt %d" % (c["fx"], c["dir"], c["leds"], k))
 
+    def test_seq_matches_reference(self):
+        """Sequencer: Skript rechnet exakt wie die Referenz (gegen die auch das FL Tool geprueft wird)"""
+        import json
+        m = self.load(None)
+        with open(os.path.join(HERE, "..", "data", "seq_masks.json")) as f:
+            cases = json.load(f)
+        self.assertGreaterEqual(len(cases), 32)
+        for c in cases:
+            for k, want in enumerate(c["masks"]):
+                lit = m.seq_mask(c["steps"], c["rate"], c["length"], c["loop"], k * 0.0625 + 0.01)
+                self.assertEqual(sum(1 << i for i in range(30) if lit[i]), want)
+
+    def test_seq_follows_song_position(self):
+        """CHASE=SEQ: beim Spielen zaehlt die echte Song-Position, nicht die eigene Uhr"""
+        steps = ["0" * 30] * 16
+        steps[0] = "1" + "0" * 29
+        steps[5] = "0" * 7 + "1" + "0" * 22
+        m = self.load([("CHASE", "SEQ"), ("SEQ_STEPS", "/".join(steps)), ("SEQ_RATE", "0.25"), ("SEQ_LEN", "16"),
+                       ("SEQ_LOOP", "false"), ("LED_EARLY_MS", "0")])
+        self.assertEqual((m.CHASE, m.SEQ_LEN, m.SEQ_LOOP, m.SEQ_STEPS[5][7]), ("SEQ", 16, False, "1"))
+        seq = m.make_chase()
+        self.assertIsInstance(seq, m.Sequencer)
+        import transport, general, midi
+        transport.isPlaying = lambda: True
+        general.getRecPPQ = lambda: 96
+        transport.getSongPos = lambda mode=None: int(96 * 1.25 + 1)          # Schlag 1,25 = Schritt 5
+        lv = seq.levels(0.01, 0.01)
+        self.assertEqual([c for c, v in lv.items() if v], [(0, 12)], "Schritt 6 (Index 5): S8")
+        transport.getSongPos = lambda mode=None: int(96 * 4.5)               # nach dem ersten Durchlauf
+        self.assertEqual([c for c, v in seq.levels(0.01, 0.01).items() if v], [], "ohne Schleife: aus")
+        transport.isPlaying = lambda: False
+        pv = m.preview_show("SEQ")
+        for _ in range(100):
+            pv.levels(0.1, 0.1)
+        self.assertTrue(pv.done)
+
+    def test_seq_rejects_bad_steps(self):
+        m = self.load([("SEQ_STEPS", "/".join(["1" * 30] * 15)), ("SEQ_LEN", "99")])
+        self.assertEqual(m.SEQ_STEPS, ["0" * 30] * 16)
+        self.assertEqual(m.SEQ_LEN, 16)
+
     def test_studio_from_tool_config(self):
         """CHASE=STUDIO mit Einstellungen aus dem Tool: Lauflicht laeuft, Vorschau endet von selbst"""
         m = self.load([("CHASE", "STUDIO"), ("STUDIO_FX", "RUN"), ("STUDIO_DIR", "RL"), ("STUDIO_RATE", "0.5"),

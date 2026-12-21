@@ -114,6 +114,12 @@ STUDIO_RATE = 0.25          # Schlaege pro Schritt
 STUDIO_DIR = "LR"           # LR RL PING OUT
 STUDIO_FRAMES = []          # CUSTOM: Bilder, je 30 Zeichen 0/1
 
+# LED-Sequencer (CHASE = "SEQ"): 16 Schritte aus dem FL Tool, laeuft an der Song-Position
+SEQ_STEPS = ["0" * 30] * 16
+SEQ_RATE = 0.25             # Schlaege pro Schritt
+SEQ_LEN = 16                # 1..16
+SEQ_LOOP = True
+
 # Gleichmaessige Bewegung: Das Geraet wird staendig kurz angefragt und dient so als
 # schneller Taktgeber. False = nur die etwa 20 Aufrufe pro Sekunde von FL.
 # (Helligkeitsstufen gehen nicht, schnelles Schalten flackert auf der Hardware.)
@@ -142,10 +148,10 @@ MODES = ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T")
 MODE_KEYS = ("CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD")
 LIST_KEYS = ("SOLO", "MUTE", "REC")
 BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
-             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS")
+             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
                "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4), "INTRO_SECONDS": (1, 30),
-               "OUTRO_SECONDS": (1, 30), "STUDIO_RATE": (0.0625, 8)}
+               "OUTRO_SECONDS": (1, 30), "STUDIO_RATE": (0.0625, 8), "SEQ_RATE": (0.0625, 8), "SEQ_LEN": (1, 16)}
 INTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TEXT")
 OUTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TV")
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
@@ -238,24 +244,28 @@ def apply_config(text, target):
             low, high = NUMBER_KEYS[key]
             number = min(max(number, low), high)
             target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
-                                                 "GAMING_BEATS", "EYE_SECONDS") else number
+                                                 "GAMING_BEATS", "EYE_SECONDS", "SEQ_LEN") else number
         elif key == "STUDIO_FX" and value.upper() in STUDIO_EFFECTS:
             target[key] = value.upper()
         elif key == "STUDIO_DIR" and value.upper() in STUDIO_DIRS:
             target[key] = value.upper()
         elif key == "STUDIO_LEDS" and len(value) == 30 and set(value) <= set("01"):
             target[key] = value
+        elif key == "SEQ_STEPS":
+            steps = value.split("/")
+            if len(steps) == 16 and all(len(f) == 30 and set(f) <= set("01") for f in steps):
+                target[key] = steps
         elif key == "STUDIO_FRAMES":
             frames = [f for f in value.split("/") if f]
             if len(frames) <= 64 and all(len(f) == 30 and set(f) <= set("01") for f in frames):
                 target[key] = frames
-        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO", "STUDIO") and len(value) <= 20:
+        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO", "STUDIO", "SEQ") and len(value) <= 20:
             target[key] = value.upper()
         elif key == "INTRO_MODE" and value.upper() in INTRO_MODES:
             target[key] = value.upper()
         elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
             target[key] = value.upper()
-        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", ""):
+        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", ""):
             target[key] = value.upper()
         elif key in TEXT_KEYS:
             target[key] = value[:40]
@@ -756,8 +766,46 @@ class Studio:
         return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
 
 
+# ---------------------------------------------------------------- LED-Sequencer
+# Dieselbe Rechnung wie Nano::Seq im FL Tool (tests/data/seq_masks.json prueft beide).
+def seq_step(rate, length, loop, pos):
+    """Laufender Schritt bei pos (Schlaege), -1 = keiner"""
+    rate = min(max(rate, 0.0625), 8.0)
+    length = min(max(int(length), 1), 16)
+    s = int(math.floor(pos / rate + 1e-9))
+    if not loop and (s < 0 or s >= length):
+        return -1
+    return s % length
+
+
+def seq_mask(steps, rate, length, loop, pos):
+    s = seq_step(rate, length, loop, pos)
+    return [False] * 30 if s < 0 else [c == "1" for c in steps[s]]
+
+
+class Sequencer:
+    """CHASE = "SEQ": beim Spielen an der echten Song-Position (taktgenau), bei Stop mit eigener Uhr"""
+    cut = 0.5
+
+    def __init__(self, seconds=None):
+        self.pos = 0.0
+        self.time = 0.0
+        self.limit = seconds
+        self.done = False
+
+    def levels(self, seconds, beats):
+        self.pos += beats
+        self.time += seconds
+        if self.limit is not None:
+            self.done = self.time >= self.limit
+        song = current_position() if self.limit is None else None
+        lit = seq_mask(SEQ_STEPS, SEQ_RATE, SEQ_LEN, SEQ_LOOP, self.pos if song is None else song)
+        return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
+
+
 def make_chase():
-    return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column, "STUDIO": Studio}.get(CHASE, lambda: None)()
+    return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column, "STUDIO": Studio,
+            "SEQ": Sequencer}.get(CHASE, lambda: None)()
 
 
 class Intro:
@@ -862,6 +910,8 @@ def preview_show(kind):
     """Lichtshow zum Ansehen (laeuft wie das Intro, solange FL nicht spielt)"""
     if kind == "STUDIO":
         return Studio(8.0)
+    if kind == "SEQ":
+        return Sequencer(8.0)
     if kind == "OUTRO":
         return TvShow() if OUTRO_MODE == "TV" else LightShow(OUTRO_MODE, OUTRO_SECONDS, False)
     return Intro() if INTRO_MODE == "TEXT" else LightShow(INTRO_MODE, INTRO_SECONDS, True)
