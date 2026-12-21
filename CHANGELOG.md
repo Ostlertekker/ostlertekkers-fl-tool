@@ -2,6 +2,21 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.39 – ESX-1 Kick Builder: zwei Drum-Parts, Valve Force 1:1, deine ESX-Samples
+- **Zwei Drum-Parts** wie auf der ESX-1: Part 1 (Körper) und Part 2 (Attack/Klick), jeder mit eigener Quelle,
+  Pitch, EG Time, Start, Level, Amp EG, Reverse, Modulation und Filter, an/aus und **FX Send** (wie auf dem Gerät).
+  Effekt und Röhre sitzen am Ausgang. Alle 12 Rezepte sind jetzt Zwei-Part-Kicks.
+- **Ebenen-Ansicht** wie im normalen Kick Builder: beide Parts getrennt in eigenen Farben. Eine Ebene waagerecht ziehen
+  = verschieben (−20 bis +200 ms), Doppelklick = zurück auf 0. Tasten 1/2 wechseln den Part.
+- **Filter BPF+** dazu (LPF/HPF/BPF/BPF+ wie in Korgs MIDI-Implementation).
+- **Valve Force 1:1:** dasselbe 12AX7-Schaltungsmodell wie der „ESX-1 Modus“ von KICK PRO (zwei Trioden, niedrige
+  Anodenspannung). **Einmessen auf deine eigene ESX:** „Testsignal“ speichern, über AUDIO IN der ESX abspielen,
+  Ausgang aufnehmen, „Messung laden“ – das Tool misst Kennlinie und Frequenzgang deiner Röhrenstufe und übernimmt sie.
+  Ohne Messung läuft das Schaltungsmodell (Korg hat die genauen Werte nicht veröffentlicht).
+- **Deine ESX-Samples:** „ESX-Samples laden …“ liest deine .ESX-Speicherdateien (Save All von der SmartMedia) mit
+  Sample-Namen sowie WAV/AIFF oder ganze Ordner. Die Samples bleiben auf deinem Rechner und werden nicht mit dem Tool verteilt.
+- Der zuletzt gebaute ESX-Kick bleibt gespeichert.
+
 ## 2.0.38 – nanoKONTROL2: jede Taste blinkt wie ihr Sound
 - **Verknüpfte Tasten haben Vorrang:** Sobald eine Taste per „Link to controller“ oder eigener Funktion verknüpft ist,
   blinken nur noch verknüpfte Tasten. Die automatische Zuordnung (Spalte 1–8 = Kanal 1–8) greift nur noch, wenn gar
