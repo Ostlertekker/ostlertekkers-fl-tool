@@ -2,6 +2,22 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.44 – ESX-1 Kick Builder: Frequenzen in Hz
+- **PITCH zeigt den Ton in Hz** (z. B. „+5 · 70,1 Hz“). Doppelklick auf die Zahl und eine Frequenz eintippen
+  („55“, „55 Hz“) – der Builder stellt den nächsten ESX-Schritt ein. „+5“ / „-12“ setzt weiter den ESX-Wert direkt.
+- Dafür wird der **Grundton jedes Samples gemessen** (im Ausklang, nach dem Pitch-Fall) – für Werks-Kicks, eigene
+  .ESX-/WAV-Samples und die übernommene KICK-PRO-Kick. Hat ein Sample keinen klaren Ton (Clap, Hihat, Rauschen),
+  zeigt PITCH nur den ESX-Wert.
+- **CUTOFF in Hz/kHz** (z. B. „89 · 2,53 kHz“), eintippbar wie „800 Hz“ oder „2,5 kHz“.
+- **Startton des Pitch-Falls:** Bei Modulation EG → Pitch zeigt DEPTH die Startfrequenz („+48 · Start 202 Hz“),
+  ebenfalls eintippbar.
+- Unter der Wellenform steht die Frequenz jedes Parts.
+- Gespeichert wird weiter der ESX-Wert (PITCH ±63, ein Schritt ≈ 0,38 Halbton, ±2 Oktaven) – so bleibt es zur ESX-1
+  passend. Wunschfrequenzen außerhalb des Bereichs werden auf den Rand gesetzt.
+- Getestet (automatisch): Messung 50 Hz → 50,0 Hz, 80 Hz mit Rauschen → 80,0 Hz, Rauschen → kein Ton; „55 Hz“ eingetippt
+  → angezeigt 55,0 Hz, im gerenderten Part gemessen 56,4 Hz; Cutoff 800 Hz / 2,5 kHz auf ±6 %; Startton 200 Hz.
+  Nicht mit der echten ESX-1 verglichen.
+
 ## 2.0.43 – KICK PRO: Pitch Designer + Distortion Lab
 - **Pitch Designer** (neuer Reiter „Pitch“ oben): Form des Pitch-Falls der Bassline – Klassisch (wie bisher, CURVE-Regler),
   Linear, Exponentiell, Logarithmisch, Fast Drop, Slow Drop und **Eigene Kurve** mit 6 Punkten zum Ziehen
