@@ -769,11 +769,13 @@ struct FLTheme
         juce::MemoryOutputStream content;
         content.writeByte ((char) 0xef); content.writeByte ((char) 0xbb); content.writeByte ((char) 0xbf);   // UTF-8 BOM
         // Bild nur mit Dateinamen eintragen - so wie die Themes von Image-Line (liegt im selben Ordner).
-        // HTML relativ zum Theme-Ordner (so speichert FL selbst Hintergrund-Pfade, z. B. "Ultra green.txt" oder
-        // "../../Artwork/Wallpapers/Default.txt"); FL fuer Windows und FL 2026 fuer Mac
-        if (htmlPath.isNotEmpty())
-            htmlPath = juce::File (htmlPath).getRelativePathFrom (dir)
-                         .replaceCharacter (juce::File::getSeparatorChar() == '\\' ? '/' : '\\', juce::File::getSeparatorChar());
+        // Mit FL Studio 2026 fuer Mac direkt geprueft: Themes mit BackMode=2 (dynamisch/HTML) zeigen dort nur
+        // einen grauen Hintergrund - egal ob HTML, Video-HTML oder FLs eigene .txt-Hintergruende, egal welcher Pfad.
+        // Nur BackMode=0 mit Bild funktioniert. Auf dem Mac also immer das Bild (Standbild des Effekts),
+        // unter Windows die HTML-Animation mit vollem Pfad (wie in den Themes von Image-Line).
+       #if JUCE_MAC
+        htmlPath = {};
+       #endif
         content << toFileText (bg.getFileName(), htmlPath, splashAnim);
         auto file = dir.getChildFile (stem + ".flstheme");
         if (! file.replaceWithData (content.getData(), content.getDataSize()))

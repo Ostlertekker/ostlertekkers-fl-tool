@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.35 – FL-Hintergrund: Mac zeigt das Bild, Windows die Animation
+- Direkt in FL Studio 2026 für Mac geprüft: Themes mit dynamischem/HTML-Hintergrund (`BackMode=2`) zeigen dort nur Grau –
+  egal ob HTML-Animation, Video-HTML oder FLs eigene .txt-Hintergründe. Nur Bild-Hintergründe (`BackMode=0`) funktionieren.
+- **Mac:** Das Theme trägt jetzt immer das Bild ein (Standbild des Effekts) – sieht sofort richtig aus statt grau.
+- **Windows:** animierter HTML-Hintergrund mit vollem Pfad (wie in den Themes von Image-Line).
+- Hinweis in FL-Design entsprechend angepasst.
+
 ## 2.0.34 – KICK PRO: Ebenen-Fenster frei verschiebbar
 - Die kleinen Wellenform-Fenster unten (Punch, Bassline, Body, Sub, Click, Tail, Sample) lassen sich jetzt mit der Maus
   nach links/rechts ziehen – die Ebene wird zeitlich verschoben (0,5-ms-Raster, Shift = fein, Doppelklick = zurück auf 0,

@@ -506,7 +506,7 @@ struct ThemeGeneratorTests : juce::UnitTest
             auto theme = dir.getChildFile (t.fileStem() + ".flstheme").loadFileAsString();
             auto html = dir.getChildFile (t.fileStem() + "_Hintergrund/index.html");
             expect (html.existsAsFile() && html.loadFileAsString().contains ("MODE=5"), "index.html mit Tunnel-Animation");
-            expect (theme.contains ("BackMode=2") && theme.contains ("BackHTMLFileName=" + t.fileStem() + "_Hintergrund/index.html\r\n"), "Theme zeigt auf die Animation");
+            expect (theme.contains ("BackMode=2") && theme.contains ("BackHTMLFileName=" + html.getFullPathName() + "\r\n"), "Theme zeigt auf die Animation");
             expect (theme.contains ("SplashAnim=24-"), "Bootlogo eingetragen");
             expect (dir.getChildFile (t.fileStem() + "_Startbild.png").existsAsFile());
             setenv ("HOME", oldHome.toRawUTF8(), 1);

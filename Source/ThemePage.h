@@ -544,8 +544,12 @@ private:
         fxColours.setToggleState (t.fxThemeColours, juce::dontSendNotification);
         bool fx = settings.theme.effect() != HoloFx::Effect::none;
         juce::ignoreUnused (fx);
-        bgNoteRow->setDescription (de ("Läuft animiert direkt in FL. Nach „In FL übernehmen“ in FL einmal das Theme wählen (Options → Theme). "
-                                       "Falls FL noch das alte Bild zeigt: View → Background → Set dynamic wallpaper / HTML document → index.html im Theme-Ordner."));
+       #if JUCE_MAC
+        bgNoteRow->setDescription (de ("FL Studio für Mac kann keine bewegten Hintergründe anzeigen (mit FL 2026 geprüft). "
+                                       "Dort erscheint ein Standbild des Effekts – unter Windows läuft er animiert in FL."));
+       #else
+        bgNoteRow->setDescription (de ("Läuft animiert direkt in FL. Nach „In FL übernehmen“ in FL einmal das Theme wählen (Options → Theme settings)."));
+       #endif
         hint.setText (de ("Danach in FL: Options → Theme settings → Theme anklicken → Accept.\n"
                           "Nach Änderungen dort einmal neu anklicken."), juce::dontSendNotification);
         accent->repaint(); second->repaint(); textCol->repaint();
