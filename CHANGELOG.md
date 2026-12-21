@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.34 – KICK PRO: Ebenen-Fenster frei verschiebbar
+- Die kleinen Wellenform-Fenster unten (Punch, Bassline, Body, Sub, Click, Tail, Sample) lassen sich jetzt mit der Maus
+  nach links/rechts ziehen – die Ebene wird zeitlich verschoben (0,5-ms-Raster, Shift = fein, Doppelklick = zurück auf 0,
+  Rückgängig geht). Oben schaltet die große Wellenform dabei auf „Ebenen“, man sieht die Verschiebung sofort.
+- Der Versatz steht im Fenster (z. B. „+20.0 ms“).
+- Als WAV rausziehen geht weiter – über den Griff ⠿ oben rechts im Fenster.
+
 ## 2.0.33 – Weiches Licht am nanoKONTROL2, Lichtshow-Vorschau live, Hintergrund-Pfad
 - **Effekte flackern nicht mehr:** Zwischenhelligkeiten werden jetzt bis zu 200–250 x pro Sekunde geschaltet
   (vorher 20–30 x) – im FL-Skript und bei der Live-Ansteuerung aus dem Tool. Heller und dunkler wird dadurch weich,
