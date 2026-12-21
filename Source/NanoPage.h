@@ -6,20 +6,23 @@
 #include "Ui.h"
 #include "NanoDevice.h"
 #include "NanoLive.h"
+#include "NanoPresets.h"
+#include "NanoWidgets.h"
 
 // nanoKONTROL2: Taste am Geraet anklicken, rechts daneben einstellen. Alles andere sind wenige,
 // klar benannte Optionen. Feinheiten liegen unter "Erweitert".
-class NanoPage : public Ui::Page
+class NanoPage : public Ui::Page, private juce::ListBoxModel
 {
 public:
     explicit NanoPage (AppSettings& s)
-        : Ui::Page ("nanoKONTROL2", de ("Licht und Funktion jeder Taste. Änderungen gelten sofort – auch wenn FL offen ist.")),
+        : Ui::Page ("Nano Control Center", de ("nanoKONTROL2: Tasten, Licht, eigene Effekte und Presets. Änderungen gelten sofort – auch wenn FL offen ist.")),
           settings (s), device (s.nano)
     {
         addAndMakeVisible (device);
-        device.onSelect = [this] (int) { refreshButton(); };
+        device.onSelect = [this] (int) { if (tabs.getSelected() != tabKeys) showTab (tabKeys); refreshButton(); };
 
         // --- echtes Geraet
+        buildOverview();                       // Uebersicht ganz oben
         auto& hw = form.section (de ("Echtes Gerät"));
         liveRow = hw.add ("Live auf der nano zeigen", {}, &liveSwitch, 44);
         liveSwitch.onClick = [this] { settings.nanoLive = liveSwitch.getToggleState(); settings.save(); updateLive(); };
@@ -59,7 +62,7 @@ public:
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
-        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Aus" }, 1);
+        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Lichtstudio (eigener Effekt)", "Aus" }, 1);
         show.add ("Lauflicht", "Wenn keine Taste aktiv ist.", &chase, 280);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
         show.add ("Licht beim FL-Start", {}, &intro, 44);
@@ -174,7 +177,571 @@ public:
         showAll.onClick = [this] { refresh(); };
         reset.onClick = [this] { settings.nano = Nano::Settings(); settings.save(); writeCfg(); refresh(); };
 
+        buildStudio();
+        buildPresets();
+        // Bereiche den Reitern zuordnen
+        cardTab[&hw] = tabOverview;
+        cardTab[&key] = tabKeys; cardTab[&pat] = tabKeys; cardTab[&sync] = tabKeys;
+        cardTab[&show] = tabShow; cardTab[&adv] = tabShow;
+        addAndMakeVisible (tabs);
+        tabs.onChange = [this] (int t) { showTab (t); };
+
         refresh();
+        showTab (tabOverview);
+    }
+
+    // ================================================================== Reiter
+    enum { tabOverview, tabKeys, tabShow, tabStudio, tabPresets };
+    void showTab (int t)
+    {
+        tabs.setSelected (t, false);
+        for (auto& [card, tab] : cardTab) card->setVisible (tab == t);
+        if (t == tabKeys) device.select (device.getSelected());
+        else if (t == tabStudio) updateStudioDevice();
+        else device.showChase();
+        if (t == tabOverview) refreshOverview();
+        if (t == tabPresets) refreshPresetList();
+        if (t == tabStudio) refreshStudio();
+        relayout();
+    }
+    int currentTab() const { return tabs.getSelected(); }
+
+    // ================================================================== Uebersicht
+    void buildOverview()
+    {
+        auto& st = form.section (de ("Übersicht"), de ("Alles zum nanoKONTROL2 an einem Ort."));
+        cardTab[&st] = tabOverview;
+        scriptRow = st.add ("Skript in FL Studio", {}, &scriptBtn, 160);
+        scriptBtn.onClick = [this] { Nano::install(); writeCfg(); refreshOverview(); };
+        chaseSumRow = st.add ("Lauflicht", {}, &toShowBtn, 160);
+        toShowBtn.setButtonText (de ("Lichtshow öffnen"));
+        toShowBtn.onClick = [this] { showTab (tabShow); };
+        studioSumRow = st.add ("Lichtstudio", {}, &toStudioBtn, 160);
+        toStudioBtn.setButtonText (de ("Lichtstudio öffnen"));
+        toStudioBtn.onClick = [this] { showTab (tabStudio); };
+        presetSumRow = st.add ("Aktives Preset", {}, &toPresetsBtn, 160);
+        toPresetsBtn.setButtonText ("Presets");
+        toPresetsBtn.onClick = [this] { showTab (tabPresets); };
+    }
+
+    void refreshOverview()
+    {
+        auto state = Nano::installState();
+        scriptBtn.setButtonText (state == Nano::InstallState::missing ? "Installieren" : state == Nano::InstallState::outdated ? "Aktualisieren" : "Neu installieren");
+        scriptRow->setDescription (state == Nano::InstallState::missing ? de ("Noch nicht installiert – ohne Skript steuert FL die LEDs nicht.")
+                                   : state == Nano::InstallState::outdated ? de ("Eine ältere Version ist installiert.")
+                                   : de ("Installiert und aktuell. In FL unter MIDI-Einstellungen beim nanoKONTROL2 „OstlerTekkers NanoKonfig“ wählen."));
+        chaseSumRow->setDescription (settings.nano.chase.isNotEmpty()
+                                         ? chaseName() + "  ·  " + (settings.nano.chaseWhenStopped ? de ("bei Stop") : de ("nicht bei Stop"))
+                                               + ", " + (settings.nano.chaseWhenPlaying ? de ("beim Spielen") : de ("nicht beim Spielen"))
+                                         : de ("Aus"));
+        studioSumRow->setDescription (studioSummary());
+        auto active = settings.file->getValue ("nano.preset");
+        presetSumRow->setDescription (active.isNotEmpty() ? active : de ("Keins geladen – die Einstellungen sind trotzdem gespeichert."));
+        relayout();
+    }
+
+    juce::String chaseName() const
+    {
+        auto c = settings.nano.chase.toUpperCase();
+        if (c == "GAMING") return "Gaming";
+        if (c == "TEXT" || c == "BWK") return "Laufschrift \"" + Nano::cleanText (settings.nano.text) + "\"";
+        if (c == "LICHT") return de ("Lichtsäule");
+        if (c == "STUDIO") return "Lichtstudio";
+        return "Aus";
+    }
+
+    juce::String studioSummary() const
+    {
+        auto& sc = settings.nano.studio;
+        juce::String fx, dir, rate;
+        for (auto& e : Nano::Studio::effects()) if (sc.fx == e.code) fx = de (e.label);
+        for (auto& d : Nano::Studio::directions()) if (sc.dir == d.code) dir = de (d.label);
+        for (auto& r : Nano::Studio::rates()) if (std::abs (r.beats - sc.rate) < 1e-6) rate = r.label;
+        int n = 0; for (int i = 0; i < 30; ++i) n += Nano::Studio::has (sc.leds, i) ? 1 : 0;
+        juce::String where = settings.nano.chase.equalsIgnoreCase ("STUDIO")
+                                 ? (settings.nano.chaseWhenStopped && settings.nano.chaseWhenPlaying ? de ("läuft bei Stop und beim Spielen")
+                                    : settings.nano.chaseWhenStopped ? de ("läuft bei Stop") : settings.nano.chaseWhenPlaying ? de ("läuft beim Spielen") : de ("aktiv, aber Lauflicht aus"))
+                                 : de ("nicht in Verwendung");
+        return fx + "  ·  " + (sc.fx == "CUSTOM" ? juce::String ((int) sc.frames.size()) + (sc.frames.size() == 1 ? " Bild" : " Bilder") : juce::String (n) + " LEDs")
+               + "  ·  " + rate + "  ·  " + dir + "  —  " + where;
+    }
+
+    // ================================================================== Lichtstudio
+    void buildStudio()
+    {
+        auto& fxCard = form.section ("Lichtstudio", de ("Eigener Lichteffekt aus den 30 LEDs. Die nano kann pro LED nur an oder aus."));
+        cardTab[&fxCard] = tabStudio;
+        for (auto& e : Nano::Studio::effects()) fxBox.addItem (de (e.label), (int) (&e - &Nano::Studio::effects()[0]) + 1);
+        for (auto& r : Nano::Studio::rates()) rateBox.addItem (r.label, (int) (&r - &Nano::Studio::rates()[0]) + 1);
+        for (auto& d : Nano::Studio::directions()) dirBox.addItem (de (d.label), (int) (&d - &Nano::Studio::directions()[0]) + 1);
+        fxCard.add ("Effekt", {}, &fxBox, 280);
+        fxCard.add ("Tempo", de ("Länge eines Schritts – läuft im Takt von FL."), &rateBox, 280);
+        dirRow = fxCard.add ("Richtung", {}, &dirBox, 280);
+        studioPlayHolder.addAndMakeVisible (studioPlay);
+        studioPlayHolder.addAndMakeVisible (studioOnNano);
+        studioPlayHolder.setSize (300, 30);
+        studioPlayHolder.onResize = [this] { NanoUi::spread (studioPlayHolder.getLocalBounds(), { &studioPlay, &studioOnNano }); };
+        studioOnNano.setButtonText (de ("Auf der nano"));
+        fxCard.add ("Vorschau", de ("„Auf der nano“: läuft FL, zeigt die nano den Effekt 8 Sekunden. Ohne FL: in der Übersicht „Live auf der nano zeigen“ einschalten."),
+                    &studioPlayHolder, 300);
+        fxBox.onChange = rateBox.onChange = dirBox.onChange = [this] { storeStudio(); };
+        studioPlay.onClick = [this] { studioPlaying = ! studioPlaying; updateStudioDevice(); refreshStudio(); };
+        studioOnNano.onClick = [this] { studioPlaying = true; updateStudioDevice(); refreshStudio(); previewOnDevice ("STUDIO"); };
+
+        // LEDs auswaehlen
+        auto& ledCard = form.section ("LEDs", de ("Tippe oben auf die LEDs, die mitmachen sollen – oder nimm eine Gruppe."));
+        cardTab[&ledCard] = tabStudio;
+        ledCardPtr = &ledCard;
+        ledCard.addCustom (&groupFlow, 62);
+        selHolder.addAndMakeVisible (saveGroupBtn);
+        selHolder.addAndMakeVisible (deleteGroupBtn);
+        selHolder.setSize (300, 30);
+        selHolder.onResize = [this] { NanoUi::spread (selHolder.getLocalBounds(), { &saveGroupBtn, &deleteGroupBtn }); };
+        saveGroupBtn.setButtonText (de ("Als Gruppe speichern …"));
+        deleteGroupBtn.setButtonText (de ("Gruppe löschen …"));
+        selRow = ledCard.add ("Auswahl", {}, &selHolder, 300);
+        saveGroupBtn.onClick = [this] { askText (de ("Gruppe speichern"), de ("Name der Gruppe"), "Gruppe", [this] (juce::String name) { addGroup (name); }); };
+        deleteGroupBtn.onClick = [this] { chooseGroupToDelete(); };
+        rebuildGroups();
+
+        // Eigenes Muster
+        auto& frameCard = form.section ("Eigenes Muster", de ("Bild für Bild: tippe oben auf LEDs, um sie im Bild an- oder auszuschalten."));
+        cardTab[&frameCard] = tabStudio;
+        frameCardPtr = &frameCard;
+        frameNav.addAndMakeVisible (prevFrame); frameNav.addAndMakeVisible (frameLabel); frameNav.addAndMakeVisible (nextFrame);
+        prevFrame.setButtonText (juce::String::fromUTF8 ("‹")); nextFrame.setButtonText (juce::String::fromUTF8 ("›"));
+        frameLabel.setJustificationType (juce::Justification::centred);
+        frameLabel.setColour (juce::Label::textColourId, Theme::chrome);
+        frameNav.setSize (300, 30);
+        frameNav.onResize = [this]
+        {
+            auto r = frameNav.getLocalBounds();
+            prevFrame.setBounds (r.removeFromLeft (44)); nextFrame.setBounds (r.removeFromRight (44)); frameLabel.setBounds (r);
+        };
+        frameCard.add ("Bild", {}, &frameNav, 300);
+        frameActions.addAndMakeVisible (addFrameBtn); frameActions.addAndMakeVisible (copyFrameBtn);
+        frameActions.addAndMakeVisible (deleteFrameBtn); frameActions.addAndMakeVisible (clearFrameBtn);
+        addFrameBtn.setButtonText ("+ Bild"); copyFrameBtn.setButtonText ("Kopieren");
+        deleteFrameBtn.setButtonText (de ("Löschen")); clearFrameBtn.setButtonText ("Leeren");
+        frameActions.setSize (420, 30);
+        frameActions.onResize = [this] { NanoUi::spread (frameActions.getLocalBounds(), { &addFrameBtn, &copyFrameBtn, &deleteFrameBtn, &clearFrameBtn }, 6); };
+        frameCard.add ("Bearbeiten", de ("Höchstens 64 Bilder."), &frameActions, 420);
+        prevFrame.onClick = [this] { stepFrame (-1); };
+        nextFrame.onClick = [this] { stepFrame (1); };
+        addFrameBtn.onClick = [this] { addFrame (false); };
+        copyFrameBtn.onClick = [this] { addFrame (true); };
+        deleteFrameBtn.onClick = [this] { deleteFrame(); };
+        clearFrameBtn.onClick = [this] { auto& f = settings.nano.studio.frames; if (editFrame < (int) f.size()) f[(size_t) editFrame] = 0; studioPlaying = false; storeStudio(); };
+
+        // Verwenden
+        auto& useCard = form.section ("Verwenden", de ("Ersetzt das Lauflicht aus „Lichtshow“."));
+        cardTab[&useCard] = tabStudio;
+        useCard.add ("Bei Stop zeigen", de ("Wenn FL nicht spielt."), &useStopped, 44);
+        useCard.add ("Beim Spielen zeigen", de ("Im Takt des Songs, solange keine Taste aktiv ist."), &usePlaying, 44);
+        useStopped.onClick = usePlaying.onClick = [this] { storeUse(); };
+
+        device.onStudioClick = [this] (int i) { studioLedClicked (i); };
+    }
+
+    void refreshStudio()
+    {
+        loading = true;
+        auto& sc = settings.nano.studio;
+        for (int k = 0; k < (int) Nano::Studio::effects().size(); ++k) if (sc.fx == Nano::Studio::effects()[(size_t) k].code) fxBox.setSelectedId (k + 1, juce::dontSendNotification);
+        for (int k = 0; k < (int) Nano::Studio::directions().size(); ++k) if (sc.dir == Nano::Studio::directions()[(size_t) k].code) dirBox.setSelectedId (k + 1, juce::dontSendNotification);
+        int best = 1; double bd = 1e9;
+        for (int k = 0; k < (int) Nano::Studio::rates().size(); ++k)
+            if (std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate) < bd) { bd = std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate); best = k + 1; }
+        rateBox.setSelectedId (best, juce::dontSendNotification);
+        bool custom = sc.fx == "CUSTOM";
+        bool studioTab = tabs.getSelected() == tabStudio;
+        ledCardPtr->setVisible (studioTab && ! custom);
+        frameCardPtr->setVisible (studioTab && custom);
+        bool noDir = sc.fx == "RANDOM" || sc.fx == "ALL" || sc.fx == "STROBE" || sc.fx == "HEART";
+        dirRow->setVisible (! noDir);
+        studioPlay.setButtonText (studioPlaying ? juce::String::fromUTF8 ("■  Stopp") : juce::String::fromUTF8 ("▶  Abspielen"));
+        int n = 0; for (int i = 0; i < 30; ++i) n += Nano::Studio::has (sc.leds, i) ? 1 : 0;
+        selRow->setDescription (juce::String (n) + de (" von 30 LEDs ausgewählt"));
+        int frames = (int) sc.frames.size();
+        editFrame = juce::jlimit (0, juce::jmax (0, frames - 1), editFrame);
+        frameLabel.setText (frames == 0 ? de ("Noch kein Bild") : "Bild " + juce::String (editFrame + 1) + " von " + juce::String (frames), juce::dontSendNotification);
+        prevFrame.setEnabled (frames > 1); nextFrame.setEnabled (frames > 1);
+        copyFrameBtn.setEnabled (frames > 0 && frames < Nano::Studio::kMaxFrames);
+        addFrameBtn.setEnabled (frames < Nano::Studio::kMaxFrames);
+        deleteFrameBtn.setEnabled (frames > 0); clearFrameBtn.setEnabled (frames > 0);
+        bool isStudio = settings.nano.chase.equalsIgnoreCase ("STUDIO");
+        useStopped.setToggleState (isStudio && settings.nano.chaseWhenStopped, juce::dontSendNotification);
+        usePlaying.setToggleState (isStudio && settings.nano.chaseWhenPlaying, juce::dontSendNotification);
+        deleteGroupBtn.setEnabled (! userGroups().empty());
+        loading = false;
+        relayout();
+    }
+
+    void updateStudioDevice()
+    {
+        auto& sc = settings.nano.studio;
+        bool custom = sc.fx == "CUSTOM";
+        device.showStudio (&sc, custom && ! studioPlaying ? editFrame : -1, studioPlaying);
+        device.studioMarked = [this] (int i) { return settings.nano.studio.fx != "CUSTOM" && Nano::Studio::has (settings.nano.studio.leds, i); };
+        juce::String fx; for (auto& e : Nano::Studio::effects()) if (sc.fx == e.code) fx = de (e.label);
+        device.studioCaption = custom && ! studioPlaying
+                                   ? (sc.frames.empty() ? de ("Eigenes Muster: tippe auf LEDs, um das erste Bild zu malen")
+                                                        : de ("Bild ") + juce::String (editFrame + 1) + de (" – tippe auf LEDs zum An-/Ausschalten"))
+                                   : studioPlaying ? de ("Lichtstudio: ") + fx + de ("  (Vorschau bei 150 BPM)")
+                                                   : de ("Lichtstudio: tippe auf LEDs, um sie aus- oder abzuwählen");
+    }
+
+    void storeStudio()
+    {
+        if (loading) return;
+        auto& sc = settings.nano.studio;
+        sc.fx = Nano::Studio::effects()[(size_t) juce::jlimit (0, (int) Nano::Studio::effects().size() - 1, fxBox.getSelectedId() - 1)].code;
+        sc.rate = Nano::Studio::rates()[(size_t) juce::jlimit (0, (int) Nano::Studio::rates().size() - 1, rateBox.getSelectedId() - 1)].beats;
+        sc.dir = Nano::Studio::directions()[(size_t) juce::jlimit (0, (int) Nano::Studio::directions().size() - 1, dirBox.getSelectedId() - 1)].code;
+        sc.clamp();
+        saveAll();
+        updateStudioDevice();
+        refreshStudio();
+    }
+
+    void storeUse()
+    {
+        if (loading) return;
+        auto& n = settings.nano;
+        bool st = useStopped.getToggleState(), pl = usePlaying.getToggleState();
+        if (st || pl) { n.chase = "STUDIO"; n.chaseWhenStopped = st; n.chaseWhenPlaying = pl; }
+        else if (n.chase.equalsIgnoreCase ("STUDIO")) { n.chase = "GAMING"; n.chaseWhenStopped = true; n.chaseWhenPlaying = false; }
+        saveAll();
+        refresh();
+        refreshStudio();
+    }
+
+    void setStudioUse (bool stopped, bool playing)
+    {
+        useStopped.setToggleState (stopped, juce::dontSendNotification);
+        usePlaying.setToggleState (playing, juce::dontSendNotification);
+        storeUse();
+    }
+
+    // LED oben angeklickt
+    void studioLedClicked (int i)
+    {
+        auto& sc = settings.nano.studio;
+        if (sc.fx == "CUSTOM")
+        {
+            if (sc.frames.empty()) { sc.frames.push_back (0); editFrame = 0; }
+            studioPlaying = false;
+            sc.frames[(size_t) editFrame] ^= 1u << i;
+        }
+        else sc.leds ^= 1u << i;
+        saveAll();
+        updateStudioDevice();
+        refreshStudio();
+    }
+
+    void stepFrame (int d)
+    {
+        int n = (int) settings.nano.studio.frames.size();
+        if (n == 0) return;
+        editFrame = (editFrame + d + n) % n;
+        studioPlaying = false;
+        updateStudioDevice(); refreshStudio();
+    }
+    void addFrame (bool copy)
+    {
+        auto& f = settings.nano.studio.frames;
+        if ((int) f.size() >= Nano::Studio::kMaxFrames) return;
+        Nano::Studio::Mask m = copy && editFrame < (int) f.size() ? f[(size_t) editFrame] : 0;
+        int at = f.empty() ? 0 : editFrame + 1;
+        f.insert (f.begin() + at, m);
+        editFrame = at;
+        studioPlaying = false;
+        saveAll(); updateStudioDevice(); refreshStudio();
+    }
+    void deleteFrame()
+    {
+        auto& f = settings.nano.studio.frames;
+        if (f.empty()) return;
+        f.erase (f.begin() + juce::jlimit (0, (int) f.size() - 1, editFrame));
+        editFrame = juce::jmax (0, editFrame - 1);
+        studioPlaying = false;
+        saveAll(); updateStudioDevice(); refreshStudio();
+    }
+
+    // ---------- Gruppen (eingebaut + eigene, gespeichert in den Einstellungen)
+    std::vector<Nano::Studio::Group> userGroups() const
+    {
+        std::vector<Nano::Studio::Group> g;
+        for (auto& line : juce::StringArray::fromLines (settings.file->getValue ("nano.groups")))
+        {
+            auto name = line.upToLastOccurrenceOf ("=", false, false).trim();
+            Nano::Studio::Mask m;
+            if (name.isNotEmpty() && Nano::Studio::maskFromString (line.fromLastOccurrenceOf ("=", false, false).trim(), m)) g.push_back ({ name, m });
+        }
+        return g;
+    }
+    void setUserGroups (const std::vector<Nano::Studio::Group>& g)
+    {
+        juce::StringArray lines;
+        for (auto& x : g) lines.add (x.name.removeCharacters ("=\n\r") + "=" + Nano::Studio::maskToString (x.leds));
+        settings.file->setValue ("nano.groups", lines.joinIntoString ("\n"));
+        settings.file->saveIfNeeded();
+    }
+    void addGroup (const juce::String& rawName)
+    {
+        auto name = rawName.removeCharacters ("=\n\r").trim().substring (0, 24);
+        if (name.isEmpty()) return;
+        auto g = userGroups();
+        g.erase (std::remove_if (g.begin(), g.end(), [&] (auto& x) { return x.name == name; }), g.end());
+        if (g.size() >= 8) g.erase (g.begin());                          // hoechstens 8 eigene Gruppen
+        g.push_back ({ name, settings.nano.studio.leds });
+        setUserGroups (g);
+        rebuildGroups();
+        refreshStudio();
+    }
+    void removeGroup (const juce::String& name)
+    {
+        auto g = userGroups();
+        g.erase (std::remove_if (g.begin(), g.end(), [&] (auto& x) { return x.name == name; }), g.end());
+        setUserGroups (g);
+        rebuildGroups();
+        refreshStudio();
+    }
+    void selectGroup (Nano::Studio::Mask m)
+    {
+        settings.nano.studio.leds = m;
+        saveAll(); updateStudioDevice(); refreshStudio();
+    }
+    void rebuildGroups()
+    {
+        groupFlow.clear();
+        auto all = Nano::Studio::builtInGroups();
+        for (auto& g : userGroups()) all.push_back (g);
+        for (auto& g : all)
+        {
+            auto& b = groupFlow.add (g.name);
+            auto m = g.leds;
+            b.onClick = [this, m] { selectGroup (m); };
+        }
+        groupFlow.resized();
+    }
+    void chooseGroupToDelete()
+    {
+        auto g = userGroups();
+        if (g.empty()) return;
+        juce::PopupMenu menu;
+        for (int i = 0; i < (int) g.size(); ++i) menu.addItem (i + 1, g[(size_t) i].name);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (deleteGroupBtn), [this, g] (int r)
+        {
+            if (r > 0) removeGroup (g[(size_t) r - 1].name);
+        });
+    }
+
+    // ================================================================== Presets
+    void buildPresets()
+    {
+        auto& pc = form.section ("Presets", de ("Komplette nano-Einstellung: Tasten, Licht, Lichtshows und Lichtstudio. Teilen als JSON-Datei."));
+        cardTab[&pc] = tabPresets;
+        presetList.setModel (this);
+        presetList.setRowHeight (34);
+        presetList.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+        presetList.setOutlineThickness (0);
+        pc.addCustom (&presetList, 210);
+        presetActions.addAndMakeVisible (loadPresetBtn); presetActions.addAndMakeVisible (overwritePresetBtn);
+        presetActions.addAndMakeVisible (renamePresetBtn); presetActions.addAndMakeVisible (dupPresetBtn); presetActions.addAndMakeVisible (deletePresetBtn);
+        loadPresetBtn.setButtonText ("Laden"); overwritePresetBtn.setButtonText (de ("Überschreiben"));
+        renamePresetBtn.setButtonText ("Umbenennen"); dupPresetBtn.setButtonText ("Duplizieren"); deletePresetBtn.setButtonText (de ("Löschen"));
+        loadPresetBtn.getProperties().set ("hot", true);
+        presetActions.setSize (560, 30);
+        presetActions.onResize = [this] { NanoUi::spread (presetActions.getLocalBounds(), { &loadPresetBtn, &overwritePresetBtn, &renamePresetBtn, &dupPresetBtn, &deletePresetBtn }, 6); };
+        pc.addCustom (&presetActions, 50);
+        newPresetBtn.setButtonText (de ("Aktuellen Stand speichern …"));
+        pc.add ("Neues Preset", de ("Speichert, was gerade eingestellt ist."), &newPresetBtn, 240);
+        ioHolder.addAndMakeVisible (importBtn); ioHolder.addAndMakeVisible (exportBtn);
+        importBtn.setButtonText (de ("Importieren …")); exportBtn.setButtonText (de ("Exportieren …"));
+        ioHolder.setSize (300, 30);
+        ioHolder.onResize = [this] { NanoUi::spread (ioHolder.getLocalBounds(), { &importBtn, &exportBtn }); };
+        presetIoRow = pc.add ("JSON-Datei", de ("Presets mit anderen tauschen. Importierte Dateien werden vorher geprüft."), &ioHolder, 300);
+
+        newPresetBtn.onClick = [this] { askText (de ("Preset speichern"), "Name", de ("Mein nano-Setup"), [this] (juce::String n) { saveNewPreset (n); }); };
+        loadPresetBtn.onClick = [this] { if (auto f = selectedPreset(); f.existsAsFile()) loadPreset (f); };
+        overwritePresetBtn.onClick = [this]
+        {
+            auto f = selectedPreset();
+            if (! f.existsAsFile()) return;
+            confirm (de ("Preset überschreiben?"), de ("„") + presetName (f) + de ("“ wird durch den aktuellen Stand ersetzt."), [this, f] { overwritePreset (f); });
+        };
+        renamePresetBtn.onClick = [this]
+        {
+            auto f = selectedPreset();
+            if (! f.existsAsFile()) return;
+            askText ("Umbenennen", "Neuer Name", presetName (f), [this, f] (juce::String n) { renamePreset (f, n); });
+        };
+        dupPresetBtn.onClick = [this] { if (auto f = selectedPreset(); f.existsAsFile()) duplicatePreset (f); };
+        deletePresetBtn.onClick = [this]
+        {
+            auto f = selectedPreset();
+            if (! f.existsAsFile()) return;
+            confirm (de ("Preset löschen?"), de ("„") + presetName (f) + de ("“ kommt in den Papierkorb."), [this, f] { deletePreset (f); });
+        };
+        importBtn.onClick = [this]
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Preset importieren", juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.json");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) importPreset (fc.getResult()); });
+        };
+        exportBtn.onClick = [this]
+        {
+            auto f = selectedPreset();
+            if (! f.existsAsFile()) { presetIoRow->setDescription (de ("Erst ein Preset in der Liste auswählen.")); relayout(); return; }
+            chooser = std::make_unique<juce::FileChooser> ("Preset exportieren", juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (f.getFileName()), "*.json");
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this, f] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) exportPreset (f, fc.getResult().withFileExtension ("json")); });
+        };
+    }
+
+    // ---------- Preset-Aktionen (auch fuer die Tests direkt aufrufbar)
+    juce::File presetFolder() const { return presetDir != juce::File() ? presetDir : Nano::Presets::folder(); }
+    void setPresetFolderForTests (const juce::File& d) { presetDir = d; refreshPresetList(); }
+    const std::vector<Nano::Presets::Entry>& presets() const { return presetEntries; }
+    void selectPresetRow (int i) { presetList.selectRow (i); updatePresetButtons(); }
+    juce::String presetMessage() const { return lastPresetMessage; }
+
+    juce::File saveNewPreset (const juce::String& name)
+    {
+        auto f = Nano::Presets::save (name.isNotEmpty() ? name : "Preset", settings.nano, JUCE_APPLICATION_VERSION_STRING, presetFolder());
+        setActivePreset (f.existsAsFile() ? presetName (f) : juce::String());
+        presetMsg (f.existsAsFile() ? de ("Gespeichert: ") + presetName (f) : de ("Speichern fehlgeschlagen."));
+        refreshPresetList (f);
+        return f;
+    }
+    bool loadPreset (const juce::File& f)
+    {
+        auto p = Nano::Presets::parse (f.loadFileAsString());
+        if (! p.ok) { presetMsg (de ("Preset ist ungültig: ") + p.errors.joinIntoString ("; ")); return false; }
+        settings.nano = p.settings;
+        saveAll();
+        setActivePreset (p.name);
+        refresh();
+        presetMsg (de ("Geladen: ") + p.name + (p.warnings.isEmpty() ? juce::String() : "  (" + p.warnings.joinIntoString ("; ") + ")"));
+        return true;
+    }
+    void overwritePreset (const juce::File& f)
+    {
+        bool ok = Nano::Presets::overwrite (f, presetName (f), settings.nano, JUCE_APPLICATION_VERSION_STRING);
+        presetMsg (ok ? de ("Überschrieben: ") + presetName (f) : de ("Überschreiben fehlgeschlagen."));
+        refreshPresetList (f);
+    }
+    void renamePreset (juce::File f, const juce::String& n)
+    {
+        bool wasActive = presetName (f) == settings.file->getValue ("nano.preset");
+        auto r = Nano::Presets::rename (f, n, JUCE_APPLICATION_VERSION_STRING);
+        if (r.wasOk() && wasActive) setActivePreset (presetName (f));
+        presetMsg (r.wasOk() ? de ("Umbenannt in ") + presetName (f) : r.getErrorMessage());
+        refreshPresetList (f);
+    }
+    void duplicatePreset (const juce::File& f)
+    {
+        auto d = Nano::Presets::duplicate (f, JUCE_APPLICATION_VERSION_STRING);
+        presetMsg (d.existsAsFile() ? de ("Kopie angelegt: ") + presetName (d) : de ("Duplizieren fehlgeschlagen."));
+        refreshPresetList (d);
+    }
+    void deletePreset (const juce::File& f)
+    {
+        auto name = presetName (f);
+        bool ok = Nano::Presets::remove (f);
+        if (ok && name == settings.file->getValue ("nano.preset")) setActivePreset ({});
+        presetMsg (ok ? de ("Gelöscht: ") + name : de ("Löschen fehlgeschlagen."));
+        refreshPresetList();
+    }
+    bool importPreset (const juce::File& src)
+    {
+        juce::File imported; juce::StringArray warnings;
+        auto r = Nano::Presets::importFrom (src, JUCE_APPLICATION_VERSION_STRING, imported, warnings, presetFolder());
+        presetMsg (r.wasOk() ? de ("Importiert: ") + presetName (imported) + (warnings.isEmpty() ? juce::String() : "  (" + warnings.joinIntoString ("; ") + ")")
+                             : de ("Import abgelehnt: ") + r.getErrorMessage().replace ("\n", "; "));
+        refreshPresetList (imported);
+        return r.wasOk();
+    }
+    bool exportPreset (const juce::File& f, const juce::File& dest)
+    {
+        auto r = Nano::Presets::exportTo (f, dest);
+        presetMsg (r.wasOk() ? de ("Exportiert nach ") + dest.getFullPathName() : r.getErrorMessage());
+        return r.wasOk();
+    }
+
+    // ListBoxModel
+    int getNumRows() override { return (int) presetEntries.size(); }
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
+    {
+        if (row < 0 || row >= (int) presetEntries.size()) return;
+        auto& e = presetEntries[(size_t) row];
+        if (selected) { g.setColour (Theme::red.withAlpha (0.22f)); g.fillRoundedRectangle (0.0f, 1.0f, (float) w, (float) h - 2.0f, 8.0f); }
+        bool active = e.name == settings.file->getValue ("nano.preset");
+        g.setColour (Theme::chrome);
+        g.setFont (juce::FontOptions (13.5f, active ? juce::Font::bold : juce::Font::plain));
+        g.drawText (e.name + (active ? de ("  ·  aktiv") : juce::String()), 12, 0, w - 180, h, juce::Justification::centredLeft, true);
+        g.setColour (Theme::dim);
+        g.setFont (juce::FontOptions (11.5f));
+        g.drawText (e.modified.formatted ("%d.%m.%Y %H:%M"), w - 170, 0, 158, h, juce::Justification::centredRight);
+    }
+    void selectedRowsChanged (int) override { updatePresetButtons(); }
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
+    {
+        if (row >= 0 && row < (int) presetEntries.size()) loadPreset (presetEntries[(size_t) row].file);
+    }
+
+    void refreshPresetList (const juce::File& select = {})
+    {
+        presetEntries = Nano::Presets::list (presetFolder());
+        presetList.updateContent();
+        int idx = -1;
+        for (int i = 0; i < (int) presetEntries.size(); ++i) if (presetEntries[(size_t) i].file == select) idx = i;
+        if (idx >= 0) presetList.selectRow (idx);
+        else if (presetList.getSelectedRow() >= (int) presetEntries.size()) presetList.deselectAllRows();
+        presetList.repaint();
+        updatePresetButtons();
+    }
+    void updatePresetButtons()
+    {
+        bool has = selectedPreset().existsAsFile();
+        for (auto* b : { &loadPresetBtn, &overwritePresetBtn, &renamePresetBtn, &dupPresetBtn, &deletePresetBtn }) b->setEnabled (has);
+        exportBtn.setEnabled (has);
+    }
+    juce::File selectedPreset() const
+    {
+        int r = presetList.getSelectedRow();
+        return r >= 0 && r < (int) presetEntries.size() ? presetEntries[(size_t) r].file : juce::File();
+    }
+    static juce::String presetName (const juce::File& f)
+    {
+        auto p = Nano::Presets::parse (f.loadFileAsString());
+        return p.ok ? p.name : f.getFileNameWithoutExtension();
+    }
+    void setActivePreset (const juce::String& n) { settings.file->setValue ("nano.preset", n); settings.file->saveIfNeeded(); }
+    void presetMsg (const juce::String& m)
+    {
+        lastPresetMessage = m;
+        status.setText (m, juce::dontSendNotification);
+    }
+
+    // ---------- kleine Dialoge (nicht blockierend)
+    void askText (const juce::String& title, const juce::String& label, const juce::String& initial, std::function<void (juce::String)> done)
+    {
+        auto* w = new juce::AlertWindow (Lang::tr (title), {}, juce::MessageBoxIconType::NoIcon, this);
+        w->addTextEditor ("name", initial, Lang::tr (label));
+        w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton (de ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([w, done] (int r)
+        {
+            if (r == 1) done (w->getTextEditorContents ("name").trim());
+        }), true);
+    }
+    void confirm (const juce::String& title, const juce::String& text, std::function<void()> yes)
+    {
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, Lang::tr (title), text, "OK", Lang::tr (de ("Abbrechen")), this,
+                                            juce::ModalCallbackFunction::create ([yes] (int r) { if (r == 1) yes(); }));
     }
 
     void reload() { refresh(); }
@@ -195,15 +762,17 @@ public:
     void resized() override
     {
         device.setBounds (getLocalBounds().withTrimmedTop (84).withHeight (deviceHeight).reduced (32, 0));
+        tabs.setBounds (36, 84 + deviceHeight + 8, juce::jmin (620, getWidth() - 58), 32);
         Ui::Page::resized();
     }
 
 private:
     static constexpr int deviceHeight = 230;
+    static constexpr int tabBarH = 50;
 
     juce::Rectangle<int> contentArea() const override
     {
-        return getLocalBounds().withTrimmedTop (84 + deviceHeight + 10).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
+        return getLocalBounds().withTrimmedTop (84 + deviceHeight + 10 + tabBarH).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (30);
     }
 
     struct ModeItem { const char* code; const char* label; bool hasDivision; bool transportOnly; };
@@ -329,7 +898,7 @@ private:
         loading = true;
         auto& n = settings.nano;
         auto c = n.chase.toUpperCase();
-        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : 4, juce::dontSendNotification);
+        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : 5, juce::dontSendNotification);
         text.setText (n.text, false);
         introText.setText (n.introText, false);
         intro.setToggleState (n.intro, juce::dontSendNotification);
@@ -398,8 +967,8 @@ private:
     {
         if (loading) return;
         auto& n = settings.nano;
-        const char* codes[] = { "GAMING", "TEXT", "LICHT", "" };
-        n.chase = codes[juce::jlimit (0, 3, chase.getSelectedId() - 1)];
+        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "" };
+        n.chase = codes[juce::jlimit (0, 4, chase.getSelectedId() - 1)];
         n.text = Nano::cleanText (text.getText());
         n.introText = Nano::cleanText (introText.getText());
         n.intro = intro.getToggleState();
@@ -530,4 +1099,31 @@ private:
     juce::Label status;
     juce::String keyTitle;
     bool loading = false;
+
+    // ---------- NANO CONTROL CENTER
+    NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Presets" } };
+    std::map<Ui::Card*, int> cardTab;
+    // Uebersicht
+    juce::TextButton scriptBtn, toShowBtn, toStudioBtn, toPresetsBtn;
+    Ui::Row *scriptRow = nullptr, *chaseSumRow = nullptr, *studioSumRow = nullptr, *presetSumRow = nullptr;
+    // Lichtstudio
+    juce::ComboBox fxBox, rateBox, dirBox;
+    NanoUi::Holder studioPlayHolder, selHolder, frameNav, frameActions;
+    juce::TextButton studioPlay, studioOnNano, saveGroupBtn, deleteGroupBtn, prevFrame, nextFrame, addFrameBtn, copyFrameBtn, deleteFrameBtn, clearFrameBtn;
+    juce::Label frameLabel;
+    NanoUi::ButtonFlow groupFlow { 7 };
+    juce::ToggleButton useStopped, usePlaying;
+    Ui::Row *dirRow = nullptr, *selRow = nullptr;
+    Ui::Card *ledCardPtr = nullptr, *frameCardPtr = nullptr;
+    bool studioPlaying = true;
+    int editFrame = 0;
+    // Presets
+    juce::ListBox presetList;
+    NanoUi::Holder presetActions, ioHolder;
+    juce::TextButton loadPresetBtn, overwritePresetBtn, renamePresetBtn, dupPresetBtn, deletePresetBtn, newPresetBtn, importBtn, exportBtn;
+    Ui::Row* presetIoRow = nullptr;
+    std::vector<Nano::Presets::Entry> presetEntries;
+    juce::File presetDir;
+    juce::String lastPresetMessage;
+    std::unique_ptr<juce::FileChooser> chooser;
 };

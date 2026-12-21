@@ -107,6 +107,13 @@ CHASE_WHEN_STOPPED = True   # bei Pause / Stop
 CHASE_WHEN_PLAYING = False  # False = aus, solange FL spielt (nicht verwirrend beim Live-Spielen)
 CHASE_BEATS = 0.5           # BWK / LICHT: Schlaege pro Spalte (0.5 = Achtel)
 
+# Lichtstudio (CHASE = "STUDIO"): eigener Effekt aus dem FL Tool
+STUDIO_FX = "RUN"           # RUN REVERSE RANDOM ALL ALT CHASE HEART STROBE WAVE CUSTOM
+STUDIO_LEDS = "1" * 30      # welche LEDs mitmachen: 0-7 S, 8-15 M, 16-23 R, 24-29 CYCLE REW FF STOP PLAY REC
+STUDIO_RATE = 0.25          # Schlaege pro Schritt
+STUDIO_DIR = "LR"           # LR RL PING OUT
+STUDIO_FRAMES = []          # CUSTOM: Bilder, je 30 Zeichen 0/1
+
 # Gleichmaessige Bewegung: Das Geraet wird staendig kurz angefragt und dient so als
 # schneller Taktgeber. False = nur die etwa 20 Aufrufe pro Sekunde von FL.
 # (Helligkeitsstufen gehen nicht, schnelles Schalten flackert auf der Hardware.)
@@ -138,12 +145,14 @@ BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_
              "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
                "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4), "INTRO_SECONDS": (1, 30),
-               "OUTRO_SECONDS": (1, 30)}
+               "OUTRO_SECONDS": (1, 30), "STUDIO_RATE": (0.0625, 8)}
 INTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TEXT")
 OUTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TV")
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
 PREVIEW = ""                # vom FL Tool: "INTRO:<n>" / "OUTRO:<n>" = Lichtshow jetzt einmal zeigen
 FN_LIST_KEYS = ("FN_SOLO", "FN_MUTE", "FN_REC")
+STUDIO_EFFECTS = ("RUN", "REVERSE", "RANDOM", "ALL", "ALT", "CHASE", "HEART", "STROBE", "WAVE", "CUSTOM")
+STUDIO_DIRS = ("LR", "RL", "PING", "OUT")
 FN_KEYS = ("FN_CYCLE", "FN_REW", "FN_FF", "FN_STOP", "FN_PLAY", "FN_RECORD",
            "FN_TRACK_L", "FN_TRACK_R", "FN_SET", "FN_MARKER_L", "FN_MARKER_R")
 FN_SIMPLE = ("LINK", "NONE", "PLAY", "STOP", "REC", "LOOPMODE", "METRO", "PAT+", "PAT-", "TOSTART", "UNDO")
@@ -230,13 +239,23 @@ def apply_config(text, target):
             number = min(max(number, low), high)
             target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
                                                  "GAMING_BEATS", "EYE_SECONDS") else number
-        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO") and len(value) <= 20:
+        elif key == "STUDIO_FX" and value.upper() in STUDIO_EFFECTS:
+            target[key] = value.upper()
+        elif key == "STUDIO_DIR" and value.upper() in STUDIO_DIRS:
+            target[key] = value.upper()
+        elif key == "STUDIO_LEDS" and len(value) == 30 and set(value) <= set("01"):
+            target[key] = value
+        elif key == "STUDIO_FRAMES":
+            frames = [f for f in value.split("/") if f]
+            if len(frames) <= 64 and all(len(f) == 30 and set(f) <= set("01") for f in frames):
+                target[key] = frames
+        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO", "STUDIO") and len(value) <= 20:
             target[key] = value.upper()
         elif key == "INTRO_MODE" and value.upper() in INTRO_MODES:
             target[key] = value.upper()
         elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
             target[key] = value.upper()
-        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", ""):
+        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", ""):
             target[key] = value.upper()
         elif key in TEXT_KEYS:
             target[key] = value[:40]
@@ -610,8 +629,135 @@ class Column:
         return {(row, col): 1 - abs(col - x) / 1.5 for row, col in CELLS}
 
 
+# ---------------------------------------------------------------- Lichtstudio
+# Dieselbe Rechnung wie Nano::Studio::mask im FL Tool (tests/data/studio_masks.json prueft beide).
+LED_ROW_T = (1, 2, 2, 2, 2, 2)
+LED_COL_T = (0, 0, 1, 2, 3, 4)
+
+
+def led_row(i):
+    return i // 8 if i < 24 else LED_ROW_T[i - 24]
+
+
+def led_col(i):
+    return 5 + i % 8 if i < 24 else LED_COL_T[i - 24]
+
+
+def seq_index(step, m, direction):
+    if m <= 1:
+        return 0
+    if direction == "RL":
+        return m - 1 - step % m
+    if direction == "PING":
+        p = step % (2 * m - 2)
+        return p if p < m else 2 * m - 2 - p
+    return step % m
+
+
+def studio_mask(fx, leds, rate, direction, frames, pos):
+    """Welche der 30 LEDs bei pos (Schlaege) an sind - als Liste von 30 bool"""
+    rate = min(max(rate, 0.0625), 8.0)
+    step = int(math.floor(pos / rate + 1e-9))
+    out = [False] * 30
+    if fx == "CUSTOM":
+        if not frames:
+            return out
+        frame = frames[seq_index(step, len(frames), "LR" if direction == "OUT" else direction)]
+        return [c == "1" for c in frame]
+    sel = [i for i in range(30) if leds[i] == "1"]
+    if not sel:
+        return out
+    cols = sorted(set(led_col(i) for i in sel))
+    n = len(cols)
+    span = cols[0] + cols[-1]
+
+    def dist2(c):
+        return abs(2 * c - span)
+    rings = sorted(set(dist2(c) for c in cols))
+    if fx in ("RUN", "REVERSE"):
+        rev = fx == "REVERSE"
+        if direction == "OUT":
+            r = step % len(rings)
+            ring = rings[len(rings) - 1 - r if rev else r]
+            for i in sel:
+                out[i] = dist2(led_col(i)) == ring
+        else:
+            d, st = direction, step
+            if rev:
+                if d == "LR":
+                    d = "RL"
+                elif d == "RL":
+                    d = "LR"
+                else:
+                    st = step + (n - 1)
+            c = cols[seq_index(st, n, d)]
+            for i in sel:
+                out[i] = led_col(i) == c
+    elif fx == "RANDOM":
+        for i in sel:
+            out[i] = (((step * 73856093) ^ (i * 19349663)) & 0x7FFFFFFF) % 100 < 35
+    elif fx == "ALL":
+        for i in sel:
+            out[i] = step % 2 == 0
+    elif fx == "STROBE":
+        sub = int(math.floor(pos / (rate / 4.0) + 1e-9))
+        for i in sel:
+            out[i] = sub % 2 == 0
+    elif fx == "ALT":
+        for i in sel:
+            out[i] = (cols.index(led_col(i)) + step) % 2 == 0
+    elif fx == "CHASE":
+        def key(i):
+            r = cols.index(led_col(i))
+            return (r, led_row(i) if r % 2 == 0 else -led_row(i))
+        path = sorted(sel, key=key)
+        m = len(path)
+        d = "LR" if direction == "OUT" else direction
+        for k in range(min(3, m)):
+            out[path[seq_index(step - k, m, d)]] = True
+    elif fx == "HEART":
+        f = pos / (rate * 4.0)
+        f -= math.floor(f)
+        on = f < 0.12 or 0.25 <= f < 0.37
+        for i in sel:
+            out[i] = on
+    elif fx == "WAVE":
+        heights = (0, 1, 2, 3, 2, 1)
+        for i in sel:
+            c = led_col(i)
+            if direction == "RL":
+                k = step + cols.index(c)
+            elif direction == "OUT":
+                k = step - rings.index(dist2(c))
+            else:
+                k = step - cols.index(c)
+            h = heights[k % 6]
+            row = led_row(i)
+            out[i] = (row == 2 and h >= 1) or (row == 1 and h >= 2) or (row == 0 and h >= 3)
+    return out
+
+
+class Studio:
+    """CHASE = "STUDIO": eigener Effekt aus dem Lichtstudio des FL Tools"""
+    cut = 0.5
+
+    def __init__(self, seconds=None):
+        self.pos = 0.0
+        self.time = 0.0
+        self.limit = seconds        # nur fuer die Vorschau: nach so vielen Sekunden fertig
+        self.done = False
+
+    def levels(self, seconds, beats):
+        self.pos += beats
+        self.time += seconds
+        if self.limit is not None:
+            self.done = self.time >= self.limit
+        lit = studio_mask(STUDIO_FX, STUDIO_LEDS, STUDIO_RATE, STUDIO_DIR, STUDIO_FRAMES, self.pos)
+        return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
+
+
 def make_chase():
-    return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column}.get(CHASE, lambda: None)()
+    return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column, "STUDIO": Studio}.get(CHASE, lambda: None)()
 
 
 class Intro:
@@ -714,6 +860,8 @@ class TvShow(LightShow):
 
 def preview_show(kind):
     """Lichtshow zum Ansehen (laeuft wie das Intro, solange FL nicht spielt)"""
+    if kind == "STUDIO":
+        return Studio(8.0)
     if kind == "OUTRO":
         return TvShow() if OUTRO_MODE == "TV" else LightShow(OUTRO_MODE, OUTRO_SECONDS, False)
     return Intro() if INTRO_MODE == "TEXT" else LightShow(INTRO_MODE, INTRO_SECONDS, True)

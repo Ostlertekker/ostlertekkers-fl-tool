@@ -2,6 +2,21 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.41 – Nano Control Center (Teil 1: Lichtstudio + Presets)
+- **Nano Control Center:** Die nanoKONTROL2-Seite hat jetzt Reiter: *Übersicht · Tasten · Lichtshow · Lichtstudio · Presets*.
+  Alle bisherigen Einstellungen sind unverändert unter „Tasten“ und „Lichtshow“.
+- **Übersicht:** Skript-Status mit Installieren/Aktualisieren, aktives Lauflicht, Lichtstudio und Preset auf einen Blick.
+- **Lichtstudio:** eigene Lichteffekte aus den 30 echten LEDs – Lauflicht, rückwärts, Zufallsblitze, alle blinken, im Wechsel,
+  Schlange, Herzschlag, Stroboskop, Welle und eigenes Muster (bis 64 Bilder, Bild für Bild auf die LEDs tippen).
+  Tempo im Takt von FL (1/32 bis 1 Takt), Richtung (links/rechts/hin und her/von der Mitte), LEDs einzeln oder als Gruppe
+  (S-, M-, R-Reihe, Transport, alle, keine + bis zu 8 eigene Gruppen). Läuft bei Stop und/oder beim Spielen anstelle des Lauflichts,
+  „Auf der nano“ zeigt den Effekt bei laufendem FL 8 Sekunden lang. Tool-Vorschau und FL-Skript rechnen exakt gleich
+  (automatisch geprüft an 15.360 Referenzpunkten).
+- **Presets:** komplette nano-Einstellung speichern, laden, überschreiben, umbenennen, duplizieren, löschen (Papierkorb),
+  als JSON exportieren und importieren. Importe werden geprüft (Format, Version, jeder Wert); ungültige werden abgelehnt.
+  Speicherort: Windows %APPDATA%, macOS Application Support.
+- Fix: Klick auf TRACK/MARKER/SET in der Gerätegrafik las über das Ende einer Liste hinaus.
+
 ## 2.0.40 – KICK PRO aufgeräumt im Apple-Stil
 - **Neues Logo:** „Kick“ mit hochgestelltem PRO-Abzeichen im Stil von ULTRA IPTV (Akzentfarbe → Weiß, dunkle, extra fette Schrift).
 - **Feste Kopfzeile** mit Segment-Umschalter *Kick · Bibliothek · Sounds · ESX-1 · FX* statt vieler einzelner Knöpfe;

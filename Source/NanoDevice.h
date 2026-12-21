@@ -9,7 +9,7 @@
 class NanoDevice : public juce::Component, private juce::Timer
 {
 public:
-    enum class View { chase, button, intro, text, outro };
+    enum class View { chase, button, intro, text, outro, studio };
 
     explicit NanoDevice (Nano::Settings& s) : settings (s) { startTimerHz (60); }
 
@@ -26,6 +26,11 @@ public:
             if (area.contains (e.position))
             {
                 pressTime[index] = clockSeconds;
+                if (view == View::studio)                    // Lichtstudio: LED an-/abwaehlen statt Taste bearbeiten
+                {
+                    if (index < 30 && onStudioClick) onStudioClick (index);
+                    return;
+                }
                 select (index);
                 if (onSelect) onSelect (index);
                 return;
@@ -39,6 +44,15 @@ public:
         setMouseCursor (overButton ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
     void showChase()             { view = View::chase; focusIndex = -1; }
+    // Lichtstudio: scene laufen lassen (editFrame < 0) oder ein Bild des eigenen Musters still zeigen
+    void showStudio (const Nano::Studio::Scene* scene, int editFrame = -1, bool animate = true)
+    {
+        view = View::studio; focusIndex = -1; studioScene = scene; studioFrame = editFrame; studioAnimate = animate; studioStart = clockSeconds;
+    }
+    bool isStudio() const        { return view == View::studio; }
+    std::function<void (int)> onStudioClick;            // LED angeklickt (nur im Lichtstudio)
+    std::function<bool (int)> studioMarked;             // LED ist ausgewaehlt (Rahmen)
+    juce::String studioCaption;
     void showIntro()             { view = View::intro; focusIndex = -1; introStart = clockSeconds; }
     void showText()              { view = View::text; focusIndex = -1; }
     void showOutro()             { view = View::outro; focusIndex = -1; outroStart = clockSeconds; }
@@ -55,6 +69,7 @@ public:
 
     juce::String caption() const
     {
+        if (view == View::studio) return studioCaption;
         if (view == View::intro && settings.introMode != "TEXT") return de ("Beim Start von FL: ") + showName (settings.introMode, true);
         if (view == View::outro && settings.outroMode != "TV") return de ("Beim Schließen von FL: ") + showName (settings.outroMode, false);
         if (view == View::intro) return "Intro: " + Nano::cleanText (settings.introText);
@@ -68,6 +83,7 @@ public:
         if (c == "GAMING") return "Lauflicht: Gaming (Regen, Sternschnuppen, Wellen, Snake, Auge)";
         if (c == "TEXT" || c == "BWK") return "Lauflicht: Laufschrift \"" + Nano::cleanText (settings.text) + "\"";
         if (c == "LICHT") return de ("Lauflicht: Lichtsäule");
+        if (c == "STUDIO") return de ("Lauflicht: Lichtstudio");
         return "Lauflicht aus";
     }
 
@@ -188,6 +204,15 @@ private:
             g.fillRoundedRectangle (r.reduced (r.getWidth() * 0.22f, r.getHeight() * 0.22f), corner);
         }
 
+        if (view == View::studio)
+        {
+            if (index < 30 && studioMarked && studioMarked (index))
+            {
+                g.setColour (juce::Colour (0xffb36bff).withAlpha (0.9f));
+                g.drawRoundedRectangle (r.expanded (r.getHeight() * 0.16f), corner * 1.6f, 1.6f);
+            }
+            return;
+        }
         if (index == selectedIndex || index == focusIndex)
         {
             float a = 0.5f + 0.5f * std::sin ((float) clockSeconds * 6.0f);
@@ -420,6 +445,16 @@ public:
             return;
         }
 
+        if (view == View::studio)
+        {
+            if (studioScene == nullptr) return;
+            Nano::Studio::Mask m = 0;
+            if (studioFrame >= 0) m = studioFrame < (int) studioScene->frames.size() ? studioScene->frames[(size_t) studioFrame] : 0;
+            else if (studioAnimate) m = Nano::Studio::mask (*studioScene, (clockSeconds - studioStart) * 150.0 / 60.0);
+            for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
+            return;
+        }
+
         if ((view == View::outro && settings.outroMode != "TV") || (view == View::intro && settings.introMode != "TEXT"))
         {
             bool opening = view == View::intro;
@@ -484,6 +519,11 @@ public:
             double len = rows[0].length() + 11;
             drawText (rows, std::fmod (beats / perCol, len));
         }
+        else if (c == "STUDIO")
+        {
+            auto m = Nano::Studio::mask (settings.studio, beats);
+            for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
+        }
         else if (c == "LICHT")
         {
             double p = std::fmod (beats / perCol, 24.0);
@@ -518,7 +558,11 @@ public:
     View view = View::chase;
     int focusIndex = -1, selectedIndex = 0;
     std::map<int, juce::Rectangle<float>> hitAreas;
-    double pressTime[30] { -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10 };
+    double pressTime[35] { -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10 };
+    const Nano::Studio::Scene* studioScene = nullptr;
+    int studioFrame = -1;
+    bool studioAnimate = true;
+    double studioStart = 0.0;
     double clockSeconds = 0.0, introStart = 0.0, outroStart = 0.0, textShift = 0.0;
     float ledLevel[30] {}, hwLevel[30] {};
 };

@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <array>
 #include <map>
+#include "NanoStudio.h"
 
 // Einstellungen der OstlerTekkers NanoKonfig. Die Datei OstlerTekkers_NanoKonfig.cfg
 // wird mit derselben Pruefsumme geschrieben, die das FL-Skript prueft.
@@ -80,7 +81,8 @@ namespace Nano
         juce::String introMode = "TEXT", outroMode = "MITTE";
         double introSeconds = 4.0, outroSeconds = 6.0;
         bool autoChannels = true;                   // Taste ohne Verknuepfung folgt Kanal mit gleicher Nummer
-        juce::String preview;                       // "INTRO:<n>" / "OUTRO:<n>": laufendes FL zeigt die Lichtshow einmal
+        juce::String preview;                       // "INTRO:<n>" / "OUTRO:<n>" / "STUDIO:<n>": laufendes FL zeigt das Licht einmal
+        Studio::Scene studio;                       // Lichtstudio (CHASE = "STUDIO")
 
         // Funktion jeder Taste: "LINK" = wie bisher ueber "Link to controller" in FL
         juce::StringArray fnSolo, fnMute, fnRec;
@@ -153,6 +155,11 @@ namespace Nano
             l.add ("INTRO_SECONDS=" + juce::String (introSeconds, 1));
             l.add ("OUTRO_SECONDS=" + juce::String (outroSeconds, 1));
             l.add ("AUTO_CHANNELS=" + b (autoChannels));
+            l.add ("STUDIO_FX=" + studio.fx);
+            l.add ("STUDIO_LEDS=" + Studio::maskToString (studio.leds));
+            l.add ("STUDIO_RATE=" + juce::String (studio.rate, 4));
+            l.add ("STUDIO_DIR=" + studio.dir);
+            l.add ("STUDIO_FRAMES=" + studio.framesText());
             if (preview.isNotEmpty()) l.add ("PREVIEW=" + preview);
             return l;
         }
@@ -169,9 +176,11 @@ namespace Nano
             p.setValue ("nano.cfg", lines().joinIntoString ("\n"));
         }
 
-        void load (juce::PropertiesFile& p)
+        void load (juce::PropertiesFile& p) { loadLines (juce::StringArray::fromLines (p.getValue ("nano.cfg"))); }
+
+        // Zeilen "SCHLUESSEL=Wert" uebernehmen (gespeicherte Einstellungen oder ein Preset). Unbekanntes wird ignoriert.
+        void loadLines (const juce::StringArray& stored)
         {
-            auto stored = juce::StringArray::fromLines (p.getValue ("nano.cfg"));
             for (auto& line : stored)
             {
                 auto key = line.upToFirstOccurrenceOf ("=", false, false).trim();
@@ -208,6 +217,11 @@ namespace Nano
                 else if (key == "INTRO_SECONDS") introSeconds = v.getDoubleValue();
                 else if (key == "OUTRO_SECONDS") outroSeconds = v.getDoubleValue();
                 else if (key == "AUTO_CHANNELS") autoChannels = flag();
+                else if (key == "STUDIO_FX") studio.fx = v.toUpperCase();
+                else if (key == "STUDIO_LEDS") { Studio::Mask m; if (Studio::maskFromString (v, m)) studio.leds = m; }
+                else if (key == "STUDIO_RATE") studio.rate = v.getDoubleValue();
+                else if (key == "STUDIO_DIR") studio.dir = v.toUpperCase();
+                else if (key == "STUDIO_FRAMES") studio.setFramesText (v);
                 else
                     for (int i = 0; i < 11; ++i)
                         if (key == otherKeys()[i]) fnOther[i] = v;
@@ -224,6 +238,8 @@ namespace Nano
             outroSeconds = juce::jlimit (1.0, 30.0, outroSeconds);
             text = text.substring (0, 40);
             introText = introText.substring (0, 40);
+            studio.clamp();
+            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "" }.contains (chase.toUpperCase())) chase = "GAMING";
         }
     };
 

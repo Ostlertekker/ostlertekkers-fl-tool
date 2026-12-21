@@ -14,6 +14,7 @@
 #include "../../Source/ThemeGenerator.h"
 #include "../../Source/HoloColorPack.h"
 #include "../../Source/StartSound.h"
+#include "../../Source/NanoPage.h"
 #include "LicenseFixtures.h"
 
 struct VersionTests : juce::UnitTest
@@ -641,3 +642,186 @@ struct HoloPackTests : juce::UnitTest
     }
 };
 static HoloPackTests holoPackTests;
+
+
+// ================================================================== NANO CONTROL CENTER (Update A)
+struct NanoCenterTests : juce::UnitTest
+{
+    NanoCenterTests() : juce::UnitTest ("NANO Control Center", "OTFL") {}
+
+    static juce::File dataFile (const char* name)
+    {
+        return juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("data").getChildFile (name);
+    }
+
+    void runTest() override
+    {
+        using namespace Nano;
+        beginTest ("Lichtstudio rechnet exakt wie das FL-Skript (Referenzdatei)");
+        {
+            auto f = dataFile ("studio_masks.json");
+            expect (f.existsAsFile(), "Referenzdatei fehlt: " + f.getFullPathName());
+            auto cases = juce::JSON::parse (f.loadFileAsString());
+            int checked = 0, wrong = 0;
+            if (auto* arr = cases.getArray())
+                for (auto& c : *arr)
+                {
+                    Studio::Scene sc;
+                    sc.fx = c["fx"].toString(); sc.dir = c["dir"].toString(); sc.rate = (double) c["rate"];
+                    expect (Studio::maskFromString (c["leds"].toString(), sc.leds));
+                    juce::StringArray fr; if (auto* fa = c["frames"].getArray()) for (auto& x : *fa) fr.add (x.toString());
+                    expect (sc.setFramesText (fr.joinIntoString ("/")));
+                    if (auto* m = c["masks"].getArray())
+                        for (int k = 0; k < m->size(); ++k)
+                        {
+                            auto want = (juce::uint32) (juce::int64) (*m)[k];
+                            auto got = Studio::mask (sc, k * 0.0625 + 0.01);
+                            ++checked;
+                            if (got != want && ++wrong < 5) expect (false, sc.fx + " " + sc.dir + " " + c["leds"].toString() + " Schritt " + juce::String (k));
+                        }
+                }
+            expect (checked >= 300 * 48, "alle Faelle geprueft: " + juce::String (checked));
+            expectEquals (wrong, 0);
+        }
+
+        beginTest ("Lichtstudio: Grundverhalten");
+        {
+            Studio::Scene sc; sc.fx = "RUN"; sc.dir = "LR"; sc.rate = 0.25;
+            sc.leds = 0; for (int i = 0; i < 8; ++i) sc.leds |= 1u << i;                // nur S-Reihe
+            expectEquals ((int) Studio::mask (sc, 0.01), 1);                              // S1
+            expectEquals ((int) Studio::mask (sc, 0.26), 2);                              // S2
+            sc.dir = "RL"; expectEquals ((int) Studio::mask (sc, 0.01), 1 << 7);         // S8
+            sc.fx = "ALL"; expectEquals ((int) Studio::mask (sc, 0.01), 255); expectEquals ((int) Studio::mask (sc, 0.26), 0);
+            sc.leds = 0; expectEquals ((int) Studio::mask (sc, 0.01), 0);
+            sc.fx = "CUSTOM"; sc.frames = { 5u, 6u }; sc.dir = "LR";
+            expectEquals ((int) Studio::mask (sc, 0.01), 5); expectEquals ((int) Studio::mask (sc, 0.26), 6); expectEquals ((int) Studio::mask (sc, 0.51), 5);
+        }
+
+        beginTest ("Einstellungen: Lichtstudio in der cfg fuer das Skript");
+        {
+            Settings s; s.chase = "STUDIO"; s.studio.fx = "WAVE"; s.studio.dir = "OUT"; s.studio.rate = 0.5;
+            s.studio.leds = 0x3FF; s.studio.frames = { 1u, 2u };
+            auto text = s.cfgText();
+            expect (text.contains ("STUDIO_FX=WAVE") && text.contains ("STUDIO_DIR=OUT") && text.contains ("CHASE=STUDIO"));
+            expect (text.contains ("STUDIO_FRAMES=" + Studio::maskToString (1) + "/" + Studio::maskToString (2)));
+            Settings t; t.loadLines (s.lines());
+            expect (t.studio == s.studio && t.chase == "STUDIO");
+            Settings u; u.loadLines ({ "STUDIO_FX=LASER", "STUDIO_RATE=99", "CHASE=QUATSCH" });
+            expectEquals (u.studio.fx, juce::String ("RUN")); expect (u.studio.rate <= 8.0); expectEquals (u.chase, juce::String ("GAMING"));
+        }
+
+        beginTest ("Presets: speichern, Liste, laden, umbenennen, duplizieren, loeschen");
+        auto dir = juce::File::createTempFile ("nanopresets"); dir.createDirectory();
+        {
+            Settings s; s.solo.set (2, "B:1/8"); s.fnMute.set (0, "CHMUTE:3"); s.studio.fx = "CHASE"; s.text = "HARDTEKK";
+            auto f = Presets::save ("Hardtekk Live", s, "2.0.41", dir);
+            expect (f.existsAsFile());
+            auto json = juce::JSON::parse (f.loadFileAsString());
+            expectEquals (json["format"].toString(), juce::String (Presets::formatName));
+            expect (json["settings"].getDynamicObject()->getProperty ("PREVIEW").isVoid(), "PREVIEW wird nie gespeichert");
+            auto f2 = Presets::save ("Hardtekk Live", s, "2.0.41", dir);
+            expect (f2 != f && f2.existsAsFile(), "gleicher Name ueberschreibt nichts");
+            auto list = Presets::list (dir);
+            expectEquals ((int) list.size(), 2);
+            auto p = Presets::parse (f.loadFileAsString());
+            expect (p.ok && p.name == "Hardtekk Live");
+            expectEquals (p.settings.solo[2], juce::String ("B:1/8"));
+            expectEquals (p.settings.fnMute[0], juce::String ("CHMUTE:3"));
+            expectEquals (p.settings.studio.fx, juce::String ("CHASE"));
+            juce::File r = f;
+            expect (Presets::rename (r, "Sonntag", "2.0.41").wasOk());
+            expect (r.existsAsFile() && ! f.existsAsFile() && Presets::parse (r.loadFileAsString()).name == "Sonntag");
+            auto d = Presets::duplicate (r, "2.0.41");
+            expect (d.existsAsFile() && Presets::parse (d.loadFileAsString()).name == "Sonntag Kopie");
+            expect (Presets::remove (d) && ! d.existsAsFile());
+            auto out = dir.getChildFile ("export.json");
+            expect (Presets::exportTo (r, out).wasOk() && out.existsAsFile());
+            juce::File imported; juce::StringArray warn;
+            expect (Presets::importFrom (out, "2.0.41", imported, warn, dir).wasOk());
+            expect (imported.existsAsFile() && imported != r, "Import legt ein neues Preset an");
+        }
+
+        beginTest ("Presets: Pruefung lehnt Ungueltiges ab");
+        {
+            auto bad = [&] (const juce::String& json) { return Presets::parse (json).ok; };
+            juce::String head = "{\"format\":\"" + juce::String (Presets::formatName) + "\",\"version\":1,\"name\":\"x\",\"settings\":";
+            expect (! bad ("kein json"));
+            expect (! bad ("{\"format\":\"anderes\",\"version\":1,\"settings\":{\"CHASE\":\"GAMING\"}}"));
+            expect (! bad ("{\"format\":\"" + juce::String (Presets::formatName) + "\",\"version\":9,\"name\":\"x\",\"settings\":{\"CHASE\":\"GAMING\"}}"), "neuere Version");
+            expect (! bad (head + "{}}"), "leer");
+            expect (! bad (head + "{\"SOLO\":\"S,S,S\"}}"), "SOLO braucht 8 Werte");
+            expect (! bad (head + "{\"SOLO\":\"S,S,S,S,S,S,S,X\"}}"), "unbekannter Modus");
+            expect (! bad (head + "{\"FN_SOLO\":\"LINK,LINK,LINK,LINK,LINK,LINK,LINK,RM-RF\"}}"), "unbekannte Funktion");
+            expect (! bad (head + "{\"FN_PLAY\":\"MXMUTE:500\"}}"), "Mixer-Spur zu gross");
+            expect (! bad (head + "{\"STUDIO_LEDS\":\"111\"}}"));
+            expect (! bad (head + "{\"STOPPED_LIT\":\"vielleicht\"}}"));
+            expect (! bad (head + "{\"CHASE\":5}}"), "Zahl statt Text");
+            auto ok = Presets::parse (head + "{\"CHASE\":\"STUDIO\",\"WAS_NEUES\":\"1\",\"CHASE_BEATS\":\"99\"}}");
+            expect (ok.ok && ok.warnings.size() == 1 && ok.settings.chase == "STUDIO");
+            expect (ok.settings.chaseBeats <= 4.0, "Zahlen werden begrenzt");
+            juce::File big = dir.getChildFile ("gross.json");
+            big.replaceWithText (head + "{\"TEXT\":\"" + juce::String::repeatedString ("A", 600 * 1024) + "\"}}");
+            juce::File imp; juce::StringArray w;
+            expect (Presets::importFrom (big, "x", imp, w, dir).failed(), "zu grosse Datei");
+        }
+
+       #if ! JUCE_WINDOWS
+        beginTest ("Seite: Reiter, Lichtstudio, Gruppen, eigenes Muster, Presets");
+        {
+            auto home = juce::File::createTempFile ("nanohome"); home.createDirectory();
+            auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+            setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+            {
+                AppSettings app;
+                NanoPage page (app);
+                page.setPresetFolderForTests (dir.getChildFile ("seite"));
+                page.setSize (1100, 1000);
+                for (int t = 0; t < 5; ++t) { page.showTab (t); expectEquals (page.currentTab(), t); }
+                page.showTab (NanoPage::tabStudio);
+                // LEDs an-/abwaehlen
+                app.nano.studio.leds = Studio::allMask();
+                page.studioLedClicked (3);
+                expect (! Studio::has (app.nano.studio.leds, 3), "Klick waehlt LED ab");
+                page.studioLedClicked (3);
+                expect (Studio::has (app.nano.studio.leds, 3), "Klick waehlt LED wieder aus");
+                // Gruppen
+                page.selectGroup (Studio::builtInGroups()[2].leds);
+                expectEquals ((int) app.nano.studio.leds, 255);
+                page.addGroup ("Kick-Spalte");
+                expect (page.userGroups().size() == 1 && page.userGroups()[0].leds == 255u);
+                page.removeGroup ("Kick-Spalte");
+                expect (page.userGroups().empty());
+                // eigenes Muster
+                app.nano.studio.fx = "CUSTOM"; app.nano.studio.frames.clear();
+                page.refreshStudio();
+                page.studioLedClicked (0);
+                expect (app.nano.studio.frames.size() == 1 && app.nano.studio.frames[0] == 1u, "erster Klick legt Bild 1 an");
+                page.addFrame (true);
+                expect (app.nano.studio.frames.size() == 2 && app.nano.studio.frames[1] == 1u, "Bild kopiert");
+                page.studioLedClicked (1);
+                expect (app.nano.studio.frames[1] == 3u);
+                page.deleteFrame();
+                expect (app.nano.studio.frames.size() == 1);
+                // Verwenden: schaltet das Lauflicht auf das Lichtstudio
+                page.setStudioUse (true, false);
+                expect (app.nano.chase == "STUDIO" && app.nano.chaseWhenStopped);
+                { auto im = page.createComponentSnapshot (page.getLocalBounds()); juce::File f ("/tmp/nano_studio.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
+                // Presets ueber die Seite
+                auto pf = page.saveNewPreset ("Mein Setup");
+                expect (pf.existsAsFile() && page.presets().size() == 1);
+                app.nano.chase = "GAMING"; app.nano.studio.frames.clear();
+                expect (page.loadPreset (pf));
+                expect (app.nano.chase == "STUDIO" && app.nano.studio.frames.size() == 1, "Preset stellt alles wieder her");
+                page.showTab (NanoPage::tabPresets);
+                { auto im = page.createComponentSnapshot (page.getLocalBounds()); juce::File f ("/tmp/nano_presets.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
+                page.showTab (NanoPage::tabOverview);
+                { auto im = page.createComponentSnapshot (page.getLocalBounds()); juce::File f ("/tmp/nano_overview.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
+            }
+            setenv ("HOME", oldHome.toRawUTF8(), 1);
+            home.deleteRecursively();
+        }
+       #endif
+        dir.deleteRecursively();
+    }
+};
+static NanoCenterTests nanoCenterTests;

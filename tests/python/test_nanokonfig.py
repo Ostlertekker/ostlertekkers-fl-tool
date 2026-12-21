@@ -30,6 +30,40 @@ class NanoKonfigTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(getattr(self, "dir", ""), ignore_errors=True)
 
+    def test_studio_matches_reference(self):
+        """Lichtstudio: Skript rechnet exakt wie die Referenz (gegen die auch das FL Tool geprueft wird)"""
+        import json
+        m = self.load(None)
+        with open(os.path.join(HERE, "..", "data", "studio_masks.json")) as f:
+            cases = json.load(f)
+        self.assertGreaterEqual(len(cases), 300)
+        for c in cases:
+            for k, want in enumerate(c["masks"]):
+                lit = m.studio_mask(c["fx"], c["leds"], c["rate"], c["dir"], c["frames"], k * 0.0625 + 0.01)
+                got = sum(1 << i for i in range(30) if lit[i])
+                self.assertEqual(got, want, "%s %s %s Schritt %d" % (c["fx"], c["dir"], c["leds"], k))
+
+    def test_studio_from_tool_config(self):
+        """CHASE=STUDIO mit Einstellungen aus dem Tool: Lauflicht laeuft, Vorschau endet von selbst"""
+        m = self.load([("CHASE", "STUDIO"), ("STUDIO_FX", "RUN"), ("STUDIO_DIR", "RL"), ("STUDIO_RATE", "0.5"),
+                       ("STUDIO_LEDS", "1" * 8 + "0" * 22), ("STUDIO_FRAMES", "1" * 30 + "/" + "0" * 30)])
+        self.assertEqual((m.CHASE, m.STUDIO_FX, m.STUDIO_DIR, m.STUDIO_RATE), ("STUDIO", "RUN", "RL", 0.5))
+        self.assertEqual(len(m.STUDIO_FRAMES), 2)
+        ch = m.make_chase()
+        self.assertIsInstance(ch, m.Studio)
+        lv = ch.levels(0.01, 0.0)
+        self.assertEqual([c for c, v in lv.items() if v], [(0, 12)], "RL beginnt rechts bei S8")
+        lv = ch.levels(0.01, 0.5)
+        self.assertEqual([c for c, v in lv.items() if v], [(0, 11)])
+        pv = m.preview_show("STUDIO")
+        for _ in range(100):
+            pv.levels(0.1, 0.1)
+        self.assertTrue(pv.done, "Vorschau endet nach 8 Sekunden")
+
+    def test_studio_rejects_bad_values(self):
+        m = self.load([("STUDIO_FX", "LASER"), ("STUDIO_LEDS", "12" * 15), ("STUDIO_DIR", "UP"), ("STUDIO_FRAMES", "111")])
+        self.assertEqual((m.STUDIO_FX, m.STUDIO_LEDS, m.STUDIO_DIR, m.STUDIO_FRAMES), ("RUN", "1" * 30, "LR", []))
+
     def test_functions_from_tool(self):
         m = self.load([("FN_SOLO", "CHMUTE:1,CHSOLO:2,MXMUTE:0,MXSOLO:5,PLAY,STOP,REC,NONE"),
                        ("FN_PLAY", "METRO"), ("PATTERN_MODE", "true")])
