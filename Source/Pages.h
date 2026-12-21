@@ -14,6 +14,7 @@
 #include "ThemePage.h"
 #include "Updater.h"
 #include "KickHost.h"
+#include "KorgLabPage.h"
 
 inline juce::Point<int> mainScreenSize()
 {
@@ -671,12 +672,12 @@ public:
           overlay (s, std::move (overlayChanged), std::move (overlayPreview)),
           look (s), nano (s), updates (s, updater, [this] { updateNow(); })
     {
-        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "Kick Builder", "Updates" };
-        pages = { &start, &splash, &look, &nano, &overlay, &kickHost, &updates };
+        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "KORG Custom Lab", "Kick Builder", "Updates" };
+        pages = { &start, &splash, &look, &nano, &overlay, &korgLab, &kickHost, &updates };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
-                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::kick, Theme::Symbol::update };
-        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff375f, 0xff8e8e93 };
-        for (int i = 0; i < 7; ++i)
+                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::kick, Theme::Symbol::update };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff6b00, 0xffff375f, 0xff8e8e93 };
+        for (int i = 0; i < 8; ++i)
         {
             auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
             b->onClick = [this, i] { show (i); };
@@ -898,7 +899,7 @@ private:
     }
 
     static constexpr int sidebarWidth = 210;
-    static constexpr int kickPage = 5, updatesPage = 6;
+    static constexpr int korgPage = 5, kickPage = 6, updatesPage = 7;
     AppSettings& settings;
     Updater updater;
     bool installWhenReady = false;
@@ -911,6 +912,7 @@ private:
     License::Manager licenses;
     KickBuilderPage kick { licenses };
     KickHost kickHost { licenses, kick };
+    KorgLabPage korgLab;
     std::vector<juce::Component*> pages;
     juce::OwnedArray<NavButton> nav;
     juce::TooltipWindow tips { this, 500 };

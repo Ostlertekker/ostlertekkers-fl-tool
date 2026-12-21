@@ -1,0 +1,82 @@
+{
+ "id": "electribe2_sampler",
+ "manufacturer": "KORG",
+ "name": "electribe sampler (ES2)",
+ "officialName": "electribe sampler",
+ "modelId": "electribe sampler",
+ "generation": "electribe 2 (2014)",
+ "variant": "Sampler",
+ "firmwareFolder": "ES2",
+ "storage": {
+  "text": "Vom electribe sampler unterstützte Speicherkarte; für Updates: Computer mit Kartenleser.",
+  "status": "VERIFIED_OFFICIAL",
+  "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+  "sourceTitle": "KORG Download: electribe sampler System Updater",
+  "verified": "2026-12-22"
+ },
+ "fileFormats": [
+  {
+   "text": "System-Updates als ZIP von KORG (z. B. electribe_sampler_system_v202.zip) mit Anleitung im Archiv.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "sourceTitle": "KORG Download",
+   "verified": "2026-12-22"
+  }
+ ],
+ "identify": [
+  {
+   "text": "electribe sampler. Updates des electribe (E2) sind andere Dateien – nicht mischen.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "sourceTitle": "KORG Download",
+   "verified": "2026-12-22"
+  }
+ ],
+ "update": {
+  "status": "VERIFIED_OFFICIAL",
+  "summary": "Offizielle Version 2.02. Wer 1.15 oder älter hat, muss zuerst auf 1.16 und dann auf 2.02.",
+  "steps": [
+   {
+    "title": "Voraussetzungen",
+    "text": "Unterstützte Speicherkarte, Computer mit Kartenleser, Netzteil KA350 oder sechs AA-Batterien.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Reihenfolge",
+    "text": "Version 1.15 oder älter: erst 1.16, danach 2.02.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Datei holen",
+    "text": "ZIP bei KORG laden und entpacken; darin liegt die Anleitung.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Ablauf am Gerät",
+    "text": "Steht im Dokument im ZIP – hier nicht hinterlegt, weil noch nicht geprüft.",
+    "status": "UNKNOWN",
+    "source": "",
+    "sourceTitle": ""
+   }
+  ]
+ },
+ "recovery": {
+  "status": "UNKNOWN",
+  "summary": "Kein belegter Rettungsweg für ein Gerät, das nicht mehr startet."
+ },
+ "limitations": [],
+ "docs": [
+  {
+   "title": "electribe sampler System Updater (2.02 und ältere)",
+   "url": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  }
+ ]
+}

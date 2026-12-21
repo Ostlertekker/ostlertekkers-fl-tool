@@ -1,0 +1,61 @@
+{
+ "id": "emx1_sm",
+ "manufacturer": "KORG",
+ "name": "Electribe EMX-1",
+ "officialName": "ELECTRIBE·MX (EMX-1)",
+ "modelId": "EMX-1",
+ "generation": "Electribe MX/SX (2003)",
+ "variant": "SmartMedia",
+ "firmwareFolder": "EMX1_SM",
+ "storage": {
+  "text": "3-V-(3,3-V-)SmartMedia, 4–128 MB.",
+  "status": "VERIFIED_OFFICIAL",
+  "source": "https://www.manualslib.com/manual/90187/Korg-Emx-1.html?page=76",
+  "sourceTitle": "EMX-1 Bedienungsanleitung S. 76",
+  "verified": "2026-12-22"
+ },
+ "fileFormats": [
+  {
+   "text": "Speichert Pattern-, Song- und Global-Daten als Datei auf SmartMedia (Save All / Load).",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.manualslib.com/manual/90187/Korg-Emx-1.html?page=76",
+   "sourceTitle": "EMX-1 Bedienungsanleitung S. 76–78",
+   "verified": "2026-12-22"
+  }
+ ],
+ "identify": [
+  {
+   "text": "SmartMedia-Schacht = dieses Profil. Mit SD-Schacht: EMX-1SD.",
+   "status": "UNKNOWN",
+   "source": "",
+   "sourceTitle": "",
+   "verified": "2026-12-22"
+  }
+ ],
+ "update": {
+  "status": "UNKNOWN",
+  "summary": "Ein offizieller System-Updater für die EMX-1 wurde bei KORG nicht gefunden. Keine Firmware-Versionen hinterlegt.",
+  "steps": []
+ },
+ "recovery": {
+  "status": "UNKNOWN",
+  "summary": "Kein belegter Rettungsweg. Nutzerdaten mit „Save All“ auf SmartMedia sichern (laut Anleitung)."
+ },
+ "limitations": [
+  {
+   "text": "Auf anderen Geräten formatierte SmartMedia wird evtl. nicht erkannt – dann in der EMX-1 formatieren.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.manualslib.com/manual/90187/Korg-Emx-1.html?page=77",
+   "sourceTitle": "EMX-1 Bedienungsanleitung S. 77",
+   "verified": "2026-12-22"
+  }
+ ],
+ "docs": [
+  {
+   "title": "EMX-1 Bedienungsanleitung – SmartMedia (S. 76)",
+   "url": "https://www.manualslib.com/manual/90187/Korg-Emx-1.html?page=76",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  }
+ ]
+}

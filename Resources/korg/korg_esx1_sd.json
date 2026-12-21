@@ -1,0 +1,74 @@
+{
+ "id": "esx1_sd",
+ "manufacturer": "KORG",
+ "name": "Electribe ESX-1SD",
+ "officialName": "ELECTRIBE·SX-SD (ESX-1SD)",
+ "modelId": "ESX-1SD",
+ "generation": "Electribe MX/SX – SD-Neuauflage (2010)",
+ "variant": "SD-Karte",
+ "firmwareFolder": "ESX1_SD",
+ "storage": {
+  "text": "SD-Karten bis 2 GB und SDHC bis 32 GB; insgesamt höchstens 256 Dateien.",
+  "status": "VERIFIED_OFFICIAL",
+  "source": "https://libble.de/korg-esx-1sd/p/423579/?page=0002",
+  "sourceTitle": "ELECTRIBE·SX-SD Addendum (KORG)",
+  "verified": "2026-12-22"
+ },
+ "fileFormats": [
+  {
+   "text": "WAVE- und AIFF-Dateien vom Computer können als Samples geladen werden.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://libble.de/korg-esx-1sd/p/423579/?page=0002",
+   "sourceTitle": "ELECTRIBE·SX-SD Addendum (KORG)",
+   "verified": "2026-12-22"
+  },
+  {
+   "text": "KORG bietet „Preload Data 1.0“ für die ESX-1SD zum Download an.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/1/105/3321/",
+   "sourceTitle": "KORG Download: ELECTRIBE-SX-SD Preload Data",
+   "verified": "2026-12-22"
+  }
+ ],
+ "identify": [
+  {
+   "text": "SD-Schacht statt SmartMedia. Gleiche Grundfunktionen wie die ESX-1, aber eigenes Gerät – Updates der SmartMedia-ESX-1 nicht hierfür verwenden.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://libble.de/korg-esx-1sd/p/423579/?page=0002",
+   "sourceTitle": "ELECTRIBE·SX-SD Addendum (KORG)",
+   "verified": "2026-12-22"
+  }
+ ],
+ "update": {
+  "status": "UNKNOWN",
+  "summary": "Auf der KORG-Seite wurde kein System-Updater für die ESX-1SD gefunden. Das Update der SmartMedia-ESX-1 (ESX_V102.zip) nennt die SD-Version nicht – nicht verwenden.",
+  "steps": []
+ },
+ "recovery": {
+  "status": "UNKNOWN",
+  "summary": "Kein belegter Rettungsweg. Preload-Daten gibt es offiziell bei KORG (stellt Werksdaten wieder her, nicht das Betriebssystem)."
+ },
+ "limitations": [
+  {
+   "text": "Große Karten brauchen länger beim Erkennen und Schreiben.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://libble.de/korg-esx-1sd/p/423579/?page=0002",
+   "sourceTitle": "ELECTRIBE·SX-SD Addendum (KORG)",
+   "verified": "2026-12-22"
+  }
+ ],
+ "docs": [
+  {
+   "title": "ESX1 Electribe SD Addendum",
+   "url": "https://www.korg.com/us/support/download/manual/1/105/1888/",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  },
+  {
+   "title": "ELECTRIBE-SX-SD Preload Data 1.0",
+   "url": "https://www.korg.com/us/support/download/software/1/105/3321/",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  }
+ ]
+}

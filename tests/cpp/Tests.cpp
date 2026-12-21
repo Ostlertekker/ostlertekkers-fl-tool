@@ -1,10 +1,14 @@
 #include <set>
+#if defined(__unix__) || defined(__APPLE__)
+ #include <unistd.h>
+#endif
 // Automatische Tests fuer OstlerTekkers FL Tool (laufen in GitHub Actions unter Linux).
 // Start:  OstlerTekkersFLToolTests   -> Rueckgabewert 0 = alles bestanden
 // Prueft echte Programmlogik (keine Attrappen): Versionsvergleich, Update-Sicherheit,
 // lokaler Server, Setup-Export/Import, Problembericht-Anonymisierung, Uebersetzung.
 #include <JuceHeader.h>
 #include "../../Source/Updater.h"
+#include "../../Source/KorgLabPage.h"
 #include "../../Source/LocalServer.h"
 #include "../../Source/SetupShare.h"
 #include "../../Source/Report.h"
@@ -956,3 +960,192 @@ struct NanoSequencerTests : juce::UnitTest
     }
 };
 static NanoSequencerTests nanoSequencerTests;
+
+// ================================================================== KORG CUSTOM LAB
+struct KorgLabTests : juce::UnitTest
+{
+    KorgLabTests() : juce::UnitTest ("KORG CUSTOM LAB", "OTFL") {}
+    void runTest() override
+    {
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_test_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+        tmp.createDirectory();
+        Korg::rootOverride() = tmp.getChildFile ("CUSTOM_LAB");
+
+        beginTest ("Sechs getrennte Geraeteprofile mit Quellen");
+        {
+            auto& ps = Korg::profiles();
+            expectEquals ((int) ps.size(), 6);
+            std::set<juce::String> ids, folders;
+            for (auto& p : ps) { ids.insert (p.id); folders.insert (p.firmwareFolder); }
+            expectEquals ((int) ids.size(), 6); expectEquals ((int) folders.size(), 6);
+            for (auto* id : { "esx1_sm", "esx1_sd", "emx1_sm", "emx1_sd", "electribe2", "electribe2_sampler" }) expect (Korg::profile (id) != nullptr, id);
+            int unsourcedOfficial = 0;
+            for (auto& p : ps)
+            {
+                std::vector<Korg::Fact> all = p.fileFormats; all.push_back (p.storage);
+                for (auto& f : p.identify) all.push_back (f);
+                for (auto& f : p.limitations) all.push_back (f);
+                for (auto& f : all) if (f.status == Korg::Status::verifiedOfficial && ! f.source.startsWith ("https://")) ++unsourcedOfficial;
+                for (auto& s : p.updateSteps) if (s.status == Korg::Status::verifiedOfficial && ! s.source.startsWith ("https://")) ++unsourcedOfficial;
+            }
+            expectEquals (unsourcedOfficial, 0, "jede offizielle Angabe hat eine Quelle");
+            expect (Korg::profile ("esx1_sd")->updateStatus == Korg::Status::unknown, "ESX-1SD: kein erfundener Update-Weg");
+            expect (Korg::profile ("emx1_sm")->updateStatus == Korg::Status::unknown);
+            expect (Korg::profile ("esx1_sm")->updateStatus == Korg::Status::verifiedOfficial);
+        }
+        beginTest ("Firmware-Datenbank: nur belegte Versionen, Geraete nicht gemischt");
+        {
+            auto& db = Korg::firmwareDb();
+            expectEquals ((int) db.size(), 10);
+            for (auto& f : db) { expect (Korg::profile (f.device) != nullptr); expect (f.source.startsWith ("https://www.korg.com/")); expect (f.sha256.isEmpty(), "keine erfundenen Pruefsummen"); }
+            expect (Korg::firmwareFor ("esx1_sd").empty() && Korg::firmwareFor ("emx1_sm").empty() && Korg::firmwareFor ("emx1_sd").empty());
+            expectEquals ((int) Korg::firmwareFor ("esx1_sm").size(), 2);
+            expect (Korg::compareVersions ("1.19", "2.02") < 0 && Korg::compareVersions ("2.02", "1.19") > 0 && Korg::compareVersions ("1.02", "1.02") == 0);
+        }
+        beginTest ("Sichere Pfade und Namen");
+        {
+            expect (! Korg::isSafeArchivePath ("../evil.txt")); expect (! Korg::isSafeArchivePath ("a/../../x")); expect (! Korg::isSafeArchivePath ("/etc/passwd"));
+            expect (! Korg::isSafeArchivePath ("C:\\x")); expect (! Korg::isSafeArchivePath ("..\\x")); expect (Korg::isSafeArchivePath ("Projekt/graphics/logo.png"));
+            expectEquals (Korg::safeName ("../../a<>b"), juce::String ("a b").replace (" ", ""));
+            expect (! Korg::safeName ("..").startsWith ("."));
+        }
+        beginTest ("Import: Archiv, Pruefsumme, schreibgeschuetzt, nie ueberschreiben, Erkennung");
+        {
+            auto& esx = *Korg::profile ("esx1_sm");
+            // ZIP mit Namen der offiziellen E2-Datei, aber falscher Groesse
+            auto src = tmp.getChildFile ("electribe_system_v202.zip");
+            { juce::ZipFile::Builder b; auto t = tmp.getChildFile ("readme.txt"); t.replaceWithText ("hallo KORG 2.02 test"); b.addFile (t, 9, "doc/readme.txt");
+              juce::FileOutputStream o (src); b.writeToStream (o, nullptr); }
+            Korg::ArchiveItem it;
+            expectEquals (Korg::importFirmware (src, esx, &it), juce::String());
+            bool root = false;
+           #if JUCE_LINUX || JUCE_MAC
+            root = geteuid() == 0;                     // root darf trotz Schreibschutz schreiben (CI-Container)
+           #endif
+            expect (it.file.existsAsFile() && (root || ! it.file.hasWriteAccess()), "schreibgeschuetzt");
+            expectEquals (it.sha256, Korg::sha256Of (src));
+            expectEquals (Korg::importFirmware (src, esx), juce::String ("schon im Archiv"));
+            expectEquals ((int) Korg::archive (esx).size(), 1);
+            expectEquals (Korg::verifyArchive (esx), 0);
+            auto a = Korg::analyse (src, "esx1_sm");
+            expectEquals (a.kind, juce::String ("ZIP-Archiv"));
+            expect (a.match == nullptr, "falsche Groesse = keine Erkennung");
+            expectEquals ((int) a.zip.size(), 1);
+            expect (a.report().contains ("SHA-256: " + a.sha256));
+            // Datei mit exakt passender Groesse wird als "Name+Groesse passt" erkannt, nicht als bestaetigt
+            auto fake = tmp.getChildFile ("sub").getChildFile ("electribe_system_v202.zip");
+            fake.getParentDirectory().createDirectory();
+            { juce::MemoryBlock m ((size_t) (763.9 * 1024), true); fake.replaceWithData (m.getData(), m.getSize()); }
+            auto b = Korg::analyse (fake, "esx1_sm");
+            expect (b.match != nullptr && b.match->version == "2.02");
+            expect (b.idStatus == Korg::Status::unknown, "ohne Pruefsumme nicht bestaetigt");
+            expect (b.identification.contains (juce::String::fromUTF8 ("ANDEREN Gerät")), "warnt bei falschem Geraet");
+            expect (Korg::importFirmware (tmp.getChildFile ("gibtsnicht.bin"), esx).isNotEmpty());
+            // Archiv-Datei manipulieren -> Pruefung schlaegt an
+            it.file.setReadOnly (false); it.file.appendText ("x"); 
+            expectEquals (Korg::verifyArchive (esx), 1);
+            expect (Korg::removeFromArchive (it)); expectEquals ((int) Korg::archive (esx).size(), 0);
+        }
+        beginTest ("Vergleich und Hex");
+        {
+            auto x = tmp.getChildFile ("a.bin"), y = tmp.getChildFile ("b.bin");
+            juce::MemoryBlock m (1000, true); x.replaceWithData (m.getData(), m.getSize());
+            static_cast<char*> (m.getData())[500] = 7; y.replaceWithData (m.getData(), m.getSize());
+            auto c = Korg::compareFiles (x, y);
+            expectEquals ((int) c.differing, 1); expect (! c.firstDiffs.empty() && c.firstDiffs[0] == 500);
+            expect (Korg::compareFiles (x, x).identical());
+            juce::MemoryBlock h ("KORG ESX1 test!!", 16);
+            expect (Korg::hexLine (h, 0).startsWith ("00000000  4B 4F 52 47"));
+            expect (Korg::entropyOf (m) < 1.0);
+        }
+        beginTest ("Projekte: anlegen, speichern, duplizieren, umbenennen, Export/Import, sicherer Import, loeschen");
+        {
+            auto p = Korg::createProject ("Mein ESX Projekt", "esx1_sm");
+            expect (p.valid() && p.folder.getChildFile ("project.json").existsAsFile() && p.folder.getChildFile ("graphics").isDirectory());
+            expect (p.folder.getChildFile ("firmware_reference.json").existsAsFile() && p.folder.getChildFile ("device.json").existsAsFile());
+            p.checklist.add ("esx1_sm:0"); p.firmwareVersion = "1.02"; expect (Korg::saveProject (p));
+            auto l = Korg::loadProject (p.folder);
+            expectEquals (l.checklist[0], juce::String ("esx1_sm:0")); expectEquals (l.firmwareVersion, juce::String ("1.02"));
+            auto d = Korg::duplicateProject (p); expect (d.valid() && d.folder != p.folder);
+            expect (Korg::renameProject (d, "Umbenannt")); expectEquals (d.name, juce::String ("Umbenannt"));
+            auto zip = tmp.getChildFile ("p.korglab");
+            expect (Korg::exportProject (p, zip));
+            Korg::Project imp; expectEquals (Korg::importProject (zip, &imp), juce::String());
+            expect (imp.valid() && imp.folder != p.folder && imp.checklist.contains ("esx1_sm:0"));
+            // boeses Archiv mit ../
+            auto evil = tmp.getChildFile ("evil.korglab");
+            { juce::ZipFile::Builder b; auto t = tmp.getChildFile ("e.txt"); t.replaceWithText ("x"); b.addFile (t, 9, "../../outside.txt");
+              juce::FileOutputStream o (evil); b.writeToStream (o, nullptr); }
+            expect (Korg::importProject (evil).isNotEmpty());
+            expect (! tmp.getParentDirectory().getChildFile ("outside.txt").existsAsFile());
+            expectEquals ((int) Korg::listProjects().size(), 3);
+            expect (Korg::deleteProject (d)); expectEquals ((int) Korg::listProjects().size(), 2);
+        }
+        beginTest ("Sicherung mit Pruefsummen");
+        {
+            auto card = tmp.getChildFile ("CARD"); card.getChildFile ("ESX").createDirectory();
+            card.getChildFile ("ESX/data.esx").replaceWithText ("pattern data");
+            card.getChildFile ("song.wav").replaceWithText ("wave");
+            Korg::Backup b;
+            expectEquals (Korg::backupFolder (card, "Test", &b), juce::String());
+            expectEquals (b.files, 2);
+            int ok = 0; expectEquals (Korg::verifyBackup (b.zip, &ok), juce::String()); expectEquals (ok, 2);
+            expectEquals ((int) Korg::listBackups().size(), 1);
+            expect (Korg::backupFolder (tmp.getChildFile ("nope"), "x").isNotEmpty());
+            expect (Korg::dir ("Logs").getChildFile ("lab.log").loadFileAsString().contains ("Sicherung"));
+        }
+        beginTest ("Seite: Reiter, Geraetewechsel, Installations-Sperre, Doku-Suche, Projekt-Autosave");
+        {
+            Theme::LookAndFeel lnf;
+            juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+            {
+            KorgLabPage page;
+            page.setSize (1000, 800);
+            page.autoConfirm = true;
+            expectEquals (page.currentTab(), (int) KorgLabPage::tabOverview);
+            page.setDevice (0);
+            expect (page.device().id == "esx1_sm" && page.installPrepAllowed());
+            expect (page.overviewText().contains ("1.02"));
+            page.setDevice (1);
+            expect (page.device().id == "esx1_sd" && ! page.installPrepAllowed(), "ESX-1SD: Vorbereitung gesperrt");
+            bool hasUnknownAblauf = false;
+            for (auto& it : page.installList().getItems()) if (it.text.contains ("kein offizieller Update-Ablauf")) hasUnknownAblauf = true;
+            expect (hasUnknownAblauf);
+            page.setDevice (4);
+            bool has119 = false; for (auto& it : page.installList().getItems()) if (it.text.contains ("1.19")) has119 = true;
+            expect (has119, "E2: Zwischenschritt 1.19 steht im Ablauf");
+            page.setDocSearch ("SDHC");
+            expect (page.docsList().count() >= 1);
+            for (auto& it : page.docsList().getItems()) expect ((it.heading + it.text).containsIgnoreCase ("sdhc"));
+            page.newProject ("Seitentest");
+            expect (page.currentProject().valid());
+            page.toggleStep (0);
+            expect (Korg::loadProject (page.currentProject().folder).checklist.contains ("electribe2:0"), "Checkliste gespeichert");
+            page.setDevice (0);
+            expectEquals (Korg::loadProject (page.currentProject().folder).device, juce::String ("esx1_sm"), "Geraetewechsel autosave");
+            auto f = tmp.getChildFile ("x.bin"); f.replaceWithText ("ESX v1.02 test file");
+            page.importFirmwareFile (f);
+            expectEquals (page.currentTab(), (int) KorgLabPage::tabAnalysis);
+            expect (page.reportText().contains ("SHA-256"));
+            for (int t = 0; t <= KorgLabPage::tabProjects; ++t) { page.showTab (t); expectEquals (page.currentTab(), t); }
+            page.showTab (KorgLabPage::tabFirmware);
+            auto img = page.createComponentSnapshot (page.getLocalBounds());
+            juce::File shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_firmware.png");
+            shot.deleteFile(); { juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o); }
+            page.showTab (KorgLabPage::tabInstall);
+            img = page.createComponentSnapshot (page.getLocalBounds());
+            shot = shot.getSiblingFile ("korglab_install.png"); shot.deleteFile(); { juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o); }
+            page.showTab (KorgLabPage::tabOverview);
+            img = page.createComponentSnapshot (page.getLocalBounds());
+            shot = shot.getSiblingFile ("korglab_overview.png"); shot.deleteFile(); { juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o); }
+            page.setDevice (5); page.showTab (KorgLabPage::tabDevice);
+            img = page.createComponentSnapshot (page.getLocalBounds());
+            shot = shot.getSiblingFile ("korglab_device.png"); shot.deleteFile(); { juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o); }
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        }
+        Korg::rootOverride() = juce::File();
+        tmp.deleteRecursively();
+    }
+};
+static KorgLabTests korgLabTests;

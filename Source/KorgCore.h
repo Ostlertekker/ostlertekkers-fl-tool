@@ -1,0 +1,680 @@
+#pragma once
+#include <JuceHeader.h>
+#include "BinaryData.h"
+
+// KORG CUSTOM LAB - Kern ohne Oberflaeche: Geraeteprofile, Firmware-Datenbank, Import, Analyse,
+// Vergleich, Projekte, Sicherungen und Protokoll. Alles hier ist testbar und unabhaengig von der UI.
+//
+// Grundsatz: Nichts wird erfunden. Jede Angabe in den Profilen hat einen Status
+// (VERIFIED_OFFICIAL, VERIFIED_COMMUNITY, EXPERIMENTAL, UNKNOWN, UNSUPPORTED) und eine Quelle.
+// Firmware-Dateien von KORG werden nicht mitgeliefert - nur importiert, was der Nutzer selbst besitzt.
+namespace Korg
+{
+    inline juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+
+    // ------------------------------------------------------------------ Status
+    enum class Status { verifiedOfficial, verifiedCommunity, experimental, unknown, unsupported };
+    inline Status statusFrom (const juce::String& s)
+    {
+        if (s == "VERIFIED_OFFICIAL") return Status::verifiedOfficial;
+        if (s == "VERIFIED_COMMUNITY") return Status::verifiedCommunity;
+        if (s == "EXPERIMENTAL") return Status::experimental;
+        if (s == "UNSUPPORTED") return Status::unsupported;
+        return Status::unknown;
+    }
+    inline juce::String statusLabel (Status s)
+    {
+        switch (s)
+        {
+            case Status::verifiedOfficial:  return u8 ("Offiziell belegt");
+            case Status::verifiedCommunity: return u8 ("Community-Quelle");
+            case Status::experimental:      return u8 ("Experimentell");
+            case Status::unsupported:       return u8 ("Nicht unterstützt");
+            default:                        return u8 ("Unbekannt / nicht geprüft");
+        }
+    }
+    inline juce::Colour statusColour (Status s)
+    {
+        switch (s)
+        {
+            case Status::verifiedOfficial:  return juce::Colour (0xff30d158);
+            case Status::verifiedCommunity: return juce::Colour (0xff0a84ff);
+            case Status::experimental:      return juce::Colour (0xffff9f0a);
+            case Status::unsupported:       return juce::Colour (0xffff453a);
+            default:                        return juce::Colour (0xff8e8e93);
+        }
+    }
+
+    // ------------------------------------------------------------------ Geraeteprofile
+    struct Fact { juce::String text, source, sourceTitle, verified; Status status = Status::unknown; };
+    struct Step { juce::String title, text, source, sourceTitle; Status status = Status::unknown; };
+    struct Doc { juce::String title, url, verified, device; Status status = Status::unknown; };
+    struct Profile
+    {
+        juce::String id, manufacturer, name, officialName, modelId, generation, variant, firmwareFolder;
+        Fact storage;
+        std::vector<Fact> fileFormats, identify, limitations;
+        Status updateStatus = Status::unknown, recoveryStatus = Status::unknown;
+        juce::String updateSummary, recoverySummary;
+        std::vector<Step> updateSteps;
+        std::vector<Doc> docs;
+    };
+
+    inline Fact factFrom (const juce::var& v)
+    {
+        Fact f; f.text = v["text"].toString(); f.source = v["source"].toString(); f.sourceTitle = v["sourceTitle"].toString();
+        f.verified = v["verified"].toString(); f.status = statusFrom (v["status"].toString());
+        return f;
+    }
+    inline std::vector<Fact> factsFrom (const juce::var& a)
+    {
+        std::vector<Fact> r;
+        if (auto* arr = a.getArray()) for (auto& x : *arr) r.push_back (factFrom (x));
+        return r;
+    }
+    // Profil aus JSON lesen; leere id = ungueltig
+    inline Profile parseProfile (const juce::String& json)
+    {
+        Profile p;
+        auto v = juce::JSON::parse (json);
+        if (! v.isObject()) return p;
+        p.id = v["id"].toString(); p.manufacturer = v["manufacturer"].toString(); p.name = v["name"].toString();
+        p.officialName = v["officialName"].toString(); p.modelId = v["modelId"].toString(); p.generation = v["generation"].toString();
+        p.variant = v["variant"].toString(); p.firmwareFolder = v["firmwareFolder"].toString();
+        p.storage = factFrom (v["storage"]);
+        p.fileFormats = factsFrom (v["fileFormats"]); p.identify = factsFrom (v["identify"]); p.limitations = factsFrom (v["limitations"]);
+        auto up = v["update"];
+        p.updateStatus = statusFrom (up["status"].toString()); p.updateSummary = up["summary"].toString();
+        if (auto* arr = up["steps"].getArray())
+            for (auto& s : *arr)
+                p.updateSteps.push_back ({ s["title"].toString(), s["text"].toString(), s["source"].toString(), s["sourceTitle"].toString(), statusFrom (s["status"].toString()) });
+        auto rc = v["recovery"];
+        p.recoveryStatus = statusFrom (rc["status"].toString()); p.recoverySummary = rc["summary"].toString();
+        if (auto* arr = v["docs"].getArray())
+            for (auto& d : *arr)
+                p.docs.push_back ({ d["title"].toString(), d["url"].toString(), d["verified"].toString(), p.id, statusFrom (d["status"].toString()) });
+        // Ordnername darf nur sichere Zeichen enthalten
+        if (p.firmwareFolder.containsAnyOf ("/\\:.") || p.firmwareFolder.isEmpty()) p.id = {};
+        return p;
+    }
+
+    inline juce::String resourceText (const char* name)
+    {
+        int size = 0;
+        if (auto* data = BinaryData::getNamedResource (name, size)) return juce::String::fromUTF8 (data, size);
+        return {};
+    }
+
+    // DeviceProfileService: die sechs Profile (Reihenfolge fest). Weitere Geraete = weitere JSON-Datei.
+    inline const std::vector<Profile>& profiles()
+    {
+        static const std::vector<Profile> all = []
+        {
+            std::vector<Profile> r;
+            for (auto* n : { "korg_esx1_sm_json", "korg_esx1_sd_json", "korg_emx1_sm_json", "korg_emx1_sd_json", "korg_electribe2_json", "korg_electribe2_sampler_json" })
+            {
+                auto p = parseProfile (resourceText (n));
+                if (p.id.isNotEmpty()) r.push_back (std::move (p));
+            }
+            return r;
+        }();
+        return all;
+    }
+    inline const Profile* profile (const juce::String& id)
+    {
+        for (auto& p : profiles()) if (p.id == id) return &p;
+        return nullptr;
+    }
+
+    // ------------------------------------------------------------------ Firmware-Datenbank
+    struct FirmwareInfo { juce::String device, version, date, fileName, source, sha256, format, notes; double sizeKB = 0; Status status = Status::unknown; };
+    inline std::vector<FirmwareInfo> parseFirmwareDb (const juce::String& json)
+    {
+        std::vector<FirmwareInfo> r;
+        auto v = juce::JSON::parse (json);
+        if (auto* arr = v["firmware"].getArray())
+            for (auto& f : *arr)
+                r.push_back ({ f["device"].toString(), f["version"].toString(), f["date"].toString(), f["fileName"].toString(), f["source"].toString(),
+                               f["sha256"].toString().toLowerCase(), f["format"].toString(), f["notes"].toString(), (double) f["sizeKB"], statusFrom (f["status"].toString()) });
+        return r;
+    }
+    inline const std::vector<FirmwareInfo>& firmwareDb()
+    {
+        static const auto db = parseFirmwareDb (resourceText ("korg_firmware_json"));
+        return db;
+    }
+    inline std::vector<FirmwareInfo> firmwareFor (const juce::String& device)
+    {
+        std::vector<FirmwareInfo> r;
+        for (auto& f : firmwareDb()) if (f.device == device) r.push_back (f);
+        return r;
+    }
+    // Versionen numerisch vergleichen ("1.19" < "2.02")
+    inline int compareVersions (const juce::String& a, const juce::String& b)
+    {
+        auto pa = juce::StringArray::fromTokens (a, ".", ""), pb = juce::StringArray::fromTokens (b, ".", "");
+        for (int i = 0; i < juce::jmax (pa.size(), pb.size()); ++i)
+        {
+            int x = pa[i].getIntValue(), y = pb[i].getIntValue();
+            if (x != y) return x < y ? -1 : 1;
+        }
+        return 0;
+    }
+
+    // ------------------------------------------------------------------ Ordner
+    // CUSTOM_LAB/ liegt im Anwendungsdaten-Ordner (Mac: Application Support), Tests koennen ihn umbiegen.
+    inline juce::File& rootOverride() { static juce::File f; return f; }
+    inline juce::File root()
+    {
+        if (rootOverride() != juce::File()) return rootOverride();
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+#if JUCE_MAC
+            .getChildFile ("Application Support")
+#endif
+            .getChildFile ("OstlerTekkers FL Tool").getChildFile ("CUSTOM_LAB");
+    }
+    inline juce::File dir (const char* name) { auto d = root().getChildFile (name); d.createDirectory(); return d; }
+
+    // ------------------------------------------------------------------ Protokoll (Safety)
+    inline void log (const juce::String& what)
+    {
+        auto f = dir ("Logs").getChildFile ("lab.log");
+        if (f.getSize() > 1024 * 1024) f.moveFileTo (f.getSiblingFile ("lab.old.log"));
+        f.appendText (juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S  ") + what + "\n", false, false, "\n");
+    }
+
+    // Atomar schreiben: erst Temp-Datei, dann ersetzen
+    inline bool writeAtomic (const juce::File& f, const juce::String& text)
+    {
+        f.getParentDirectory().createDirectory();
+        juce::TemporaryFile tmp (f);
+        if (! tmp.getFile().replaceWithText (text, false, false, "\n")) return false;
+        return tmp.overwriteTargetFileWithTemporary();
+    }
+
+    // Dateinamen sicher machen (keine Pfade, keine Sonderzeichen)
+    inline juce::String safeName (const juce::String& s)
+    {
+        auto r = s.retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-.()").trim();
+        while (r.startsWith (".")) r = r.substring (1);
+        r = r.substring (0, 80).trim();
+        return r.isEmpty() ? juce::String ("Unbenannt") : r;
+    }
+    // Pfad in einem Archiv: nur relative Pfade ohne ".." (Schutz vor Path Traversal)
+    inline bool isSafeArchivePath (const juce::String& p)
+    {
+        if (p.isEmpty() || p.startsWithChar ('/') || p.startsWithChar ('\\') || p.containsChar (':')) return false;
+        for (auto& part : juce::StringArray::fromTokens (p.replaceCharacter ('\\', '/'), "/", ""))
+            if (part == "..") return false;
+        return true;
+    }
+
+    inline juce::String sha256Of (const juce::File& f)
+    {
+        juce::FileInputStream in (f);
+        if (! in.openedOk()) return {};
+        return juce::SHA256 (in).toHexString().toLowerCase();
+    }
+
+    // ------------------------------------------------------------------ Datei-Erkennung / Analyse
+    struct ZipEntry { juce::String name; juce::int64 size = 0; bool safe = true; };
+    struct Analysis
+    {
+        juce::String fileName, sha256, kind, identification, integrity, knownFormat, modification;
+        juce::int64 size = 0;
+        double entropy = 0;
+        Status idStatus = Status::unknown;
+        std::vector<ZipEntry> zip;
+        juce::StringArray strings;          // lesbare Textstellen (Versionen, Namen)
+        const FirmwareInfo* match = nullptr;
+        juce::String report() const;
+    };
+
+    inline juce::String kindOf (const juce::MemoryBlock& head)
+    {
+        auto* d = static_cast<const unsigned char*> (head.getData());
+        auto n = head.getSize();
+        auto starts = [&] (std::initializer_list<int> sig) { size_t i = 0; for (int b : sig) { if (i >= n || d[i] != (unsigned char) b) return false; ++i; } return true; };
+        if (starts ({ 'P', 'K', 3, 4 }) || starts ({ 'P', 'K', 5, 6 })) return "ZIP-Archiv";
+        if (starts ({ '%', 'P', 'D', 'F' })) return "PDF-Dokument";
+        if (starts ({ 'R', 'I', 'F', 'F' })) return "RIFF (z. B. WAV)";
+        if (starts ({ 'F', 'O', 'R', 'M' })) return "IFF/AIFF";
+        if (starts ({ 0x89, 'P', 'N', 'G' })) return "PNG-Bild";
+        if (starts ({ 'G', 'I', 'F', '8' })) return "GIF-Bild";
+        if (starts ({ 'B', 'M' })) return "BMP-Bild (vermutlich)";
+        return u8 ("Unbekannte Binärdatei");
+    }
+
+    inline double entropyOf (const juce::MemoryBlock& m)
+    {
+        if (m.getSize() == 0) return 0;
+        size_t c[256] = {};
+        auto* d = static_cast<const unsigned char*> (m.getData());
+        for (size_t i = 0; i < m.getSize(); ++i) ++c[d[i]];
+        double e = 0, n = (double) m.getSize();
+        for (auto x : c) if (x) { double p = x / n; e -= p * std::log2 (p); }
+        return e;
+    }
+
+    inline juce::StringArray printableStrings (const juce::MemoryBlock& m, int minLen = 6, int maxCount = 60)
+    {
+        juce::StringArray r;
+        auto* d = static_cast<const unsigned char*> (m.getData());
+        juce::String cur;
+        for (size_t i = 0; i <= m.getSize(); ++i)
+        {
+            unsigned char ch = i < m.getSize() ? d[i] : 0;
+            if (ch >= 32 && ch < 127) { cur += (juce::juce_wchar) ch; continue; }
+            if (cur.length() >= minLen) { r.addIfNotAlreadyThere (cur.substring (0, 80)); if (r.size() >= maxCount) break; }
+            cur.clear();
+        }
+        return r;
+    }
+
+    // FirmwareAnalysisService
+    inline Analysis analyse (const juce::File& f, const juce::String& device)
+    {
+        Analysis a;
+        a.fileName = f.getFileName(); a.size = f.getSize();
+        juce::MemoryBlock all;
+        const juce::int64 maxRead = 64 * 1024 * 1024;
+        if (a.size > maxRead || ! f.loadFileAsData (all))
+        {
+            a.kind = u8 ("nicht lesbar oder größer als 64 MB");
+            a.integrity = u8 ("nicht geprüft");
+            return a;
+        }
+        a.sha256 = juce::SHA256 (all).toHexString().toLowerCase();
+        a.kind = kindOf (all);
+        a.entropy = entropyOf (all);
+        a.strings = printableStrings (all);
+        if (a.kind == "ZIP-Archiv")
+        {
+            juce::MemoryInputStream mis (all, false);
+            juce::ZipFile zip (mis);
+            for (int i = 0; i < zip.getNumEntries() && i < 500; ++i)
+                if (auto* e = zip.getEntry (i)) a.zip.push_back ({ e->filename, e->uncompressedSize, isSafeArchivePath (e->filename) });
+        }
+        // Abgleich mit der Datenbank: Pruefsumme (wenn bekannt) - sonst Dateiname + Groesse
+        for (auto& fw : firmwareDb())
+        {
+            if (fw.sha256.isNotEmpty() && fw.sha256 == a.sha256) { a.match = &fw; a.idStatus = fw.status; a.identification = u8 ("Prüfsumme stimmt mit ") + fw.fileName + " (" + fw.version + ")"; break; }
+            const double kb = a.size / 1024.0;
+            if (fw.fileName.equalsIgnoreCase (a.fileName) && std::abs (kb - fw.sizeKB) <= juce::jmax (1.0, fw.sizeKB * 0.01))
+            {
+                a.match = &fw;
+                a.idStatus = Status::unknown;
+                a.identification = u8 ("Name und Größe passen zu ") + fw.fileName + " (Version " + fw.version + u8 (") – Prüfsumme ist nicht hinterlegt, daher nicht bestätigt");
+            }
+        }
+        if (a.match == nullptr) a.identification = u8 ("Keine Übereinstimmung mit bekannten Dateien");
+        else if (device.isNotEmpty() && a.match->device != device)
+            a.identification += u8 ("  ⚠ gehört zu einem ANDEREN Gerät (") + (profile (a.match->device) ? profile (a.match->device)->name : a.match->device) + ")";
+        bool zipOk = a.kind != "ZIP-Archiv" || ! a.zip.empty();
+        bool unsafe = std::any_of (a.zip.begin(), a.zip.end(), [] (auto& z) { return ! z.safe; });
+        a.integrity = ! zipOk ? u8 ("ZIP beschädigt oder leer")
+                    : unsafe ? u8 ("ZIP enthält unsichere Pfade (../) – nicht entpacken")
+                    : a.match && a.match->sha256.isNotEmpty() ? u8 ("Prüfsumme bestätigt")
+                    : u8 ("Datei lesbar; Echtheit nicht bestätigt (keine offizielle Prüfsumme)");
+        a.knownFormat = a.kind == "ZIP-Archiv" ? u8 ("ZIP-Container (Inhalt siehe Liste). Das Format der Firmware darin ist nicht dokumentiert.")
+                                               : u8 ("Unbekannt – keine dokumentierte Struktur");
+        a.modification = u8 ("Nicht freigegeben – für keine Electribe ist ein Firmware-Format hier belegt");
+        return a;
+    }
+
+    inline juce::String Analysis::report() const
+    {
+        juce::String r;
+        r << "KORG CUSTOM LAB - Analysebericht\n"
+          << "Datei: " << fileName << "\n"
+          << u8 ("Größe: ") << juce::String (size) << " Bytes\n"
+          << "SHA-256: " << (sha256.isEmpty() ? juce::String ("-") : sha256) << "\n"
+          << "Art: " << kind << "\n"
+          << "Entropie: " << juce::String (entropy, 3) << " Bit/Byte" << (entropy > 7.5 ? u8 (" (sehr hoch – komprimiert oder verschlüsselt)") : juce::String()) << "\n"
+          << "Erkennung: " << identification << "\n"
+          << u8 ("Integrität: ") << integrity << "\n"
+          << "Bekanntes Format: " << knownFormat << "\n"
+          << u8 ("Änderungen: ") << modification << "\n";
+        if (! zip.empty())
+        {
+            r << "\nZIP-Inhalt:\n";
+            for (auto& z : zip) r << "  " << z.name << "  (" << juce::String (z.size) << " Bytes)" << (z.safe ? "" : u8 ("  ⚠ unsicherer Pfad")) << "\n";
+        }
+        return r;
+    }
+
+    // ------------------------------------------------------------------ Vergleich (FirmwareComparisonService)
+    struct Compare
+    {
+        juce::int64 sizeA = 0, sizeB = 0, compared = 0, differing = 0;
+        std::vector<juce::int64> firstDiffs;            // erste Abweichungen (Offset)
+        std::vector<float> map;                         // Anteil abweichender Bytes je Abschnitt (0..1)
+        bool identical() const { return sizeA == sizeB && differing == 0; }
+    };
+    inline Compare compareFiles (const juce::File& a, const juce::File& b, int sections = 200)
+    {
+        Compare c;
+        juce::MemoryBlock ma, mb;
+        c.sizeA = a.getSize(); c.sizeB = b.getSize();
+        if (c.sizeA > 64 * 1024 * 1024 || c.sizeB > 64 * 1024 * 1024 || ! a.loadFileAsData (ma) || ! b.loadFileAsData (mb)) return c;
+        auto* x = static_cast<const unsigned char*> (ma.getData());
+        auto* y = static_cast<const unsigned char*> (mb.getData());
+        const juce::int64 n = juce::jmax (c.sizeA, c.sizeB);
+        c.compared = n;
+        c.map.assign ((size_t) sections, 0.0f);
+        std::vector<juce::int64> cnt ((size_t) sections, 0), tot ((size_t) sections, 0);
+        for (juce::int64 i = 0; i < n; ++i)
+        {
+            bool diff = i >= c.sizeA || i >= c.sizeB || x[i] != y[i];
+            auto s = (size_t) juce::jmin ((juce::int64) sections - 1, i * sections / juce::jmax ((juce::int64) 1, n));
+            ++tot[s];
+            if (diff) { ++c.differing; ++cnt[s]; if (c.firstDiffs.size() < 20) c.firstDiffs.push_back (i); }
+        }
+        for (size_t s = 0; s < (size_t) sections; ++s) c.map[s] = tot[s] ? (float) cnt[s] / (float) tot[s] : 0.0f;
+        return c;
+    }
+
+    // Hex-Ansicht einer Zeile (16 Bytes)
+    inline juce::String hexLine (const juce::MemoryBlock& m, juce::int64 offset)
+    {
+        juce::String hex, txt;
+        auto* d = static_cast<const unsigned char*> (m.getData());
+        for (int i = 0; i < 16; ++i)
+        {
+            auto p = offset + i;
+            if (p < (juce::int64) m.getSize()) { hex << juce::String::toHexString ((int) d[p]).paddedLeft ('0', 2) << ' '; txt << (juce::juce_wchar) (d[p] >= 32 && d[p] < 127 ? d[p] : '.'); }
+            else hex << "   ";
+            if (i == 7) hex << ' ';
+        }
+        return juce::String::toHexString ((juce::int64) offset).paddedLeft ('0', 8).toUpperCase() + "  " + hex.toUpperCase() + " " + txt;
+    }
+
+    // ------------------------------------------------------------------ Firmware-Archiv (FirmwareImportService)
+    struct ArchiveItem { juce::File file; juce::String device, original, sha256, version; juce::Time imported; };
+
+    inline juce::File firmwareDir (const Profile& p) { auto d = dir ("Firmware").getChildFile (p.firmwareFolder); d.createDirectory(); return d; }
+
+    // Importiert eine Datei in Firmware/<GERAET>/. Originale werden nie ueberschrieben (Name enthaelt Pruefsummen-Anfang)
+    // und schreibgeschuetzt abgelegt. Gibt eine Fehlermeldung zurueck oder leer.
+    inline juce::String importFirmware (const juce::File& src, const Profile& p, ArchiveItem* out = nullptr)
+    {
+        if (! src.existsAsFile()) return "Datei nicht gefunden";
+        if (src.getSize() == 0) return "Datei ist leer";
+        if (src.getSize() > 64 * 1024 * 1024) return u8 ("Datei größer als 64 MB – keine Electribe-Firmware bekannt, die so groß ist");
+        auto sha = sha256Of (src);
+        if (sha.isEmpty()) return "Datei nicht lesbar";
+        auto d = firmwareDir (p);
+        auto target = d.getChildFile (sha.substring (0, 12) + "_" + safeName (src.getFileName()));
+        if (target.existsAsFile())
+        {
+            if (sha256Of (target) == sha) return "schon im Archiv";
+            return "Namenskonflikt im Archiv";
+        }
+        if (! src.copyFileTo (target)) return "Kopieren fehlgeschlagen";
+        if (sha256Of (target) != sha) { target.deleteFile(); return u8 ("Kopie fehlerhaft (Prüfsumme weicht ab)"); }
+        target.setReadOnly (true);
+        auto a = analyse (target, p.id);
+        auto meta = std::make_unique<juce::DynamicObject>();
+        meta->setProperty ("device", p.id); meta->setProperty ("original", src.getFileName()); meta->setProperty ("sha256", sha);
+        meta->setProperty ("imported", juce::Time::getCurrentTime().toISO8601 (true));
+        meta->setProperty ("version", a.match ? a.match->version : juce::String());
+        meta->setProperty ("identification", a.identification);
+        writeAtomic (target.withFileExtension (target.getFileExtension() + ".meta.json"), juce::JSON::toString (juce::var (meta.release())));
+        log ("Firmware importiert: " + src.getFileName() + " -> " + p.id + " sha256 " + sha);
+        if (out) *out = { target, p.id, src.getFileName(), sha, a.match ? a.match->version : juce::String(), juce::Time::getCurrentTime() };
+        return {};
+    }
+
+    inline std::vector<ArchiveItem> archive (const Profile& p)
+    {
+        std::vector<ArchiveItem> r;
+        for (auto& f : firmwareDir (p).findChildFiles (juce::File::findFiles, false))
+        {
+            if (f.getFileName().endsWith (".meta.json")) continue;
+            auto m = juce::JSON::parse (f.withFileExtension (f.getFileExtension() + ".meta.json").loadFileAsString());
+            r.push_back ({ f, p.id, m["original"].toString().isNotEmpty() ? m["original"].toString() : f.getFileName(), m["sha256"].toString(), m["version"].toString(),
+                           juce::Time::fromISO8601 (m["imported"].toString()) });
+        }
+        std::sort (r.begin(), r.end(), [] (auto& a, auto& b) { return a.imported > b.imported; });
+        return r;
+    }
+    // Archiv pruefen: stimmt jede Datei noch mit ihrer gespeicherten Pruefsumme?
+    inline int verifyArchive (const Profile& p, juce::StringArray* problems = nullptr)
+    {
+        int bad = 0;
+        for (auto& it : archive (p))
+            if (it.sha256.isNotEmpty() && sha256Of (it.file) != it.sha256) { ++bad; if (problems) problems->add (it.original); }
+        return bad;
+    }
+    // Aus dem Archiv entfernen (nur auf Wunsch, landet im Papierkorb)
+    inline bool removeFromArchive (const ArchiveItem& it)
+    {
+        it.file.setReadOnly (false);
+        auto meta = it.file.withFileExtension (it.file.getFileExtension() + ".meta.json");
+        bool ok = it.file.moveToTrash() || it.file.deleteFile();
+        meta.moveToTrash() || meta.deleteFile();
+        log ("Aus Archiv entfernt: " + it.original);
+        return ok;
+    }
+
+    // ------------------------------------------------------------------ Projekte (ProjectService)
+    struct Project
+    {
+        juce::String name, device, firmwareVersion, notes;
+        juce::StringArray checklist;            // abgehakte Schritte des Installations-Assistenten
+        juce::Time created, modified;
+        juce::File folder;
+        bool valid() const { return folder != juce::File(); }
+    };
+    inline juce::File projectsDir() { return dir ("Projects"); }
+    inline const char* const* projectSubfolders() { static const char* s[] = { "graphics", "animations", "themes", "previews", "exports", nullptr }; return s; }
+
+    inline bool saveProject (Project& p)
+    {
+        if (! p.valid()) return false;
+        p.modified = juce::Time::getCurrentTime();
+        auto o = std::make_unique<juce::DynamicObject>();
+        o->setProperty ("format", "KORG CUSTOM LAB Project"); o->setProperty ("version", 1);
+        o->setProperty ("name", p.name); o->setProperty ("device", p.device); o->setProperty ("notes", p.notes);
+        o->setProperty ("created", p.created.toISO8601 (true)); o->setProperty ("modified", p.modified.toISO8601 (true));
+        juce::Array<juce::var> cl; for (auto& s : p.checklist) cl.add (s);
+        o->setProperty ("checklist", cl);
+        bool ok = writeAtomic (p.folder.getChildFile ("project.json"), juce::JSON::toString (juce::var (o.release())));
+        if (auto* pr = profile (p.device))
+        {
+            auto d = std::make_unique<juce::DynamicObject>();
+            d->setProperty ("id", pr->id); d->setProperty ("name", pr->name); d->setProperty ("variant", pr->variant);
+            ok = writeAtomic (p.folder.getChildFile ("device.json"), juce::JSON::toString (juce::var (d.release()))) && ok;
+        }
+        auto f = std::make_unique<juce::DynamicObject>();
+        f->setProperty ("version", p.firmwareVersion);
+        f->setProperty ("note", u8 ("Nur Verweis auf eine Version - Firmware-Dateien liegen getrennt im Archiv, nie im Projekt."));
+        ok = writeAtomic (p.folder.getChildFile ("firmware_reference.json"), juce::JSON::toString (juce::var (f.release()))) && ok;
+        return ok;
+    }
+    inline Project loadProject (const juce::File& folder)
+    {
+        Project p;
+        auto v = juce::JSON::parse (folder.getChildFile ("project.json").loadFileAsString());
+        if (! v.isObject() || v["format"].toString() != "KORG CUSTOM LAB Project") return p;
+        p.folder = folder; p.name = v["name"].toString(); p.device = v["device"].toString(); p.notes = v["notes"].toString();
+        p.created = juce::Time::fromISO8601 (v["created"].toString()); p.modified = juce::Time::fromISO8601 (v["modified"].toString());
+        if (auto* a = v["checklist"].getArray()) for (auto& s : *a) p.checklist.add (s.toString());
+        p.firmwareVersion = juce::JSON::parse (folder.getChildFile ("firmware_reference.json").loadFileAsString())["version"].toString();
+        if (profile (p.device) == nullptr) p.device = "esx1_sm";
+        return p;
+    }
+    inline juce::File uniqueProjectFolder (const juce::String& name)
+    {
+        auto base = safeName (name);
+        auto f = projectsDir().getChildFile (base);
+        for (int i = 2; f.exists(); ++i) f = projectsDir().getChildFile (base + " " + juce::String (i));
+        return f;
+    }
+    inline Project createProject (const juce::String& name, const juce::String& device)
+    {
+        Project p;
+        p.folder = uniqueProjectFolder (name);
+        if (! p.folder.createDirectory()) return {};
+        for (auto* s = projectSubfolders(); *s; ++s) p.folder.getChildFile (*s).createDirectory();
+        p.name = p.folder.getFileName(); p.device = profile (device) ? device : juce::String ("esx1_sm");
+        p.created = juce::Time::getCurrentTime();
+        saveProject (p);
+        log ("Projekt angelegt: " + p.name);
+        return p;
+    }
+    inline std::vector<Project> listProjects()
+    {
+        std::vector<Project> r;
+        for (auto& d : projectsDir().findChildFiles (juce::File::findDirectories, false))
+            if (auto p = loadProject (d); p.valid()) r.push_back (p);
+        std::sort (r.begin(), r.end(), [] (auto& a, auto& b) { return a.modified > b.modified; });
+        return r;
+    }
+    inline Project duplicateProject (const Project& p)
+    {
+        Project c;
+        auto f = uniqueProjectFolder (p.name + " Kopie");
+        if (! p.folder.copyDirectoryTo (f)) return c;
+        c = loadProject (f);
+        c.name = f.getFileName(); c.created = juce::Time::getCurrentTime();
+        saveProject (c);
+        log ("Projekt dupliziert: " + p.name + " -> " + c.name);
+        return c;
+    }
+    inline bool renameProject (Project& p, const juce::String& newName)
+    {
+        auto f = uniqueProjectFolder (newName);
+        if (! p.folder.moveFileTo (f)) return false;
+        log ("Projekt umbenannt: " + p.name + " -> " + f.getFileName());
+        p.folder = f; p.name = f.getFileName();
+        return saveProject (p);
+    }
+    inline bool deleteProject (const Project& p)
+    {
+        log ("Projekt in den Papierkorb: " + p.name);
+        return p.folder.moveToTrash() || p.folder.deleteRecursively();
+    }
+    // Export als .korglab (ZIP)
+    inline bool exportProject (const Project& p, const juce::File& target)
+    {
+        juce::ZipFile::Builder b;
+        for (auto& f : p.folder.findChildFiles (juce::File::findFiles, true))
+            b.addFile (f, 9, p.name + "/" + f.getRelativePathFrom (p.folder).replaceCharacter ('\\', '/'));
+        target.deleteFile();
+        juce::FileOutputStream out (target);
+        if (! out.openedOk()) return false;
+        bool ok = b.writeToStream (out, nullptr);
+        log ("Projekt exportiert: " + p.name + " -> " + target.getFullPathName());
+        return ok;
+    }
+    // Import aus .korglab: jeder Pfad wird geprueft (kein ../, keine absoluten Pfade), max. 200 MB
+    inline juce::String importProject (const juce::File& zipFile, Project* out = nullptr)
+    {
+        juce::ZipFile zip (zipFile);
+        if (zip.getNumEntries() == 0) return "Keine Projektdatei (ZIP leer oder defekt)";
+        juce::int64 total = 0;
+        juce::String top;
+        for (int i = 0; i < zip.getNumEntries(); ++i)
+        {
+            auto* e = zip.getEntry (i);
+            if (! isSafeArchivePath (e->filename)) return u8 ("Unsicherer Pfad im Archiv – abgebrochen: ") + e->filename;
+            total += e->uncompressedSize;
+            auto first = e->filename.upToFirstOccurrenceOf ("/", false, false);
+            if (top.isEmpty()) top = first; else if (first != top) return u8 ("Archiv enthält mehr als ein Projekt");
+        }
+        if (total > 200LL * 1024 * 1024) return u8 ("Archiv zu groß");
+        auto tmp = juce::File::createTempFile ("korglab");
+        tmp.createDirectory();
+        for (int i = 0; i < zip.getNumEntries(); ++i)
+        {
+            auto* e = zip.getEntry (i);
+            auto dest = tmp.getChildFile (e->filename);
+            if (! dest.isAChildOf (tmp)) { tmp.deleteRecursively(); return "Unsicherer Pfad"; }
+            if (e->filename.endsWith ("/")) { dest.createDirectory(); continue; }
+            dest.getParentDirectory().createDirectory();
+            std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
+            juce::FileOutputStream fo (dest);
+            if (in == nullptr || ! fo.openedOk()) { tmp.deleteRecursively(); return "Entpacken fehlgeschlagen"; }
+            fo.writeFromInputStream (*in, -1);
+        }
+        auto src = tmp.getChildFile (top);
+        auto p = loadProject (src);
+        if (! p.valid()) { tmp.deleteRecursively(); return u8 ("Kein gültiges KORG-CUSTOM-LAB-Projekt"); }
+        auto dest = uniqueProjectFolder (p.name);
+        bool ok = src.moveFileTo (dest) || (src.copyDirectoryTo (dest));
+        tmp.deleteRecursively();
+        if (! ok) return "Speichern fehlgeschlagen";
+        p = loadProject (dest); p.name = dest.getFileName(); saveProject (p);
+        log ("Projekt importiert: " + p.name);
+        if (out) *out = p;
+        return {};
+    }
+
+    // ------------------------------------------------------------------ Sicherungen (BackupService)
+    struct Backup { juce::File zip; juce::String label; juce::Time time; int files = 0; };
+    // Ordner (z. B. Inhalt deiner Speicherkarte) als ZIP mit Pruefsummen-Liste sichern
+    inline juce::String backupFolder (const juce::File& folder, const juce::String& label, Backup* out = nullptr, juce::int64 maxBytes = 4LL * 1024 * 1024 * 1024)
+    {
+        if (! folder.isDirectory()) return "Ordner nicht gefunden";
+        auto files = folder.findChildFiles (juce::File::findFiles, true);
+        juce::int64 total = 0; for (auto& f : files) total += f.getSize();
+        if (files.isEmpty()) return "Ordner ist leer";
+        if (total > maxBytes) return u8 ("Zu groß für eine Sicherung (über 4 GB)");
+        auto name = juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S_") + safeName (label);
+        auto zipF = dir ("Backups").getChildFile (name + ".zip");
+        juce::ZipFile::Builder b;
+        juce::String sums;
+        for (auto& f : files)
+        {
+            auto rel = f.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+            b.addFile (f, 6, rel);
+            sums << sha256Of (f) << "  " << rel << "\n";
+        }
+        auto sumFile = juce::File::createTempFile ("sha");
+        sumFile.replaceWithText (sums);
+        b.addFile (sumFile, 6, "_SHA256SUMS.txt");
+        juce::FileOutputStream out2 (zipF);
+        if (! out2.openedOk()) { sumFile.deleteFile(); return "Sicherung nicht schreibbar"; }
+        bool ok = b.writeToStream (out2, nullptr);
+        out2.flush();
+        sumFile.deleteFile();
+        if (! ok) return "Sicherung fehlgeschlagen";
+        log ("Sicherung: " + folder.getFullPathName() + " -> " + zipF.getFileName() + " (" + juce::String (files.size()) + " Dateien)");
+        if (out) *out = { zipF, label, juce::Time::getCurrentTime(), files.size() };
+        return {};
+    }
+    inline std::vector<Backup> listBackups()
+    {
+        std::vector<Backup> r;
+        for (auto& f : dir ("Backups").findChildFiles (juce::File::findFiles, false, "*.zip"))
+        {
+            juce::ZipFile z (f);
+            r.push_back ({ f, f.getFileNameWithoutExtension().substring (20).replaceCharacter ('_', ' '), f.getLastModificationTime(), juce::jmax (0, z.getNumEntries() - 1) });
+        }
+        std::sort (r.begin(), r.end(), [] (auto& a, auto& b) { return a.time > b.time; });
+        return r;
+    }
+    // Sicherung pruefen: jede Datei gegen die mitgesicherte SHA-256-Liste
+    inline juce::String verifyBackup (const juce::File& zipF, int* okCount = nullptr)
+    {
+        juce::ZipFile z (zipF);
+        auto idx = z.getIndexOfFileName ("_SHA256SUMS.txt");
+        if (idx < 0) return u8 ("Keine Prüfsummen-Liste in der Sicherung");
+        std::unique_ptr<juce::InputStream> s (z.createStreamForEntry (idx));
+        auto lines = juce::StringArray::fromLines (s ? s->readEntireStreamAsString() : juce::String());
+        int good = 0, bad = 0;
+        for (auto& l : lines)
+        {
+            if (l.trim().isEmpty()) continue;
+            auto sum = l.upToFirstOccurrenceOf ("  ", false, false), rel = l.fromFirstOccurrenceOf ("  ", false, false);
+            auto i = z.getIndexOfFileName (rel);
+            if (i < 0) { ++bad; continue; }
+            std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i));
+            juce::MemoryBlock m; if (in) in->readIntoMemoryBlock (m);
+            if (juce::SHA256 (m).toHexString().toLowerCase() == sum) ++good; else ++bad;
+        }
+        if (okCount) *okCount = good;
+        return bad == 0 ? juce::String() : juce::String (bad) + u8 (" Datei(en) fehlen oder sind beschädigt");
+    }
+}

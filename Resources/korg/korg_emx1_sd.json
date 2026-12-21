@@ -1,0 +1,51 @@
+{
+ "id": "emx1_sd",
+ "manufacturer": "KORG",
+ "name": "Electribe EMX-1SD",
+ "officialName": "ELECTRIBE·MX-SD (EMX-1SD)",
+ "modelId": "EMX-1SD",
+ "generation": "Electribe MX/SX – SD-Neuauflage (2010)",
+ "variant": "SD-Karte",
+ "firmwareFolder": "EMX1_SD",
+ "storage": {
+  "text": "SD-Karte; laut Testbericht bis 32 GB (SDHC). Das offizielle EMX-1SD-Addendum ist verlinkt, aber noch nicht ausgewertet.",
+  "status": "VERIFIED_COMMUNITY",
+  "source": "https://www.musicradar.com/reviews/tech/korg-electribe-esx-1-sd-emx-1-sd-278116",
+  "sourceTitle": "MusicRadar-Test ESX-1SD/EMX-1SD",
+  "verified": "2026-12-22"
+ },
+ "fileFormats": [],
+ "identify": [
+  {
+   "text": "SD-Schacht statt SmartMedia. Eigenes Gerät – nichts der SmartMedia-EMX-1 übernehmen.",
+   "status": "VERIFIED_COMMUNITY",
+   "source": "https://www.musicradar.com/reviews/tech/korg-electribe-esx-1-sd-emx-1-sd-278116",
+   "sourceTitle": "MusicRadar-Test",
+   "verified": "2026-12-22"
+  }
+ ],
+ "update": {
+  "status": "UNKNOWN",
+  "summary": "Kein System-Updater für die EMX-1SD bei KORG gefunden.",
+  "steps": []
+ },
+ "recovery": {
+  "status": "UNKNOWN",
+  "summary": "Kein belegter Rettungsweg."
+ },
+ "limitations": [],
+ "docs": [
+  {
+   "title": "EMX1 Electribe SD Addendum",
+   "url": "https://www.korg.com/us/support/download/manual/1/99/1885/",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  },
+  {
+   "title": "MusicRadar-Test ESX-1SD und EMX-1SD",
+   "url": "https://www.musicradar.com/reviews/tech/korg-electribe-esx-1-sd-emx-1-sd-278116",
+   "status": "VERIFIED_COMMUNITY",
+   "verified": "2026-12-22"
+  }
+ ]
+}

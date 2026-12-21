@@ -1,0 +1,90 @@
+{
+ "id": "electribe2",
+ "manufacturer": "KORG",
+ "name": "electribe (E2)",
+ "officialName": "electribe (Music Production Station)",
+ "modelId": "electribe",
+ "generation": "electribe 2 (2014)",
+ "variant": "Synth (ohne Sampling)",
+ "firmwareFolder": "E2",
+ "storage": {
+  "text": "Speicherkarte des electribe; für Updates: Computer mit Kartenleser.",
+  "status": "VERIFIED_OFFICIAL",
+  "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+  "sourceTitle": "KORG Download: electribe System Updater",
+  "verified": "2026-12-22"
+ },
+ "fileFormats": [
+  {
+   "text": "System-Updates als ZIP von KORG (z. B. electribe_system_v202.zip) mit Anleitung im Archiv.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "sourceTitle": "KORG Download",
+   "verified": "2026-12-22"
+  }
+ ],
+ "identify": [
+  {
+   "text": "electribe (ohne „sampler“). Updates des electribe sampler sind andere Dateien – nicht mischen.",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "sourceTitle": "KORG Download",
+   "verified": "2026-12-22"
+  }
+ ],
+ "update": {
+  "status": "VERIFIED_OFFICIAL",
+  "summary": "Offizielle Version 2.02. Wer 1.18 oder älter hat, muss zuerst auf 1.19 und dann auf 2.02.",
+  "steps": [
+   {
+    "title": "Voraussetzungen",
+    "text": "Vom electribe unterstützte Speicherkarte, Computer mit Kartenleser, Netzteil KA350 oder sechs AA-Batterien.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Reihenfolge",
+    "text": "Version 1.18 oder älter: erst 1.19 installieren, danach 2.02.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/367/3218/",
+    "sourceTitle": "KORG Download 1.19"
+   },
+   {
+    "title": "Datei holen",
+    "text": "ZIP bei KORG laden und entpacken; darin liegt die Anleitung.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Ablauf am Gerät",
+    "text": "Steht im Dokument im ZIP – hier nicht hinterlegt, weil noch nicht geprüft.",
+    "status": "UNKNOWN",
+    "source": "",
+    "sourceTitle": ""
+   }
+  ]
+ },
+ "recovery": {
+  "status": "UNKNOWN",
+  "summary": "Kein belegter Rettungsweg für ein Gerät, das nicht mehr startet."
+ },
+ "limitations": [
+  {
+   "text": "2.02 brachte Pattern-Chain, Undo und die Anzeige des Originalwerts.",
+   "status": "VERIFIED_COMMUNITY",
+   "source": "https://synthtopia.com/content/2016/07/21/korg-electribes-get-free-os-update-new-colors",
+   "sourceTitle": "Synthtopia",
+   "verified": "2026-12-22"
+  }
+ ],
+ "docs": [
+  {
+   "title": "electribe System Updater (2.02 und ältere)",
+   "url": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  }
+ ]
+}

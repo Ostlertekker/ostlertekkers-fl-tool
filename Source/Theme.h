@@ -20,7 +20,7 @@ namespace Theme
 
     // Kleine Symbole fuer die Seitenleiste (wie in den macOS-Systemeinstellungen):
     // weisses Zeichen auf farbigem, abgerundetem Quadrat
-    enum class Symbol { home, display, palette, sliders, layers, update, kick };
+    enum class Symbol { home, display, palette, sliders, layers, update, kick, chip };
 
     inline void drawSymbol (juce::Graphics& g, Symbol s, juce::Rectangle<float> r, juce::Colour tile)
     {
@@ -78,6 +78,16 @@ namespace Theme
             case Symbol::kick:                              // Bassdrum von vorn
                 g.drawEllipse (c.reduced (u * 0.04f), u * 0.11f);
                 g.fillEllipse (c.reduced (u * 0.3f));
+                break;
+            case Symbol::chip:                              // Chip mit Beinchen (Firmware)
+                g.drawRoundedRectangle (c.reduced (u * 0.2f), u * 0.08f, u * 0.1f);
+                for (int i = 0; i < 3; ++i)
+                {
+                    float t = c.getY() + u * (0.32f + 0.18f * (float) i), l = c.getX() + u * (0.32f + 0.18f * (float) i);
+                    g.fillRect (c.getX(), t - u * 0.03f, u * 0.18f, u * 0.06f); g.fillRect (c.getRight() - u * 0.18f, t - u * 0.03f, u * 0.18f, u * 0.06f);
+                    g.fillRect (l - u * 0.03f, c.getY(), u * 0.06f, u * 0.18f); g.fillRect (l - u * 0.03f, c.getBottom() - u * 0.18f, u * 0.06f, u * 0.18f);
+                }
+                g.fillRect (c.reduced (u * 0.38f));
                 break;
             case Symbol::update:
                 g.drawEllipse (c.reduced (u * 0.04f), u * 0.11f);

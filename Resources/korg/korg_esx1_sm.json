@@ -1,0 +1,96 @@
+{
+ "id": "esx1_sm",
+ "manufacturer": "KORG",
+ "name": "Electribe ESX-1",
+ "officialName": "ELECTRIBE·SX (ESX-1)",
+ "modelId": "ESX-1",
+ "generation": "Electribe MX/SX (2003)",
+ "variant": "SmartMedia",
+ "firmwareFolder": "ESX1_SM",
+ "storage": {
+  "text": "SmartMedia-Karte. Für Betriebssystem-Updates braucht man einen SmartMedia-Leser/-Schreiber am Computer.",
+  "status": "VERIFIED_OFFICIAL",
+  "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+  "sourceTitle": "KORG Download: ELECTRIBE-SX System Updater",
+  "verified": "2026-12-22"
+ },
+ "fileFormats": [
+  {
+   "text": "Betriebssystem-Update: ZIP-Archiv von KORG (ESX_V102.zip) mit PDF-Anleitung, Versionsgeschichte und Addendum",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+   "sourceTitle": "KORG Download: ELECTRIBE-SX System Updater",
+   "verified": "2026-12-22"
+  }
+ ],
+ "identify": [
+  {
+   "text": "SmartMedia-Schacht = dieses Profil. Hat dein Gerät einen SD-Schacht, ist es eine ESX-1SD (eigenes Profil).",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://libble.de/korg-esx-1sd/p/423579/?page=0002",
+   "sourceTitle": "ELECTRIBE·SX-SD Addendum (KORG)",
+   "verified": "2026-12-22"
+  }
+ ],
+ "update": {
+  "status": "VERIFIED_OFFICIAL",
+  "summary": "Offizielles Betriebssystem-Update 1.02 über SmartMedia. Die genauen Tastenschritte stehen in der PDF im offiziellen ZIP – das Lab erfindet sie nicht nach.",
+  "steps": [
+   {
+    "title": "Voraussetzungen",
+    "text": "SmartMedia-Karte und ein SmartMedia-Leser/-Schreiber am Computer.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Datei holen",
+    "text": "ESX_V102.zip direkt bei KORG laden (Mac/Win, 5,9 MB) und entpacken.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+    "sourceTitle": "KORG Download"
+   },
+   {
+    "title": "Ablauf am Gerät",
+    "text": "Steht in der PDF-Anleitung im ZIP. Bitte genau danach vorgehen – hier nicht hinterlegt, weil noch nicht geprüft.",
+    "status": "UNKNOWN",
+    "source": "",
+    "sourceTitle": ""
+   }
+  ]
+ },
+ "recovery": {
+  "status": "UNKNOWN",
+  "summary": "Ein offizieller Rettungsweg für eine ESX-1, die nicht mehr startet, ist hier nicht belegt. Nutzerdaten (Patterns/Samples) vorher auf SmartMedia sichern."
+ },
+ "limitations": [
+  {
+   "text": "Version 1.01 brachte die Funktion „Play Level“ (Sample-Wiedergabe +12 dB).",
+   "status": "VERIFIED_OFFICIAL",
+   "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+   "sourceTitle": "KORG Download: Release Notes",
+   "verified": "2026-12-22"
+  },
+  {
+   "text": "Community-Firmware NewTribe-SX existiert (inoffiziell, nicht von KORG). Nutzung auf eigenes Risiko.",
+   "status": "EXPERIMENTAL",
+   "source": "https://github.com/vxdy/NewTribe-SX",
+   "sourceTitle": "NewTribe-SX (GitHub)",
+   "verified": "2026-12-22"
+  }
+ ],
+ "docs": [
+  {
+   "title": "ELECTRIBE-SX System Updater 1.02 (Download + Release Notes)",
+   "url": "https://www.korg.com/us/support/download/software/1/104/3320/",
+   "status": "VERIFIED_OFFICIAL",
+   "verified": "2026-12-22"
+  },
+  {
+   "title": "NewTribe-SX (Community-Firmware)",
+   "url": "https://github.com/vxdy/NewTribe-SX",
+   "status": "EXPERIMENTAL",
+   "verified": "2026-12-22"
+  }
+ ]
+}

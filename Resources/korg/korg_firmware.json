@@ -1,0 +1,127 @@
+{
+ "format": "KORG CUSTOM LAB Firmware DB",
+ "version": 1,
+ "verified": "2026-12-22",
+ "firmware": [
+  {
+   "device": "esx1_sm",
+   "version": "1.02",
+   "date": "2015-01-01 (Datum der Download-Seite)",
+   "fileName": "ESX_V102.zip",
+   "sizeKB": 6041.6,
+   "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": "Behebt einige Fehler. ZIP enthält PDF-Anleitung, Versionsgeschichte, Addendum."
+  },
+  {
+   "device": "esx1_sm",
+   "version": "1.01",
+   "date": "",
+   "fileName": "ESX_V101.zip",
+   "sizeKB": 5939.2,
+   "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": "Neu: Play Level (+12 dB)."
+  },
+  {
+   "device": "electribe2",
+   "version": "2.02",
+   "date": "2016-07-21",
+   "fileName": "electribe_system_v202.zip",
+   "sizeKB": 763.9,
+   "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": "Ab 1.19 installierbar."
+  },
+  {
+   "device": "electribe2",
+   "version": "1.19",
+   "date": "2016-07-21",
+   "fileName": "electribe_system_v119.zip",
+   "sizeKB": 737.0,
+   "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": ""
+  },
+  {
+   "device": "electribe2",
+   "version": "1.18",
+   "date": "",
+   "fileName": "electribe_system_v118.zip",
+   "sizeKB": 741.0,
+   "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": ""
+  },
+  {
+   "device": "electribe2",
+   "version": "1.17",
+   "date": "",
+   "fileName": "electribe_1_17_update.zip",
+   "sizeKB": 814.3,
+   "source": "https://www.korg.com/us/support/download/software/0/367/2578",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": ""
+  },
+  {
+   "device": "electribe2_sampler",
+   "version": "2.02",
+   "date": "2016-07-21",
+   "fileName": "electribe_sampler_system_v202.zip",
+   "sizeKB": 815.3,
+   "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": "Ab 1.16 installierbar."
+  },
+  {
+   "device": "electribe2_sampler",
+   "version": "1.16",
+   "date": "",
+   "fileName": "electribe_sampler_system_v116.zip",
+   "sizeKB": 783.1,
+   "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": ""
+  },
+  {
+   "device": "electribe2_sampler",
+   "version": "1.15",
+   "date": "",
+   "fileName": "electribe_sampler_system_v115.zip",
+   "sizeKB": 782.9,
+   "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": ""
+  },
+  {
+   "device": "electribe2_sampler",
+   "version": "1.14",
+   "date": "",
+   "fileName": "electribe_sampler_1_14_update.zip",
+   "sizeKB": 856.1,
+   "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+   "status": "VERIFIED_OFFICIAL",
+   "sha256": "",
+   "format": "ZIP (Mac/Win)",
+   "notes": ""
+  }
+ ]
+}

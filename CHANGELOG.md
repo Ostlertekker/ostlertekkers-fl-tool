@@ -2,6 +2,27 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.45 – KORG CUSTOM LAB (Stufe 1, 2, 5, 6)
+Neuer Bereich in der Seitenleiste unter „Über FL“. Unabhängiges Tool, kein KORG-Produkt.
+- **Sechs getrennte Geräteprofile** (eigene JSON-Datei je Gerät): ESX-1, ESX-1SD, EMX-1, EMX-1SD, electribe (E2),
+  electribe sampler (ES2). Jede Angabe hat Status (offiziell / Community / experimentell / unbekannt) und Quelle.
+- **Firmware-Zentrum:** nur belegte Versionen von korg.com – ESX-1 1.02 und 1.01, electribe 2.02/1.19/1.18/1.17,
+  electribe sampler 2.02/1.16/1.15/1.14, mit Dateiname, Größe und Update-Reihenfolge. Für ESX-1SD, EMX-1 und EMX-1SD
+  wurde kein offizieller Updater gefunden – dort steht „unbekannt“, nichts erfunden. KORG hat keine Prüfsummen veröffentlicht.
+  Lokales Archiv: eigene Dateien importieren (SHA-256, schreibgeschützt, nie überschrieben, Prüfung, Metadaten-Export).
+  Es werden keine KORG-Dateien mitgeliefert.
+- **Analyse:** Dateiart, SHA-256, Entropie, ZIP-Inhalt (ohne Entpacken, warnt bei unsicheren Pfaden), Textstellen,
+  Hex-Ansicht, Dateivergleich mit Abweichungs-Karte, Bericht speichern. Warnt, wenn eine Datei zu einem anderen Gerät gehört.
+- **Installations-Assistent** je Gerät mit Checkliste im Projekt. Vorbereitung ist gesperrt, wenn kein offizieller Ablauf
+  belegt ist. Das Lab startet nie selbst ein Update und kopiert nichts auf Karten.
+- **Sicherung & Recovery:** Karten-Ordner als ZIP mit SHA-256-Liste sichern und prüfen; Recovery Center trennt
+  Nutzerdaten / Projektdaten / Firmware / Gerät startet nicht.
+- **Dokumentation** (durchsuchbar, offline), **Projekte** (anlegen, öffnen, duplizieren, umbenennen, löschen,
+  Export/Import als .korglab mit Schutz vor Path Traversal, automatisches Speichern), Warnhinweis vor riskanten Schritten, Protokoll.
+- Noch nicht enthalten: Visual Customizer, Startbildschirm-Designer, Animation Studio, Grafik-Editor, Theme- und Patch-Manager.
+- Getestet (automatisch, 17 Prüfungen): Profile/Quellen, Datenbank, Import/Archiv, Erkennung, Vergleich, Projekte inkl.
+  bösartigem Archiv, Sicherung mit Prüfsummen, Seite mit allen Reitern. Nicht mit echten KORG-Dateien oder Geräten getestet.
+
 ## 2.0.44 – ESX-1 Kick Builder: Frequenzen in Hz
 - **PITCH zeigt den Ton in Hz** (z. B. „+5 · 70,1 Hz“). Doppelklick auf die Zahl und eine Frequenz eintippen
   („55“, „55 Hz“) – der Builder stellt den nächsten ESX-Schritt ein. „+5“ / „-12“ setzt weiter den ESX-Wert direkt.
