@@ -1,6 +1,7 @@
 #include <set>
 #if defined(__unix__) || defined(__APPLE__)
  #include <unistd.h>
+#include <sys/socket.h>
 #endif
 // Automatische Tests fuer OstlerTekkers FL Tool (laufen in GitHub Actions unter Linux).
 // Start:  OstlerTekkersFLToolTests   -> Rueckgabewert 0 = alles bestanden
@@ -1508,7 +1509,18 @@ struct MiniHttp : juce::Thread
                 req += juce::String (juce::CharPointer_UTF8 (buf), (size_t) n);
             }
             auto path = req.fromFirstOccurrenceOf ("GET ", false, false).upToFirstOccurrenceOf (" ", false, false);
-            auto send = [&] (const juce::String& h, const void* d, size_t len) { c->write (h.toRawUTF8(), (int) h.getNumBytesAsUTF8()); if (len) c->write (d, (int) len); };
+            auto writeAll = [&] (const void* d, size_t len)        // write() darf weniger schreiben als verlangt
+            {
+                auto* p = static_cast<const char*> (d);
+                while (len > 0)
+                {
+                    if (c->waitUntilReady (false, 2000) <= 0) return;
+                    int n = c->write (p, (int) juce::jmin<size_t> (len, 65536));
+                    if (n <= 0) return;
+                    p += n; len -= (size_t) n;
+                }
+            };
+            auto send = [&] (const juce::String& h, const void* d, size_t len) { writeAll (h.toRawUTF8(), h.getNumBytesAsUTF8()); if (len) writeAll (d, len); };
             if (path == "/cut.zip")
             {
                 auto& m = files["/ok.zip"];
@@ -1521,6 +1533,10 @@ struct MiniHttp : juce::Thread
                 send ("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: " + juce::String ((int) m.getSize()) + "\r\nConnection: close\r\n\r\n", m.getData(), m.getSize());
             }
             else { juce::String b ("nicht da"); send ("HTTP/1.1 404 Not Found\r\nContent-Length: 8\r\nConnection: close\r\n\r\n", b.toRawUTF8(), 8); }
+           #if ! JUCE_WINDOWS
+            ::shutdown (c->getRawSocketHandle(), SHUT_WR);           // sauber beenden: erst alles zustellen, dann schliessen
+            for (int guard = 0; guard < 50; ++guard) { if (c->waitUntilReady (true, 100) <= 0) continue; char tmp[512]; if (c->read (tmp, sizeof (tmp), false) <= 0) break; }
+           #endif
             c->close();
         }
     }
