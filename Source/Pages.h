@@ -731,6 +731,35 @@ public:
     }
 
     void refresh() { start.refresh(); }
+    // Pruefmodus (--audit-shots <ordner>): jede Seite als Bild, dazu der ganze Inhalt jeder Seite (gescrollt)
+    int numPages() const { return (int) pages.size(); }
+    void auditShot (int index, const juce::File& dir)
+    {
+        show (index);
+        auto save = [&dir] (const juce::Image& img, const juce::String& name)
+        {
+            auto f = dir.getChildFile (name); f.deleteFile();
+            juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
+        };
+        auto num = juce::String (index).paddedLeft ('0', 2);
+        save (createComponentSnapshot (getLocalBounds()), num + "_seite.png");
+        std::function<juce::Viewport* (juce::Component&)> findViewport = [&] (juce::Component& c) -> juce::Viewport*
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (! ch->isVisible()) continue;
+                if (auto* v = dynamic_cast<juce::Viewport*> (ch); v != nullptr && v->getViewedComponent() != nullptr && v->getWidth() > 300) return v;
+                if (auto* r = findViewport (*ch)) return r;
+            }
+            return nullptr;
+        };
+        if (auto* v = findViewport (*pages[(size_t) index]))
+        {
+            auto* inner = v->getViewedComponent();
+            if (inner->getHeight() > v->getHeight() && inner->getHeight() < 20000)
+                save (inner->createComponentSnapshot (inner->getLocalBounds()), num + "_inhalt.png");
+        }
+    }
     void importSetupFile (const juce::File& f) { show (0); start.importFile (f); }
 
     void show (int index)

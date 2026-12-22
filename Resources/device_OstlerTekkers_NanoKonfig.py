@@ -1841,7 +1841,9 @@ def run_cc_function(code, value):
     if not number.isdigit():
         return False
     n = int(number)
-    v = value / 127.0
+    if n < 1 and kind in ("CHVOL", "CHPAN"):
+        return False
+    v = max(0.0, min(1.0, value / 127.0))
     if kind == "MXVOL":
         fl_try(lambda: mixer.setTrackVolume(n, v * 1.0))
     elif kind == "MXPAN":

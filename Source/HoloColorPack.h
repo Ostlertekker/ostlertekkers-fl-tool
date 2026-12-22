@@ -34,7 +34,7 @@ public:
         assignBtn.setButtonText ("Zuweisen");
         comboToTheme.setButtonText (juce::String::fromUTF8 ("Kombination → Theme-Farben"));
         clearCombo.setButtonText ("Kombination leeren");
-        exportBtn.setButtonText ("Exportieren …");
+        exportBtn.setButtonText (juce::String::fromUTF8 ("Exportieren …"));
         copyHex.onClick = [this] { if (sel >= 0) { juce::SystemClipboard::copyTextToClipboard (Holo::hexOf (Holo::library()[(size_t) sel])); flash ("HEX kopiert"); } };
         copyRgb.onClick = [this] { if (sel >= 0) { juce::SystemClipboard::copyTextToClipboard (Holo::rgbOf (Holo::library()[(size_t) sel])); flash ("RGB kopiert"); } };
         fav.onClick = [this] { toggleFavourite (sel); };

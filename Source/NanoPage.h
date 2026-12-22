@@ -246,7 +246,7 @@ public:
                                    : state == Nano::InstallState::outdated ? de ("Eine ältere Version ist installiert.")
                                    : de ("Installiert und aktuell. In FL unter MIDI-Einstellungen beim nanoKONTROL2 „OstlerTekkers NanoKonfig“ wählen."));
         chaseSumRow->setDescription (settings.nano.chase.isNotEmpty()
-                                         ? chaseName() + "  ·  " + (settings.nano.chaseWhenStopped ? de ("bei Stop") : de ("nicht bei Stop"))
+                                         ? chaseName() + juce::String::fromUTF8 ("  ·  ") + (settings.nano.chaseWhenStopped ? de ("bei Stop") : de ("nicht bei Stop"))
                                                + ", " + (settings.nano.chaseWhenPlaying ? de ("beim Spielen") : de ("nicht beim Spielen"))
                                          : de ("Aus"));
         studioSumRow->setDescription (studioSummary());
@@ -255,7 +255,7 @@ public:
             int used = 0; for (int i = 0; i < q.length; ++i) used += q.steps[(size_t) i] != 0 ? 1 : 0;
             bool isSeq = settings.nano.chase.equalsIgnoreCase ("SEQ");
             seqSumRow->setDescription (juce::String (q.length) + " Schritte, " + juce::String (used) + de (" mit Licht  ·  ")
-                                       + (q.loop ? "Schleife" : "einmal") + "  —  "
+                                       + (q.loop ? "Schleife" : "einmal") + juce::String::fromUTF8 ("  —  ")
                                        + (isSeq ? (settings.nano.chaseWhenStopped && settings.nano.chaseWhenPlaying ? de ("läuft bei Stop und beim Spielen")
                                                    : settings.nano.chaseWhenPlaying ? de ("läuft beim Spielen") : settings.nano.chaseWhenStopped ? de ("läuft bei Stop") : de ("aktiv, aber Lauflicht aus"))
                                                 : de ("nicht in Verwendung")));
@@ -289,8 +289,8 @@ public:
                                  ? (settings.nano.chaseWhenStopped && settings.nano.chaseWhenPlaying ? de ("läuft bei Stop und beim Spielen")
                                     : settings.nano.chaseWhenStopped ? de ("läuft bei Stop") : settings.nano.chaseWhenPlaying ? de ("läuft beim Spielen") : de ("aktiv, aber Lauflicht aus"))
                                  : de ("nicht in Verwendung");
-        return fx + "  ·  " + (sc.fx == "CUSTOM" ? juce::String ((int) sc.frames.size()) + (sc.frames.size() == 1 ? " Bild" : " Bilder") : juce::String (n) + " LEDs")
-               + "  ·  " + rate + "  ·  " + dir + "  —  " + where;
+        return fx + juce::String::fromUTF8 ("  ·  ") + (sc.fx == "CUSTOM" ? juce::String ((int) sc.frames.size()) + (sc.frames.size() == 1 ? " Bild" : " Bilder") : juce::String (n) + " LEDs")
+               + juce::String::fromUTF8 ("  ·  ") + rate + juce::String::fromUTF8 ("  ·  ") + dir + juce::String::fromUTF8 ("  —  ") + where;
     }
 
     // ================================================================== Lichtstudio
@@ -691,7 +691,7 @@ public:
                           : live == NanoLive::Status::paused ? de ("FL läuft: dort steuert der Song den Sequencer („Auf der nano“ zeigt ihn).")
                           : de ("Simulation – nur hier im Tool. Für das echte Gerät in der Übersicht „Live auf der nano zeigen“ einschalten.");
         juce::String state = seqState == SeqState::playing ? de ("Läuft") : seqState == SeqState::paused ? de ("Pausiert") : de ("Gestoppt");
-        seqPlayRow->setDescription (state + "  ·  " + mode);
+        seqPlayRow->setDescription (state + juce::String::fromUTF8 ("  ·  ") + mode);
         seqPauseBtn.setEnabled (seqState == SeqState::playing);
         seqStopBtn.setEnabled (seqState != SeqState::stopped);
         relayout();

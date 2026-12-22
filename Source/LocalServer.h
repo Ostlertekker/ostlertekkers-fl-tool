@@ -39,6 +39,7 @@ public:
         signalThreadShouldExit();
         if (listener) listener->close();
         stopThread (2000);
+        listener.reset();                                   // Socket freigeben (nicht erst beim Programmende)
         port = 0;
     }
 

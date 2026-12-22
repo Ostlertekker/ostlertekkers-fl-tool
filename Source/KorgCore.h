@@ -804,7 +804,7 @@ namespace Korg
             if (total > limit) { cleanup(); fail (u8 ("Datei größer als 64 MB – abgebrochen")); return; }
             {
                 juce::FileOutputStream out (tmp);
-                if (! out.openedOk()) { cleanup(); fail ("Speichern nicht möglich"); return; }
+                if (! out.openedOk()) { cleanup(); fail (u8 ("Speichern nicht möglich")); return; }
                 juce::HeapBlock<char> buf (65536);
                 juce::int64 got = 0;
                 for (;;)

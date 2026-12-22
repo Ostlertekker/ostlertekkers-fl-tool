@@ -83,7 +83,7 @@ public:
         if (view == View::outro) return Lang::tr (de ("Beim Schließen von FL: wie ein alter Fernseher"));
         auto what = functionText ? functionText (focusIndex) : juce::String();
         if (view == View::button && focusIndex >= 30) return buttonName (focusIndex) + ": " + what;
-        if (view == View::button && focusIndex >= 0) return buttonName (focusIndex) + ": " + what + "   ·   "
+        if (view == View::button && focusIndex >= 0) return buttonName (focusIndex) + ": " + what + juce::String::fromUTF8 ("   ·   ")
                                                         + Lang::tr ("Licht") + ": " + Lang::tr (modeText (modeOf (focusIndex)));
         auto c = settings.chase.toUpperCase();
         if (c == "GAMING") return "Lauflicht: Gaming (Regen, Sternschnuppen, Wellen, Snake, Auge)";

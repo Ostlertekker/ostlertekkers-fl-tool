@@ -1337,7 +1337,7 @@ static NanoMidiTests nanoMidiTests;
 struct MiniHttp : juce::Thread
 {
     MiniHttp() : juce::Thread ("MiniHttp") {}
-    ~MiniHttp() override { signalThreadShouldExit(); sock.close(); stopThread (3000); }
+    ~MiniHttp() override { signalThreadShouldExit(); sock.close(); stopThread (10000); }
     int start() { for (int p = 47110; p < 47160; ++p) if (sock.createListener (p, "127.0.0.1")) { port = p; startThread(); return p; } return 0; }
     std::map<juce::String, juce::MemoryBlock> files;
     int hits = 0;

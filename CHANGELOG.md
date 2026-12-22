@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.51 – Großer Fehler-Check vor Weihnachten
+Das ganze Tool wurde geprüft: strenger Compiler-Check, Speicherfehler-Prüfung (AddressSanitizer/UBSan) über alle Tests,
+KICK-PRO-Klangengine (2.319 Prüfungen) mit Speicherprüfung, alle Seiten als Bild kontrolliert, FL-Skript geprüft.
+Gefunden und behoben:
+- Falsche Sonderzeichen: „Exportieren …“ (Holo-Farben), „Exportiere …“ und „Abgebrochen –“ (KICK PRO Export Center) und eine
+  Fehlermeldung beim Firmware-Download zeigten Zeichensalat statt „…“, „–“ bzw. „ö“.
+- KORG Custom Lab: eigene Gerätefotos werden nicht mehr bei jedem Klick neu von der Platte geladen (große Fotos machten die Seite
+  träge); Vorschaubilder der Geräteleiste werden einmal berechnet; dasselbe Foto erneut zu wählen löscht es nicht mehr.
+- Interner Web-Server (für animierte Hintergründe) gibt seinen Netzwerk-Anschluss beim Beenden sauber frei.
+- NanoKonfig (FL-Skript): Regler-Funktion „Kanal-Lautstärke/Panorama“ ignoriert ungültige Kanalnummern statt einen Fehler zu
+  versuchen; Werte werden sicher auf 0–100 % begrenzt. Das Skript wird beim nächsten Start automatisch erneuert.
+- Neuer Prüfmodus für die automatische Kontrolle aller Seiten (`--audit-shots <ordner>`).
+- Keine Speicherfehler im eigenen Code gefunden (die einzigen Meldungen kamen aus dem JPEG-Leser von JUCE und sind harmlos).
+
 ## 2.0.50 – KORG Custom Lab neu: echte Geräte, einfach wie bei Apple
 - **Echte Fotos statt Schema-Zeichnungen:** ESX-1, EMX-1, electribe und electribe sampler als richtige Fotos (frei lizenziert
   von Wikimedia Commons, Urheber werden im Tool und in THIRD_PARTY_NOTICES.md genannt). Die SD-Versionen zeigen das Foto der

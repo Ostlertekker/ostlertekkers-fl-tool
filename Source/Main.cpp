@@ -42,6 +42,18 @@ public:
             content->importSetupFile (f);
         if (commandLine.contains ("--splash-test"))
             showSplash (false);
+        // Pruefmodus: alle Seiten als Bilder speichern und beenden (fuer die automatische Kontrolle)
+        {
+            auto args = juce::StringArray::fromTokens (commandLine, true);
+            int i = args.indexOf ("--audit-shots");
+            if (i >= 0 && i + 1 < args.size() && content != nullptr)
+            {
+                auto dir = juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted());
+                dir.createDirectory();
+                auditor.dir = dir; auditor.app = this;
+                auditor.startTimer (1500);
+            }
+        }
     }
 
     void shutdown() override
@@ -186,10 +198,23 @@ private:
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<AppSettings> settings;
     std::unique_ptr<MainWindow> window;
+    struct Auditor : juce::Timer
+    {
+        juce::File dir; int page = 0; FLToolApplication* app = nullptr;
+        void timerCallback() override;
+    } auditor;
     MainComponent* content = nullptr;                  // gehoert dem Fenster
     std::unique_ptr<SplashWindow> splash;
     std::unique_ptr<StartSound> bootSound;
     std::unique_ptr<OverlayController> overlay;
 };
+
+inline void FLToolApplication::Auditor::timerCallback()
+{
+    stopTimer();
+    if (app == nullptr || app->content == nullptr || page >= app->content->numPages()) { if (app) app->quit(); return; }
+    app->content->auditShot (page++, dir);
+    startTimer (700);
+}
 
 START_JUCE_APPLICATION (FLToolApplication)

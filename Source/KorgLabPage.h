@@ -178,9 +178,37 @@ namespace KorgPhoto
     }
     inline juce::Image load (const juce::String& id)
     {
+        // eigenes Foto nur neu laden, wenn sich die Datei geaendert hat (grosse Fotos nicht bei jedem Klick dekodieren)
+        struct Cached { juce::File file; juce::Time time; juce::int64 size = 0; juce::Image img; };
+        static std::map<juce::String, Cached> cache;
         if (auto f = customFile (id); f.existsAsFile())
-            if (auto img = juce::ImageFileFormat::loadFrom (f); img.isValid()) return img;
+        {
+            auto& c = cache[id];
+            if (c.file != f || c.time != f.getLastModificationTime() || c.size != f.getSize() || ! c.img.isValid())
+            {
+                c.file = f; c.time = f.getLastModificationTime(); c.size = f.getSize();
+                c.img = juce::ImageFileFormat::loadFrom (f);
+                // fuer die Anzeige reicht eine handliche Groesse
+                if (c.img.isValid() && c.img.getWidth() > 1600)
+                    c.img = c.img.rescaled (1600, juce::roundToInt (1600.0 * c.img.getHeight() / c.img.getWidth()), juce::Graphics::highResamplingQuality);
+            }
+            if (c.img.isValid()) return c.img;
+        }
         return builtIn (id);
+    }
+    // kleines Vorschaubild fuer die Geraete-Leiste (einmal berechnet, solange das Foto gleich bleibt)
+    inline juce::Image thumbnail (const juce::String& id)
+    {
+        struct T { juce::ImagePixelData* src = nullptr; juce::Image img; };
+        static std::map<juce::String, T> cache;
+        auto full = load (id);
+        auto& t = cache[id];
+        if (t.src != full.getPixelData() || ! t.img.isValid())
+        {
+            t.src = full.getPixelData();
+            t.img = full.isValid() ? full.rescaled (300, juce::jmax (1, juce::roundToInt (300.0 * full.getHeight() / full.getWidth())), juce::Graphics::highResamplingQuality) : juce::Image();
+        }
+        return t.img;
     }
     // Eigenes Foto uebernehmen (Kopie im Lab-Ordner; JPEG/PNG, hoechstens 25 MB)
     inline juce::String setCustom (const juce::String& id, const juce::File& src)
@@ -190,7 +218,9 @@ namespace KorgPhoto
         auto img = juce::ImageFileFormat::loadFrom (src);
         if (! img.isValid()) return Korg::u8 ("Kein lesbares Foto (JPG oder PNG wählen)");
         auto ext = src.hasFileExtension ("png") ? juce::String (".png") : juce::String (".jpg");
-        if (auto old = customFile (id); old.existsAsFile()) old.deleteFile();
+        auto old = customFile (id);
+        if (old == src) return {};                                  // dieselbe Datei nochmal gewaehlt
+        if (old.existsAsFile()) old.deleteFile();
         auto dst = Korg::dir ("Fotos").getChildFile (id + ext);
         if (ext == ".png" || src.hasFileExtension ("jpg;jpeg")) { if (! src.copyFileTo (dst)) return Korg::u8 ("Speichern nicht möglich"); }
         else { juce::FileOutputStream o (dst); juce::JPEGImageFormat jp; jp.setQuality (0.9f); if (! o.openedOk() || ! jp.writeImageToStream (img, o)) return Korg::u8 ("Speichern nicht möglich"); }
@@ -246,7 +276,7 @@ namespace KorgUi
             photo = KorgPhoto::load (id);
             custom = KorgPhoto::customFile (id).existsAsFile();
             thumbs.clear();
-            for (auto& p : Korg::profiles()) thumbs.push_back (KorgPhoto::load (p.id));
+            for (auto& p : Korg::profiles()) thumbs.push_back (KorgPhoto::thumbnail (p.id));
             ownPhoto.setVisible (true);
             originalPhoto.setVisible (custom);
             resized(); repaint();
@@ -396,6 +426,7 @@ public:
         header.originalPhoto.onClick = [this] { KorgPhoto::removeCustom (device().id); refreshHeader(); };
         auto& h = form.section (de ("Dein Gerät"));
         headerHolder.owner = this;
+        headerHolder.addAndMakeVisible (header);
         h.addCustom (&headerHolder, 400);
         loadState();
         buildFirmware(); buildInstall(); buildBackup(); buildAnalysis(); buildHelp();
@@ -628,7 +659,6 @@ private:
                     row->height = list->idealHeight (w) + 20;
         if (auto* row = dynamic_cast<Ui::Row*> (headerHolder.getParentComponent()))
             row->height = header.idealHeight (w) + 20;
-        if (header.getParentComponent() != &headerHolder) headerHolder.addAndMakeVisible (header);
         Ui::Page::relayout();
     }
 
