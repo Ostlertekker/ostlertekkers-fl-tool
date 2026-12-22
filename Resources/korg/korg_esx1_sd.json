@@ -77,6 +77,7 @@
   "install_guide": "UNKNOWN",
   "backup": "VERIFIED_AND_TESTED",
   "visual_hardware": "UNSUPPORTED",
-  "firmware_edit": "UNSUPPORTED"
+  "firmware_edit": "UNSUPPORTED",
+  "boot_name": "VERIFIED_FORMAT_ONLY"
  }
 }

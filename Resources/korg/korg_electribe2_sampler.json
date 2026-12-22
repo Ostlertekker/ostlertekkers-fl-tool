@@ -59,10 +59,10 @@
    },
    {
     "title": "Ablauf am Gerät",
-    "text": "Steht im Dokument im ZIP – hier nicht hinterlegt, weil noch nicht geprüft.",
-    "status": "UNKNOWN",
-    "source": "",
-    "sourceTitle": ""
+    "text": "Karte im electribe sampler formatieren. SYSTEM.VSB auf der Karte in den Ordner KORG/electribe sampler/System kopieren. Karte bei ausgeschaltetem Gerät einstecken und einschalten. DATA UTILITY → „SOFTWARE UPDATE“ wählen, Menu/Enter drücken (alte und neue Version werden angezeigt), nochmal Menu/Enter, Rückfrage mit Menu/Enter bestätigen. Während des Updates nicht ausschalten. Danach den Power-Knopf lange drücken – fertig.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/0/368/2579/",
+    "sourceTitle": "KORG Release Note 2.02 (PDF im ZIP)"
    }
   ]
  },
@@ -85,6 +85,7 @@
   "install_guide": "VERIFIED_FORMAT_ONLY",
   "backup": "VERIFIED_AND_TESTED",
   "visual_hardware": "UNSUPPORTED",
-  "firmware_edit": "UNSUPPORTED"
+  "firmware_edit": "UNSUPPORTED",
+  "boot_name": "VERIFIED_FORMAT_ONLY"
  }
 }

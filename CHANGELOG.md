@@ -2,6 +2,16 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.56 – Boot-Name für alle KORG-Geräte, die es zulassen
+- **electribe und electribe sampler:** eigenes Startbild statt „electribe – MUSIC PRODUCTION STATION“ – dein Name groß,
+  optional eine kleine Zeile darunter, oder ein eigenes Bild (128 × 64, schwarz/weiß). Mit nachgebautem Display, das
+  wie beim Einschalten aufleuchtet. Das Lab legt die SYSTEM.VSB gleich im richtigen Ordner auf die Karte
+  (KORG/electribe…/System). Grundlage: offizielle KORG-Firmware 2.02, nur das Startbild wird geändert.
+- **ESX-1 SD:** Boot-Name jetzt auch für die SD-Version (Datei ESX0103N.BSS, Ablauf aus der Community, klar gekennzeichnet).
+- **Update-Anleitungen:** Die Tastenschritte für ESX-1 (SmartMedia), electribe und electribe sampler stehen jetzt direkt
+  im Lab – übernommen aus den offiziellen KORG-Anleitungen.
+- EMX-1: KORG hat für sie nie eine Update-Datei veröffentlicht – hier gibt es deshalb (noch) keinen Boot-Namen.
+
 ## 2.0.55 – Vollbild, größere Abzeichen, eigener Boot-Name für die ESX-1
 - **Passt sich jedem Bildschirm an:** Das FL Tool öffnet sich passend zur Bildschirmgröße, und die ganze Oberfläche wächst
   beim Vergrößern des Fensters gleichmäßig mit – auf großen Bildschirmen ist alles größer statt winzig.

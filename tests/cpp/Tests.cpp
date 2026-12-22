@@ -1152,7 +1152,7 @@ struct KorgLabTests : juce::UnitTest
                 expect (! page.tabAvailable (KorgLabPage::tabFirmware) && ! page.tabAvailable (KorgLabPage::tabInstall) && ! page.tabAvailable (KorgLabPage::tabAnalysis),
                         page.device().id + ": nur was geht");
                 expect (page.tabAvailable (KorgLabPage::tabBackup) && page.tabAvailable (KorgLabPage::tabHelp));
-                expect (! page.tabAvailable (KorgLabPage::tabBoot), page.device().id + ": Boot-Name nur wo geprueft");
+                expect (page.tabAvailable (KorgLabPage::tabBoot) == (i == 1), page.device().id + ": Boot-Name nur wo geprueft (ESX-1 SD ja, EMX-1 nein)");
                 for (auto& a : page.actionLabels()) expect (! a.containsIgnoreCase ("Firmware"), page.device().id + ": keine Firmware-Aktion");
                 page.showTab (KorgLabPage::tabFirmware);
                 expect (page.currentTab() != KorgLabPage::tabFirmware, "gesperrter Reiter springt auf einen erlaubten");
@@ -1365,6 +1365,102 @@ struct BootNameTests : juce::UnitTest
                 juce::Image img = page.createComponentSnapshot (page.getLocalBounds());
                 auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_bootname.png");
                 shot.deleteFile(); juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o);
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+            Korg::rootOverride() = juce::File();
+            tmp.deleteRecursively();
+        }
+
+        const char* realSplash = "fffffffffffffffffffffffffffffffffffffffff8f0e0c0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8f0e0c0fffffffffffffffffffffffffffffffffffff7e3c1c1e3f7fffffff8f0e0c0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8e0c08080040c0c0c048080c0e0f8ffffff00000000fffffff8e0c08080040c0c0c048080c0e0f8fffff8e0c08083070f0f0f078387cfffff0f0f000000000f0f0f0fffffff00000000870f0f07078fdfff00000000ffffffff00000000870f0f0f07008080e0f8fffff8e0c08080040c0c0c048080c0e0f8ffffffffffffff3f0f0703034161616161414163777fffffff01010101ffffff3f0f0703034161616161414163777fffff3f0f070383c1e1e1e1c183c3e7ffffffff07030101e1e1c3c7ffffff01010101ffffffffffffffff01010101ffffffff01010101c3e1e1e1c10103030f3fffff3f0f0703034161616161414163777ffffffffffffffffffffefcfcfcfcfcfcfcfefffffffffffefefcfcfcfcfcfcfcfefffffffffffcfcfcfcfefcfcfcfcfefefffefcfcfcfcfcfefffffffffcfcfcfcfefcfcfcfcfcfefeffffffffffe0c08000fffffffffffffefefcfcfcfcfcfefefffffffffffffcfcfcfcfefcfcfcfcfeffffffffffffffffffffffffffffffffffffffffffff87030301217171703018387cfffffc70302021636363233100000080ffffff000000001f3f3f1f000000001f3f3f1f00000000ffffff000000001f3f3f3f1f00000080e0ffffff00000000ffffffe080000000113131311101010181e1ffffff000000001f3f3f1f1f3f7fffffffffffffffffffffffffffffffffffffffffffdf8f078787c7c78707070f1fffff3f0f0f0787c7c7c7c78f07070707ffffff07070707ffffffff07070707ffffffff07070707ffffff0000000087c3c3c3830307071f7fffffff07070707ffffffff3f1f0f0f078787878707078fdfffffffff07070707fffffffffffffffffffffffffffffffffffffffffffffffffffffffff8fefffef8fffff8fffff8fffffdfafbfdfffff8fffffcfbfbfdfffffffffff8fbfbfcfff8fbfbfcfffffcfbfbfcfffff8fbfbfcffff081f3f78fffffcfbfbfdfffbfbf8fbfbfff8fffffcfbfbfcfffff8fcfff8fffffffffffdfafbfdfffbfbf8fbfbfffef9fefffbfbf8fbfbfff8fffffcfbfbfcfffff8fcfff8ffffffffff1f7f1f7f1fffff3fdfdf3fffffbfdf5fbfffff1fffff3fdfdfbfffffffffff1f7f7fffff1f7f3fdfffff3fdfdf3fffff1fdfdf3fffff3fdfdf3fffff3fdfdfbfffffff1fffffff1fffff3fdfdf3fffff1fff3f1fffffffffffbfdf5fbfffffff1fffffdf3f7f3fdfffff1fffffff1fffff3fdfdf3fffff1fff3f1fffffff";
+        beginTest ("electribe: Startbild lesen, ersetzen, Datei-Pruefung");
+        {
+            // echtes Startbild (electribe sampler 2.02): lesen und wieder schreiben ergibt dieselben Bytes
+            juce::MemoryBlock orig; orig.loadFromHexString (realSplash);
+            expectEquals ((int) orig.getSize(), 1024);
+            auto img = Korg::Splash::decode (static_cast<const juce::uint8*> (orig.getData()));
+            juce::MemoryBlock again (1024, false);
+            Korg::Splash::encode (img, static_cast<juce::uint8*> (again.getData()));
+            expect (again == orig, "Startbild hin und zurueck");
+            // kuenstliche SYSTEM.VSB fuer beide Geraete mit den echten Nachbar-Bytes
+            for (auto& mo : Korg::Splash::models())
+            {
+                juce::MemoryBlock v (Korg::Splash::fileSize, true);
+                auto* p = static_cast<juce::uint8*> (v.getData());
+                std::memcpy (p, "KORG SYSTEM FILE", 16);
+                p[0x12] = mo.id12; p[0x29] = 1; p[0x2a] = 2; p[0x2b] = 2; p[0x2e] = mo.id2e;
+                juce::MemoryBlock b, a; b.loadFromHexString (mo.before); a.loadFromHexString (mo.after);
+                std::memcpy (p + mo.offset - 32, b.getData(), 32);
+                std::memcpy (p + mo.offset, orig.getData(), 1024);
+                std::memcpy (p + mo.offset + 1024, a.getData(), 32);
+                auto info = Korg::Splash::inspect (v);
+                expect (info.ok() && info.device == mo.device && info.folder == mo.folder, info.error);
+                juce::String err;
+                auto pic = Korg::Splash::render ("OSTLERTEKKER", "HARDTEKK");
+                expect (pic.getWidth() == 128 && pic.getHeight() == 64);
+                int ink = 0; for (int y = 0; y < 64; ++y) for (int x = 0; x < 128; ++x) if (pic.getPixelAt (x, y).getBrightness() < 0.5f) ++ink;
+                expect (ink > 300 && ink < 5000, "Name sichtbar: " + juce::String (ink));
+                auto out = Korg::Splash::apply (v, pic, err);
+                expect (err.isEmpty(), err);
+                auto* q = static_cast<const juce::uint8*> (out.getData());
+                int outside = 0; for (size_t i = 0; i < out.getSize(); ++i) if (p[i] != q[i] && (i < mo.offset || i >= mo.offset + 1024)) ++outside;
+                expectEquals (outside, 0);
+                expect (Korg::Splash::inspect (out).ok(), "neue Datei wieder lesbar");
+                // falsche Version / kaputte Umgebung: nicht anfassen
+                auto old = v; static_cast<juce::uint8*> (old.getData())[0x2b] = 9;
+                expect (! Korg::Splash::inspect (old).ok());
+                auto moved = v; static_cast<juce::uint8*> (moved.getData())[mo.offset - 1] ^= 0x55;
+                expect (! Korg::Splash::inspect (moved).ok());
+            }
+            juce::MemoryBlock junk (1000, true);
+            expect (! Korg::Splash::inspect (junk).ok());
+        }
+        beginTest ("Lab-Seite: electribe Startbild, Vorschau, SYSTEM.VSB auf die Karte");
+        {
+            Theme::LookAndFeel lnf;
+            juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+            auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("otfl_splash_test");
+            tmp.deleteRecursively(); tmp.createDirectory();
+            Korg::rootOverride() = tmp.getChildFile ("lab");
+            {
+                KorgLabPage page;
+                page.setSize (1100, 1300);
+                int e2s = -1; for (int i = 0; i < (int) Korg::profiles().size(); ++i) if (Korg::profiles()[(size_t) i].id == "electribe2_sampler") e2s = i;
+                page.setDevice (e2s);
+                expect (page.tabAvailable (KorgLabPage::tabBoot));
+                page.showTab (KorgLabPage::tabBoot);
+                auto& mo = Korg::Splash::models()[1];
+                juce::MemoryBlock v (Korg::Splash::fileSize, true);
+                auto* p = static_cast<juce::uint8*> (v.getData());
+                std::memcpy (p, "KORG SYSTEM FILE", 16); p[0x12] = mo.id12; p[0x29] = 1; p[0x2a] = 2; p[0x2b] = 2; p[0x2e] = mo.id2e;
+                juce::MemoryBlock b, a, sp; b.loadFromHexString (mo.before); a.loadFromHexString (mo.after); sp.loadFromHexString (realSplash);
+                std::memcpy (p + mo.offset - 32, b.getData(), 32); std::memcpy (p + mo.offset, sp.getData(), 1024); std::memcpy (p + mo.offset + 1024, a.getData(), 32);
+                auto zipF = tmp.getChildFile ("electribe_sampler_system_v202.zip");
+                {
+                    auto vsb = tmp.getChildFile ("SYSTEM.VSB"); vsb.replaceWithData (v.getData(), v.getSize());
+                    juce::ZipFile::Builder zb; zb.addFile (vsb, 9, "electribe_sampler_system_v202/SYSTEM.VSB");
+                    juce::FileOutputStream o (zipF); zb.writeToStream (o, nullptr);
+                }
+                expect (page.loadSplashFile (zipF).isEmpty());
+                page.setSplashText ("OSTLERTEKKER", "HARDTEKK");
+                expect (page.splashStatusText().startsWith ("Bereit"), page.splashStatusText());
+                auto card = tmp.getChildFile ("karte"); card.createDirectory();
+                expect (page.writeSplash (card).isEmpty(), page.splashStatusText());
+                auto written = card.getChildFile ("KORG/electribe sampler/System/SYSTEM.VSB");
+                expect (written.existsAsFile() && written.getSize() == Korg::Splash::fileSize);
+                juce::String err;
+                auto info = Korg::Splash::inspect (Korg::Splash::load (written, err));
+                expect (info.ok() && ! info.original);
+                // Datei vom falschen Geraet
+                page.setDevice (e2s - 1); page.showTab (KorgLabPage::tabBoot);
+                expect (page.loadSplashFile (zipF).isEmpty() && page.splashStatusText().contains ("sampler"), page.splashStatusText());
+                page.setDevice (e2s); page.showTab (KorgLabPage::tabBoot);
+                page.loadSplashFile (zipF); page.setSplashText ("OSTLERTEKKER", "HARDTEKK");
+                auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("splash_frames"); dir.deleteRecursively(); dir.createDirectory();
+                for (int t : { 0, 2, 3, 6, 20 })
+                { auto im = page.splashSnapshot (t); juce::FileOutputStream o (dir.getChildFile (juce::String (t).paddedLeft ('0', 3) + ".png")); juce::PNGImageFormat().writeImageToStream (im, o); }
+                juce::Image shot = page.createComponentSnapshot (page.getLocalBounds());
+                auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_splash.png");
+                f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (shot, o);
             }
             juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
             Korg::rootOverride() = juce::File();

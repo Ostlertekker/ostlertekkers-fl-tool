@@ -1040,4 +1040,310 @@ namespace Korg
             return m;
         }
     }
+
+    // ------------------------------------------------------------------ Pixelschrift 5 x 8
+    // freie Schrift aus Adafruit GFX (glcdfont.c, BSD-Lizenz), Zeichen 0x20..0x7D, je 8 Zeilen zu 5 Bit (Bit 4 = links)
+    namespace PixelFont
+    {
+        inline const juce::uint8* glyph (juce::juce_wchar c)
+        {
+            static const juce::uint8 font[][8] = {
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
+            {0x04,0x04,0x04,0x04,0x04,0x00,0x04,0x00},
+            {0x0a,0x0a,0x0a,0x00,0x00,0x00,0x00,0x00},
+            {0x0a,0x0a,0x1f,0x0a,0x1f,0x0a,0x0a,0x00},
+            {0x04,0x0f,0x14,0x0e,0x05,0x1e,0x04,0x00},
+            {0x18,0x19,0x02,0x04,0x08,0x13,0x03,0x00},
+            {0x08,0x14,0x14,0x08,0x15,0x12,0x0d,0x00},
+            {0x06,0x06,0x04,0x08,0x00,0x00,0x00,0x00},
+            {0x02,0x04,0x08,0x08,0x08,0x04,0x02,0x00},
+            {0x08,0x04,0x02,0x02,0x02,0x04,0x08,0x00},
+            {0x04,0x15,0x0e,0x1f,0x0e,0x15,0x04,0x00},
+            {0x00,0x04,0x04,0x1f,0x04,0x04,0x00,0x00},
+            {0x00,0x00,0x00,0x00,0x06,0x06,0x04,0x08},
+            {0x00,0x00,0x00,0x1f,0x00,0x00,0x00,0x00},
+            {0x00,0x00,0x00,0x00,0x00,0x06,0x06,0x00},
+            {0x00,0x01,0x02,0x04,0x08,0x10,0x00,0x00},
+            {0x0e,0x11,0x13,0x15,0x19,0x11,0x0e,0x00},
+            {0x04,0x0c,0x04,0x04,0x04,0x04,0x0e,0x00},
+            {0x0e,0x11,0x01,0x0e,0x10,0x10,0x1f,0x00},
+            {0x1f,0x01,0x02,0x06,0x01,0x11,0x0e,0x00},
+            {0x02,0x06,0x0a,0x12,0x1f,0x02,0x02,0x00},
+            {0x1f,0x10,0x1e,0x01,0x01,0x11,0x0e,0x00},
+            {0x07,0x08,0x10,0x1e,0x11,0x11,0x0e,0x00},
+            {0x1f,0x01,0x01,0x02,0x04,0x08,0x10,0x00},
+            {0x0e,0x11,0x11,0x0e,0x11,0x11,0x0e,0x00},
+            {0x0e,0x11,0x11,0x0f,0x01,0x02,0x1c,0x00},
+            {0x00,0x00,0x04,0x00,0x04,0x00,0x00,0x00},
+            {0x00,0x00,0x04,0x00,0x04,0x04,0x08,0x00},
+            {0x01,0x02,0x04,0x08,0x04,0x02,0x01,0x00},
+            {0x00,0x00,0x1f,0x00,0x1f,0x00,0x00,0x00},
+            {0x08,0x04,0x02,0x01,0x02,0x04,0x08,0x00},
+            {0x0e,0x11,0x01,0x06,0x04,0x00,0x04,0x00},
+            {0x0e,0x11,0x15,0x17,0x16,0x10,0x0f,0x00},
+            {0x04,0x0a,0x11,0x11,0x1f,0x11,0x11,0x00},
+            {0x1e,0x11,0x11,0x1e,0x11,0x11,0x1e,0x00},
+            {0x0e,0x11,0x10,0x10,0x10,0x11,0x0e,0x00},
+            {0x1e,0x11,0x11,0x11,0x11,0x11,0x1e,0x00},
+            {0x1f,0x10,0x10,0x1e,0x10,0x10,0x1f,0x00},
+            {0x1f,0x10,0x10,0x1e,0x10,0x10,0x10,0x00},
+            {0x0f,0x11,0x10,0x10,0x13,0x11,0x0f,0x00},
+            {0x11,0x11,0x11,0x1f,0x11,0x11,0x11,0x00},
+            {0x0e,0x04,0x04,0x04,0x04,0x04,0x0e,0x00},
+            {0x07,0x02,0x02,0x02,0x02,0x12,0x0c,0x00},
+            {0x11,0x12,0x14,0x18,0x14,0x12,0x11,0x00},
+            {0x10,0x10,0x10,0x10,0x10,0x10,0x1f,0x00},
+            {0x11,0x1b,0x15,0x15,0x15,0x11,0x11,0x00},
+            {0x11,0x11,0x19,0x15,0x13,0x11,0x11,0x00},
+            {0x0e,0x11,0x11,0x11,0x11,0x11,0x0e,0x00},
+            {0x1e,0x11,0x11,0x1e,0x10,0x10,0x10,0x00},
+            {0x0e,0x11,0x11,0x11,0x15,0x12,0x0d,0x00},
+            {0x1e,0x11,0x11,0x1e,0x14,0x12,0x11,0x00},
+            {0x0e,0x11,0x10,0x0e,0x01,0x11,0x0e,0x00},
+            {0x1f,0x15,0x04,0x04,0x04,0x04,0x04,0x00},
+            {0x11,0x11,0x11,0x11,0x11,0x11,0x0e,0x00},
+            {0x11,0x11,0x11,0x11,0x11,0x0a,0x04,0x00},
+            {0x11,0x11,0x11,0x15,0x15,0x15,0x0a,0x00},
+            {0x11,0x11,0x0a,0x04,0x0a,0x11,0x11,0x00},
+            {0x11,0x11,0x0a,0x04,0x04,0x04,0x04,0x00},
+            {0x1f,0x01,0x02,0x0e,0x08,0x10,0x1f,0x00},
+            {0x0f,0x08,0x08,0x08,0x08,0x08,0x0f,0x00},
+            {0x00,0x10,0x08,0x04,0x02,0x01,0x00,0x00},
+            {0x0f,0x01,0x01,0x01,0x01,0x01,0x0f,0x00},
+            {0x04,0x0a,0x11,0x00,0x00,0x00,0x00,0x00},
+            {0x00,0x00,0x00,0x00,0x00,0x00,0x1f,0x00},
+            {0x0c,0x0c,0x04,0x02,0x00,0x00,0x00,0x00},
+            {0x00,0x00,0x0c,0x02,0x0e,0x12,0x0f,0x00},
+            {0x10,0x10,0x16,0x19,0x11,0x19,0x16,0x00},
+            {0x00,0x00,0x0e,0x11,0x10,0x11,0x0e,0x00},
+            {0x01,0x01,0x0d,0x13,0x11,0x13,0x0d,0x00},
+            {0x00,0x00,0x0e,0x11,0x1f,0x10,0x0e,0x00},
+            {0x02,0x05,0x04,0x0e,0x04,0x04,0x04,0x00},
+            {0x00,0x00,0x0e,0x13,0x13,0x0d,0x01,0x0e},
+            {0x10,0x10,0x16,0x19,0x11,0x11,0x11,0x00},
+            {0x04,0x00,0x0c,0x04,0x04,0x04,0x0e,0x00},
+            {0x02,0x00,0x02,0x02,0x02,0x12,0x0c,0x00},
+            {0x10,0x10,0x12,0x14,0x18,0x14,0x12,0x00},
+            {0x0c,0x04,0x04,0x04,0x04,0x04,0x0e,0x00},
+            {0x00,0x00,0x1a,0x15,0x15,0x15,0x15,0x00},
+            {0x00,0x00,0x16,0x19,0x11,0x11,0x11,0x00},
+            {0x00,0x00,0x0e,0x11,0x11,0x11,0x0e,0x00},
+            {0x00,0x00,0x16,0x19,0x19,0x16,0x10,0x10},
+            {0x00,0x00,0x0d,0x13,0x13,0x0d,0x01,0x01},
+            {0x00,0x00,0x16,0x19,0x10,0x10,0x10,0x00},
+            {0x00,0x00,0x0f,0x10,0x0e,0x01,0x1e,0x00},
+            {0x04,0x04,0x1f,0x04,0x04,0x05,0x02,0x00},
+            {0x00,0x00,0x11,0x11,0x11,0x13,0x0d,0x00},
+            {0x00,0x00,0x11,0x11,0x11,0x0a,0x04,0x00},
+            {0x00,0x00,0x11,0x11,0x15,0x15,0x0a,0x00},
+            {0x00,0x00,0x11,0x0a,0x04,0x0a,0x11,0x00},
+            {0x00,0x00,0x11,0x11,0x0f,0x01,0x11,0x0e},
+            {0x00,0x00,0x1f,0x02,0x04,0x08,0x1f,0x00},
+            {0x02,0x04,0x04,0x08,0x04,0x04,0x02,0x00},
+            {0x04,0x04,0x04,0x00,0x04,0x04,0x04,0x00},
+            {0x08,0x04,0x04,0x02,0x04,0x04,0x08,0x00}
+            };
+            if (c < 0x20 || c > 0x7d) c = ' ';
+            return font[c - 0x20];
+        }
+        // Text in ein Bild zeichnen (Pixel = ink), Abstand 1 Pixel zwischen Zeichen; gibt die Breite zurueck
+        inline int width (const juce::String& t) { return t.isEmpty() ? 0 : t.length() * 6 - 1; }
+        inline void draw (juce::Image& img, const juce::String& t, int x, int y, juce::Colour ink)
+        {
+            for (int i = 0; i < t.length(); ++i)
+            {
+                auto* g = glyph (t[i]);
+                for (int yy = 0; yy < 7; ++yy)
+                    for (int xx = 0; xx < 5; ++xx)
+                        if ((g[yy] >> (4 - xx)) & 1)
+                        {
+                            int px = x + i * 6 + xx, py = y + yy;
+                            if (px >= 0 && py >= 0 && px < img.getWidth() && py < img.getHeight()) img.setPixelAt (px, py, ink);
+                        }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Startbild electribe / electribe sampler
+    // Die Update-Datei SYSTEM.VSB (2 MB + 256 Byte Kopf) enthaelt das Startbild als 128 x 64 Punkte, 1 Bit je Punkt:
+    // 8 Streifen zu je 128 Bytes, im Byte Bit 7 = oberster Punkt, Bit 0 = Schrift (dunkel), Bit 1 = Hintergrund.
+    // Gefunden und nachgeprueft an den KORG-Dateien 2.02 (Lage beim sampler wie im Community-Projekt Hacktribe).
+    // Die Datei hat keine Pruefsumme; Hacktribe-Firmware wird auf demselben Weg eingespielt.
+    namespace Splash
+    {
+        constexpr int fileSize = 0x200100, W = 128, H = 64, bytes = 1024;
+
+        struct Model { const char* device; const char* label; const char* sha256; juce::uint8 id12, id2e; size_t offset; const char* before; const char* after; const char* folder; };
+        inline const std::vector<Model>& models()
+        {
+            static const std::vector<Model> m = {
+                { "electribe2", "electribe 2.02", "41fc5f1c33209ef381d1c9fef21a72380bcd8d3431c9c1350a964f5c619ab8b8", 0x00, 0x23, 0xdf6fe,
+                  "a28afe82aaaafe82babafefe82ba82fe82aed2fe82fe82baa2fefefefefe7e3e", "fe82fafafe08183f7f7f3f18080000000000e0e0e0e00000000000c000000000", "electribe" },
+                { "electribe2_sampler", "electribe sampler 2.02", "1d0f0689d5a12c8a8bde9f821f2a59adc5f6cd6012ddb201ebb192b72468a646", 0x53, 0x24, 0xf9954,
+                  "fe82aed2fe82fe82baa2fefefefefe7e3efe8aa2fe82fafe82fe82bafe82aafe", "fe8aa2febe82befefe82fafafe08183f7f7f3f18080000000000e0e0e0e00000", "electribe sampler" } };
+            return m;
+        }
+
+        struct Info
+        {
+            juce::String error, device, label, folder;   // folder: Ordner unter KORG/ auf der Karte
+            size_t offset = 0;
+            bool original = false;
+            juce::Image image;                            // aktuelles Startbild
+            bool ok() const { return error.isEmpty(); }
+        };
+
+        inline juce::Image decode (const juce::uint8* d)
+        {
+            juce::Image img (juce::Image::ARGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    img.setPixelAt (x, y, ((d[(y >> 3) * W + x] >> (7 - (y & 7))) & 1) ? juce::Colours::white : juce::Colours::black);
+            return img;
+        }
+        // dunkle Punkte (Helligkeit < 50 %) werden Schrift
+        inline void encode (const juce::Image& img, juce::uint8* d)
+        {
+            for (int i = 0; i < bytes; ++i) d[i] = 0xff;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    if (img.getPixelAt (x, y).getPerceivedBrightness() < 0.5f && img.getPixelAt (x, y).getAlpha() > 127)
+                        d[(y >> 3) * W + x] &= (juce::uint8) ~(1 << (7 - (y & 7)));
+        }
+
+        inline bool matchHex (const juce::uint8* p, const char* hex)
+        {
+            juce::MemoryBlock m; m.loadFromHexString (hex);
+            return std::memcmp (p, m.getData(), m.getSize()) == 0;
+        }
+
+        inline Info inspect (const juce::MemoryBlock& m)
+        {
+            Info info;
+            auto* p = static_cast<const juce::uint8*> (m.getData());
+            if (m.getSize() != (size_t) fileSize || std::memcmp (p, "KORG SYSTEM FILE", 16) != 0)
+            { info.error = u8 ("Das ist keine electribe-Systemdatei (SYSTEM.VSB)."); return info; }
+            if (! (p[0x29] == 1 && p[0x2a] == 2 && p[0x2b] == 2))
+            { info.error = u8 ("Nur Version 2.02 wird unterstützt. Bitte die aktuelle Firmware von KORG verwenden."); return info; }
+            juce::SHA256 h (m.getData(), m.getSize());
+            auto sha = h.toHexString().toLowerCase();
+            for (auto& mo : models())
+            {
+                if (mo.offset + bytes + 32 > m.getSize()) continue;
+                if (! matchHex (p + mo.offset - 32, mo.before) || ! matchHex (p + mo.offset + bytes, mo.after)) continue;
+                info.offset = mo.offset;
+                info.original = sha == mo.sha256;
+                // Geraet nach Kennung im Kopf (Hacktribe kann sampler-Firmware fuer die Synth-Hardware umstellen)
+                const Model* dev = nullptr;
+                for (auto& x : models()) if (p[0x12] == x.id12 && p[0x2e] == x.id2e) dev = &x;
+                if (dev == nullptr) { info.error = u8 ("Unbekannte Gerätekennung in der Datei."); return info; }
+                info.device = dev->device; info.folder = dev->folder;
+                info.label = info.original ? u8 ("KORG ") + u8 (mo.label) + u8 (", Original") : u8 ("Geänderte Firmware (z. B. schon mit eigenem Startbild)");
+                info.image = decode (p + mo.offset);
+                return info;
+            }
+            info.error = u8 ("Das Startbild finde ich in dieser Datei nicht. Unterstützt: electribe 2.02 und electribe sampler 2.02.");
+            return info;
+        }
+
+        // Startbild aus Name + kleiner Zeile darunter (Pixelschrift)
+        inline juce::Image render (const juce::String& name, const juce::String& subtitle)
+        {
+            juce::Image img (juce::Image::ARGB, W, H, true);
+            {
+                juce::Graphics g (img);
+                g.fillAll (juce::Colours::white);
+                auto face = juce::Typeface::createSystemTypefaceFor (BinaryData::InterBold_ttf, (size_t) BinaryData::InterBold_ttfSize);
+                juce::Font f (juce::FontOptions (face).withHeight (40.0f));
+                const bool sub = subtitle.trim().isNotEmpty();
+                const float maxH = sub ? 40.0f : 52.0f, maxW = 122.0f;
+                // groesste Schrift, bei der der Name passt
+                float size = maxH;
+                for (; size > 8.0f; size -= 0.5f)
+                {
+                    f.setHeight (size);
+                    if (juce::GlyphArrangement::getStringWidth (f, name.trim()) <= maxW) break;
+                }
+                g.setColour (juce::Colours::black);
+                g.setFont (f);
+                auto area = juce::Rectangle<int> (0, 0, W, sub ? 50 : H);
+                g.drawText (name.trim(), area, juce::Justification::centred, false);
+            }
+            // Kantenglaettung entfernen: harte Punkte wie auf dem Display
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    img.setPixelAt (x, y, img.getPixelAt (x, y).getPerceivedBrightness() < 0.55f ? juce::Colours::black : juce::Colours::white);
+            if (subtitle.trim().isNotEmpty())
+            {
+                auto t = subtitle.trim().toUpperCase().substring (0, 21);
+                PixelFont::draw (img, t, (W - PixelFont::width (t)) / 2, 54, juce::Colours::black);
+            }
+            return img;
+        }
+
+        // eigenes Bild: einpassen (Seitenverhaeltnis bleibt), auf Schwarz/Weiss bringen
+        inline juce::Image fromPicture (const juce::Image& pic, bool invert)
+        {
+            juce::Image img (juce::Image::ARGB, W, H, true);
+            {
+                juce::Graphics g (img);
+                g.fillAll (juce::Colours::white);
+                g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+                g.drawImageWithin (pic, 0, 0, W, H, juce::RectanglePlacement::centred);
+            }
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    bool dark = img.getPixelAt (x, y).getPerceivedBrightness() < 0.5f;
+                    img.setPixelAt (x, y, (dark != invert) ? juce::Colours::black : juce::Colours::white);
+                }
+            return img;
+        }
+
+        inline juce::MemoryBlock apply (const juce::MemoryBlock& original, const juce::Image& picture, juce::String& error)
+        {
+            error.clear();
+            auto info = inspect (original);
+            if (! info.ok()) { error = info.error; return {}; }
+            if (! picture.isValid() || picture.getWidth() != W || picture.getHeight() != H) { error = u8 ("Bild muss 128 x 64 Punkte haben"); return {}; }
+            juce::MemoryBlock out (original);
+            auto* p = static_cast<juce::uint8*> (out.getData());
+            encode (picture, p + info.offset);
+            // Gegenprobe: liest sich wieder, nur der Bildbereich ist anders
+            auto check = inspect (out);
+            auto* a = static_cast<const juce::uint8*> (original.getData());
+            bool onlyImage = true;
+            for (size_t i = 0; i < out.getSize() && onlyImage; ++i)
+                if (a[i] != p[i] && (i < info.offset || i >= info.offset + (size_t) bytes)) onlyImage = false;
+            if (! check.ok() || check.device != info.device || ! onlyImage) { error = u8 ("Gegenprobe fehlgeschlagen – es wurde nichts gespeichert."); return {}; }
+            return out;
+        }
+
+        // SYSTEM.VSB direkt oder aus der KORG-ZIP lesen
+        inline juce::MemoryBlock load (const juce::File& f, juce::String& error)
+        {
+            error.clear();
+            if (f.getSize() > 64 * 1024 * 1024) { error = u8 ("Datei ist zu groß"); return {}; }
+            juce::MemoryBlock m;
+            if (! f.loadFileAsData (m)) { error = u8 ("Datei kann nicht gelesen werden"); return {}; }
+            if (m.getSize() >= 4 && std::memcmp (m.getData(), "PK\x03\x04", 4) == 0)
+            {
+                juce::ZipFile zip (f);
+                for (int i = 0; i < zip.getNumEntries(); ++i)
+                {
+                    auto* e = zip.getEntry (i);
+                    if (e->filename.fromLastOccurrenceOf ("/", false, false).equalsIgnoreCase ("SYSTEM.VSB") && e->uncompressedSize == fileSize)
+                    {
+                        std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
+                        juce::MemoryBlock inner;
+                        if (in == nullptr || in->readIntoMemoryBlock (inner, fileSize) != (size_t) fileSize) { error = u8 ("Datei im ZIP kann nicht gelesen werden"); return {}; }
+                        return inner;
+                    }
+                }
+                error = u8 ("In diesem ZIP ist keine SYSTEM.VSB.");
+                return {};
+            }
+            return m;
+        }
+    }
 }

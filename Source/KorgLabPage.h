@@ -1002,108 +1002,7 @@ private:
             if (++tick >= 2 + 20 + 14 * 3) tick = 0;                   // nach drei Runden wie neu eingeschaltet
             repaint();
         }
-        static const juce::uint8* glyph (juce::juce_wchar c)
-        {
-            // freie 5x8-Schrift (Adafruit GFX glcdfont, BSD-Lizenz), Zeichen 0x20..0x7D, jede Zeile 5 Bit
-            static const juce::uint8 font[][8] = {
-            {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-            {0x04,0x04,0x04,0x04,0x04,0x00,0x04,0x00},
-            {0x0a,0x0a,0x0a,0x00,0x00,0x00,0x00,0x00},
-            {0x0a,0x0a,0x1f,0x0a,0x1f,0x0a,0x0a,0x00},
-            {0x04,0x0f,0x14,0x0e,0x05,0x1e,0x04,0x00},
-            {0x18,0x19,0x02,0x04,0x08,0x13,0x03,0x00},
-            {0x08,0x14,0x14,0x08,0x15,0x12,0x0d,0x00},
-            {0x06,0x06,0x04,0x08,0x00,0x00,0x00,0x00},
-            {0x02,0x04,0x08,0x08,0x08,0x04,0x02,0x00},
-            {0x08,0x04,0x02,0x02,0x02,0x04,0x08,0x00},
-            {0x04,0x15,0x0e,0x1f,0x0e,0x15,0x04,0x00},
-            {0x00,0x04,0x04,0x1f,0x04,0x04,0x00,0x00},
-            {0x00,0x00,0x00,0x00,0x06,0x06,0x04,0x08},
-            {0x00,0x00,0x00,0x1f,0x00,0x00,0x00,0x00},
-            {0x00,0x00,0x00,0x00,0x00,0x06,0x06,0x00},
-            {0x00,0x01,0x02,0x04,0x08,0x10,0x00,0x00},
-            {0x0e,0x11,0x13,0x15,0x19,0x11,0x0e,0x00},
-            {0x04,0x0c,0x04,0x04,0x04,0x04,0x0e,0x00},
-            {0x0e,0x11,0x01,0x0e,0x10,0x10,0x1f,0x00},
-            {0x1f,0x01,0x02,0x06,0x01,0x11,0x0e,0x00},
-            {0x02,0x06,0x0a,0x12,0x1f,0x02,0x02,0x00},
-            {0x1f,0x10,0x1e,0x01,0x01,0x11,0x0e,0x00},
-            {0x07,0x08,0x10,0x1e,0x11,0x11,0x0e,0x00},
-            {0x1f,0x01,0x01,0x02,0x04,0x08,0x10,0x00},
-            {0x0e,0x11,0x11,0x0e,0x11,0x11,0x0e,0x00},
-            {0x0e,0x11,0x11,0x0f,0x01,0x02,0x1c,0x00},
-            {0x00,0x00,0x04,0x00,0x04,0x00,0x00,0x00},
-            {0x00,0x00,0x04,0x00,0x04,0x04,0x08,0x00},
-            {0x01,0x02,0x04,0x08,0x04,0x02,0x01,0x00},
-            {0x00,0x00,0x1f,0x00,0x1f,0x00,0x00,0x00},
-            {0x08,0x04,0x02,0x01,0x02,0x04,0x08,0x00},
-            {0x0e,0x11,0x01,0x06,0x04,0x00,0x04,0x00},
-            {0x0e,0x11,0x15,0x17,0x16,0x10,0x0f,0x00},
-            {0x04,0x0a,0x11,0x11,0x1f,0x11,0x11,0x00},
-            {0x1e,0x11,0x11,0x1e,0x11,0x11,0x1e,0x00},
-            {0x0e,0x11,0x10,0x10,0x10,0x11,0x0e,0x00},
-            {0x1e,0x11,0x11,0x11,0x11,0x11,0x1e,0x00},
-            {0x1f,0x10,0x10,0x1e,0x10,0x10,0x1f,0x00},
-            {0x1f,0x10,0x10,0x1e,0x10,0x10,0x10,0x00},
-            {0x0f,0x11,0x10,0x10,0x13,0x11,0x0f,0x00},
-            {0x11,0x11,0x11,0x1f,0x11,0x11,0x11,0x00},
-            {0x0e,0x04,0x04,0x04,0x04,0x04,0x0e,0x00},
-            {0x07,0x02,0x02,0x02,0x02,0x12,0x0c,0x00},
-            {0x11,0x12,0x14,0x18,0x14,0x12,0x11,0x00},
-            {0x10,0x10,0x10,0x10,0x10,0x10,0x1f,0x00},
-            {0x11,0x1b,0x15,0x15,0x15,0x11,0x11,0x00},
-            {0x11,0x11,0x19,0x15,0x13,0x11,0x11,0x00},
-            {0x0e,0x11,0x11,0x11,0x11,0x11,0x0e,0x00},
-            {0x1e,0x11,0x11,0x1e,0x10,0x10,0x10,0x00},
-            {0x0e,0x11,0x11,0x11,0x15,0x12,0x0d,0x00},
-            {0x1e,0x11,0x11,0x1e,0x14,0x12,0x11,0x00},
-            {0x0e,0x11,0x10,0x0e,0x01,0x11,0x0e,0x00},
-            {0x1f,0x15,0x04,0x04,0x04,0x04,0x04,0x00},
-            {0x11,0x11,0x11,0x11,0x11,0x11,0x0e,0x00},
-            {0x11,0x11,0x11,0x11,0x11,0x0a,0x04,0x00},
-            {0x11,0x11,0x11,0x15,0x15,0x15,0x0a,0x00},
-            {0x11,0x11,0x0a,0x04,0x0a,0x11,0x11,0x00},
-            {0x11,0x11,0x0a,0x04,0x04,0x04,0x04,0x00},
-            {0x1f,0x01,0x02,0x0e,0x08,0x10,0x1f,0x00},
-            {0x0f,0x08,0x08,0x08,0x08,0x08,0x0f,0x00},
-            {0x00,0x10,0x08,0x04,0x02,0x01,0x00,0x00},
-            {0x0f,0x01,0x01,0x01,0x01,0x01,0x0f,0x00},
-            {0x04,0x0a,0x11,0x00,0x00,0x00,0x00,0x00},
-            {0x00,0x00,0x00,0x00,0x00,0x00,0x1f,0x00},
-            {0x0c,0x0c,0x04,0x02,0x00,0x00,0x00,0x00},
-            {0x00,0x00,0x0c,0x02,0x0e,0x12,0x0f,0x00},
-            {0x10,0x10,0x16,0x19,0x11,0x19,0x16,0x00},
-            {0x00,0x00,0x0e,0x11,0x10,0x11,0x0e,0x00},
-            {0x01,0x01,0x0d,0x13,0x11,0x13,0x0d,0x00},
-            {0x00,0x00,0x0e,0x11,0x1f,0x10,0x0e,0x00},
-            {0x02,0x05,0x04,0x0e,0x04,0x04,0x04,0x00},
-            {0x00,0x00,0x0e,0x13,0x13,0x0d,0x01,0x0e},
-            {0x10,0x10,0x16,0x19,0x11,0x11,0x11,0x00},
-            {0x04,0x00,0x0c,0x04,0x04,0x04,0x0e,0x00},
-            {0x02,0x00,0x02,0x02,0x02,0x12,0x0c,0x00},
-            {0x10,0x10,0x12,0x14,0x18,0x14,0x12,0x00},
-            {0x0c,0x04,0x04,0x04,0x04,0x04,0x0e,0x00},
-            {0x00,0x00,0x1a,0x15,0x15,0x15,0x15,0x00},
-            {0x00,0x00,0x16,0x19,0x11,0x11,0x11,0x00},
-            {0x00,0x00,0x0e,0x11,0x11,0x11,0x0e,0x00},
-            {0x00,0x00,0x16,0x19,0x19,0x16,0x10,0x10},
-            {0x00,0x00,0x0d,0x13,0x13,0x0d,0x01,0x01},
-            {0x00,0x00,0x16,0x19,0x10,0x10,0x10,0x00},
-            {0x00,0x00,0x0f,0x10,0x0e,0x01,0x1e,0x00},
-            {0x04,0x04,0x1f,0x04,0x04,0x05,0x02,0x00},
-            {0x00,0x00,0x11,0x11,0x11,0x13,0x0d,0x00},
-            {0x00,0x00,0x11,0x11,0x11,0x0a,0x04,0x00},
-            {0x00,0x00,0x11,0x11,0x15,0x15,0x0a,0x00},
-            {0x00,0x00,0x11,0x0a,0x04,0x0a,0x11,0x00},
-            {0x00,0x00,0x11,0x11,0x0f,0x01,0x11,0x0e},
-            {0x00,0x00,0x1f,0x02,0x04,0x08,0x1f,0x00},
-            {0x02,0x04,0x04,0x08,0x04,0x04,0x02,0x00},
-            {0x04,0x04,0x04,0x00,0x04,0x04,0x04,0x00},
-            {0x08,0x04,0x04,0x02,0x04,0x04,0x08,0x00}
-            };
-            if (c < 0x20 || c > 0x7d) c = ' ';
-            return font[c - 0x20];
-        }
+        static const juce::uint8* glyph (juce::juce_wchar c) { return Korg::PixelFont::glyph (c); }
         // eigene fette Buchstaben K O R G fuer Zeile 1 (die Firmware legt dort vier grosse Sonderzeichen ab)
         static const juce::uint8* korgGlyph (int i)
         {
@@ -1158,8 +1057,9 @@ private:
     {
         auto& c = card (de ("Eigener Name beim Start"),
                         de ("Statt „ELECTRIBE SX“ läuft beim Einschalten dein Name durchs Display. Geändert wird nur dieser Text in der Update-Datei, sonst nichts."), tabBoot);
+        esxBootCard = &c;
         bootFileBtn.setButtonText (de ("Datei wählen …"));
-        bootFileBtn.onClick = [this] { chooseFile (de ("ESX-1 Firmware wählen (ESX_V102.zip oder ESX0102N.BSS)"), "*.zip;*.BSS;*.bss", [this] (juce::File f) { loadBootFile (f); }); };
+        bootFileBtn.onClick = [this] { chooseFile (isSd() ? de ("ESX-1 SD Firmware wählen (ESX0103N.BSS)") : de ("ESX-1 Firmware wählen (ESX_V102.zip oder ESX0102N.BSS)"), "*.zip;*.BSS;*.bss", [this] (juce::File f) { loadBootFile (f); }); };
         bootArchiveBtn.setButtonText (de ("Aus dem Archiv"));
         bootArchiveBtn.onClick = [this] { loadBootFromArchive(); };
         auto* fileRow = buttonRow ({ &bootFileBtn, &bootArchiveBtn });
@@ -1173,40 +1073,263 @@ private:
         c.addCustom (&lcdPreview, 200);
         auto* go = button ("Update-Dateien erstellen …", [this]
         {
-            chooseFile (de ("Ordner wählen – am besten direkt deine SmartMedia-Karte"), {}, [this] (juce::File d) { writeBootFilesAsk (d); }, true);
+            chooseFile (isSd() ? de ("Ordner wählen – am besten direkt deine SD-Karte") : de ("Ordner wählen – am besten direkt deine SmartMedia-Karte"), {}, [this] (juce::File d) { writeBootFilesAsk (d); }, true);
         }, true);
         bootGo = go;
         c.addCustom (buttonRow ({ go }), 52);
         Ui::caption (bootStatus, 12.5f, Theme::chrome);
         bootStatus.setJustificationType (juce::Justification::topLeft);
         c.addCustom (&bootStatus, 46);
-        factCard (de ("So kommt der Name aufs Gerät"), de ("Ablauf nach der offiziellen KORG-Anleitung zum Update 1.02."), bootSteps, tabBoot);
+        esxStepsCard = &factCard (de ("So kommt der Name aufs Gerät"), {}, bootSteps, tabBoot);
+        buildSplash();
     }
+    bool isSd() const { return device().id == "esx1_sd"; }
+    bool isElectribe() const { return device().id.startsWith ("electribe2"); }
     void refreshBoot()
     {
+        const bool onBoot = current == tabBoot, e2 = isElectribe();
+        for (auto* c : { esxBootCard, esxStepsCard }) if (c) c->setVisible (onBoot && ! e2);
+        for (auto* c : { splashCard, splashStepsCard }) if (c) c->setVisible (onBoot && e2);
+        if (e2) { refreshSplash(); return; }
+        // Datei passt nicht zum gewaehlten Geraet (SmartMedia/SD)?
+        bool wrongDevice = bootInfo.ok() && bootInfo.device.isNotEmpty() && bootInfo.device != device().id;
         auto name = bootName.getText().trim();
         lcdPreview.setText (name.isNotEmpty() ? name : (bootInfo.ok() && bootInfo.current.isNotEmpty() ? bootInfo.current : juce::String ("ELECTRIBE SX")));
         bootArchiveBtn.setEnabled (! Korg::archive (device()).empty());
+        auto hint = isSd() ? de ("Die Systemdatei ESX0103N.BSS der ESX-1 SD (01.03.01).")
+                           : de ("Die KORG-Firmware 1.02 – am einfachsten im Reiter „Firmware laden“ holen.");
         if (bootFileRow != nullptr)
-            bootFileRow->descLabel.setText (bootSource.getSize() == 0 ? de ("Die KORG-Firmware 1.02 – am einfachsten im Reiter „Firmware laden“ holen.")
+            bootFileRow->descLabel.setText (bootSource.getSize() == 0 ? hint
                                             : bootInfo.ok() ? bootSourceName + Korg::u8 ("  ·  ") + bootInfo.label + de ("  ·  Lauftext jetzt: „") + bootInfo.current + Korg::u8 ("“")
                                                             : bootSourceName + Korg::u8 ("  ·  ") + bootInfo.error, juce::dontSendNotification);
         auto nameErr = Korg::BootName::checkName (name);
-        bool ready = bootSource.getSize() > 0 && bootInfo.ok() && nameErr.isEmpty();
+        bool ready = bootSource.getSize() > 0 && bootInfo.ok() && ! wrongDevice && nameErr.isEmpty();
         if (bootGo != nullptr) bootGo->setEnabled (ready);
         if (bootMessage.isNotEmpty()) bootStatus.setText (bootMessage, juce::dontSendNotification);
         else bootStatus.setText (bootSource.getSize() == 0 ? de ("Erst die Firmware wählen, dann deinen Namen eingeben.")
                                  : ! bootInfo.ok() ? bootInfo.error
+                                 : wrongDevice ? (bootInfo.device == "esx1_sd" ? de ("Diese Datei ist für die ESX-1 SD – oben das richtige Gerät wählen.")
+                                                                                : de ("Diese Datei ist für die ESX-1 mit SmartMedia – oben das richtige Gerät wählen."))
                                  : name.isEmpty() ? de ("Jetzt deinen Namen eingeben.")
                                  : nameErr.isNotEmpty() ? nameErr
-                                 : de ("Bereit. Es werden die drei Update-Dateien erstellt – nur ESX0102N.BSS bekommt deinen Namen."), juce::dontSendNotification);
-        bootSteps.setItems ({
-            { de ("1. Daten sichern"), de ("Patterns und Songs sichern (Reiter „Sichern“). Beim Update nie den Strom trennen."), {}, {}, Korg::Status::verifiedOfficial, false },
-            { de ("2. Dateien auf die Karte"), de ("Eine leere, in der ESX-1 formatierte SmartMedia-Karte. ESX0101F.BFS, ESX0102N.BSS (mit deinem Namen) und ESX0102D.BDS direkt ins Hauptverzeichnis, nicht in einen Ordner."), {}, {}, Korg::Status::verifiedOfficial, false },
-            { de ("3. Update starten"), de ("ESX-1 ausschalten, Lautstärke ganz runter, Karte rein. [Cursor hoch] und [Cursor runter] gedrückt halten und einschalten. Bei „SysVerUp…Sure?“ die blinkende START/PAUSE-Taste drücken. Die 16 Step-Tasten zeigen den Fortschritt, danach neu starten."), {}, {}, Korg::Status::verifiedOfficial, false },
-            { de ("Zurück zum Original"), de ("Genauso mit den unveränderten Dateien aus ESX_V102.zip."), {}, {}, Korg::Status::verifiedOfficial, false },
-            { de ("Hinweis"), de ("Die Datei wird vor dem Speichern gegengeprüft (Prüfsumme wie vom Gerät verlangt, nur der Lauftext geändert). Auf einer echten ESX-1 wurde der eigene Name noch nicht ausprobiert."), {}, {}, Korg::Status::experimental, true } });
+                                 : isSd() ? de ("Bereit. Es wird ESX0103N.BSS mit deinem Namen erstellt.")
+                                          : de ("Bereit. Es werden die drei Update-Dateien erstellt – nur ESX0102N.BSS bekommt deinen Namen."), juce::dontSendNotification);
+        if (isSd())
+            bootSteps.setItems ({
+                { de ("1. Daten sichern"), de ("Patterns, Songs und Samples sichern (Reiter „Sichern“). Beim Update nie den Strom trennen."), {}, {}, Korg::Status::verifiedOfficial, false },
+                { de ("2. Datei auf die Karte"), de ("SD-Karte (FAT16/FAT32). ESX0103N.BSS mit deinem Namen direkt ins Hauptverzeichnis – nur eine .BSS-Datei, keine .BFS-Datei auf die Karte."), {}, {}, Korg::Status::verifiedCommunity, false },
+                { de ("3. Update starten"), de ("PATTERN und STEP EDIT gedrückt halten und einschalten („ND VerUp“). Warten, bis „Turn OFF / Please“ erscheint, dann aus- und wieder einschalten."),
+                  {}, de ("Newtribe-SX (Community)"), Korg::Status::verifiedCommunity, true },
+                { de ("Zurück zum Original"), de ("Genauso mit der unveränderten ESX0103N.BSS."), {}, {}, Korg::Status::verifiedCommunity, false },
+                { de ("Hinweis"), de ("Für die ESX-1 SD gibt es kein offizielles Update von KORG – der Ablauf stammt aus der Community. Die Datei wird vor dem Speichern gegengeprüft. Auf einer echten ESX-1 SD noch nicht ausprobiert."), {}, {}, Korg::Status::experimental, true } });
+        else
+            bootSteps.setItems ({
+                { de ("1. Daten sichern"), de ("Patterns und Songs sichern (Reiter „Sichern“). Beim Update nie den Strom trennen."), {}, {}, Korg::Status::verifiedOfficial, false },
+                { de ("2. Dateien auf die Karte"), de ("Eine leere, in der ESX-1 formatierte SmartMedia-Karte. ESX0101F.BFS, ESX0102N.BSS (mit deinem Namen) und ESX0102D.BDS direkt ins Hauptverzeichnis, nicht in einen Ordner."), {}, {}, Korg::Status::verifiedOfficial, false },
+                { de ("3. Update starten"), de ("ESX-1 ausschalten, Lautstärke ganz runter, Karte rein. [Cursor hoch] und [Cursor runter] gedrückt halten und einschalten. Bei „SysVerUp…Sure?“ die blinkende START/PAUSE-Taste drücken. Die 16 Step-Tasten zeigen den Fortschritt, danach neu starten."), {}, {}, Korg::Status::verifiedOfficial, false },
+                { de ("Zurück zum Original"), de ("Genauso mit den unveränderten Dateien aus ESX_V102.zip."), {}, {}, Korg::Status::verifiedOfficial, false },
+                { de ("Hinweis"), de ("Die Datei wird vor dem Speichern gegengeprüft (Prüfsumme wie vom Gerät verlangt, nur der Lauftext geändert). Auf einer echten ESX-1 wurde der eigene Name noch nicht ausprobiert."), {}, {}, Korg::Status::experimental, true } });
     }
+
+    // ------------------------------------------------ Startbild electribe / electribe sampler
+    // Nachbau des 128 x 64 Displays: einschalten, Startbild erscheint, bleibt kurz stehen
+    struct SplashPreview : juce::Component, private juce::Timer
+    {
+        SplashPreview() { startTimer (100); }
+        ~SplashPreview() override { stopTimer(); }
+        void setImage (const juce::Image& i) { img = i; tick = 6; repaint(); }
+        bool showing() const { return tick >= 5 && img.isValid(); }
+        void timerCallback() override { if (! isShowing()) return; if (++tick >= 45) tick = 0; repaint(); }
+        void setTick (int t) { tick = t; repaint(); }
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            float p = juce::jmin ((r.getWidth() - 60.0f) / 132.0f, (r.getHeight() - 50.0f) / 68.0f);
+            auto lcd = r.withSizeKeepingCentre (p * 132.0f, p * 68.0f).withY (r.getY() + 10.0f);
+            auto bezel = lcd.expanded (12.0f);
+            g.setColour (juce::Colour (0xff141414)); g.fillRoundedRectangle (bezel, 10.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (bezel, 10.0f, 1.0f);
+            float light = tick < 2 ? 0.0f : juce::jmin (1.0f, (float) (tick - 1) / 3.0f);   // Hintergrundlicht geht an
+            g.setColour (juce::Colour (0xff1d2126).interpolatedWith (juce::Colour (0xffc9d6dc), light));
+            g.fillRoundedRectangle (lcd, 4.0f);
+            if (showing())
+            {
+                for (int y = 0; y < Korg::Splash::H; ++y)
+                    for (int x = 0; x < Korg::Splash::W; ++x)
+                        if (img.getPixelAt (x, y).getPerceivedBrightness() < 0.5f)
+                        {
+                            g.setColour (juce::Colour (0xff16202a));
+                            g.fillRect (lcd.getX() + p * (2.0f + (float) x), lcd.getY() + p * (2.0f + (float) y), p * 0.92f, p * 0.92f);
+                        }
+            }
+            g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.0f));
+            g.drawText (juce::String::fromUTF8 ("Nachbau des Displays beim Einschalten (128 × 64 Punkte)"), r.withTop (bezel.getBottom() + 4.0f), juce::Justification::centredTop);
+        }
+        juce::Image img;
+        int tick = 6;
+    };
+
+    void buildSplash()
+    {
+        auto& c = card (de ("Eigenes Startbild"),
+                        de ("Statt „electribe – MUSIC PRODUCTION STATION“ zeigt dein Gerät beim Einschalten deinen Namen oder dein eigenes Bild. Geändert wird nur das Startbild in der Update-Datei."), tabBoot);
+        splashCard = &c;
+        splashFileBtn.setButtonText (de ("Datei wählen …"));
+        splashFileBtn.onClick = [this] { chooseFile (de ("electribe Firmware 2.02 wählen (ZIP oder SYSTEM.VSB)"), "*.zip;*.VSB;*.vsb", [this] (juce::File f) { loadSplashFile (f); }); };
+        splashArchiveBtn.setButtonText (de ("Aus dem Archiv"));
+        splashArchiveBtn.onClick = [this] { loadSplashFromArchive(); };
+        auto* fileRow = buttonRow ({ &splashFileBtn, &splashArchiveBtn });
+        fileRow->setSize (300, 32);
+        splashFileRow = c.add (de ("Firmware"), de ("Die KORG-Firmware 2.02 – am einfachsten im Reiter „Firmware laden“ holen."), fileRow, 300);
+        splashName.setInputRestrictions (16);
+        splashName.setTextToShowWhenEmpty ("OSTLERTEKKER", Theme::dim);
+        splashName.onTextChange = [this] { splashMessage.clear(); splashPicture = {}; refreshSplash(); };
+        splashName.setSize (240, 30);
+        c.add (de ("Dein Name"), de ("Groß in der Mitte, bis zu 16 Zeichen – die Schrift wird automatisch so groß wie möglich."), &splashName, 240);
+        splashSub.setInputRestrictions (21, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_.!?#&+*/:=()'");
+        splashSub.setTextToShowWhenEmpty ("HARDTEKK", Theme::dim);
+        splashSub.onTextChange = [this] { splashMessage.clear(); refreshSplash(); };
+        splashSub.setSize (240, 30);
+        c.add (de ("Kleine Zeile darunter"), de ("Optional, bis zu 21 Zeichen – wie „MUSIC PRODUCTION STATION“ im Original."), &splashSub, 240);
+        splashImageBtn.setButtonText (de ("Eigenes Bild …"));
+        splashImageBtn.onClick = [this] { chooseFile (de ("Bild wählen (wird auf 128 × 64 schwarz/weiß gebracht)"), "*.png;*.jpg;*.jpeg;*.bmp;*.gif", [this] (juce::File f) { setSplashPicture (f); }); };
+        splashInvert.setButtonText (de ("Umkehren"));
+        splashInvert.onClick = [this] { if (splashPictureSource.isValid()) splashPicture = Korg::Splash::fromPicture (splashPictureSource, splashInvert.getToggleState()); refreshSplash(); };
+        auto* imgRow = buttonRow ({ &splashImageBtn, &splashInvert });
+        imgRow->setSize (300, 32);
+        c.add (de ("Oder ein Bild"), de ("PNG oder JPG, am besten 128 × 64 und schwarz/weiß. Ersetzt Name und Zeile."), imgRow, 300);
+        c.addCustom (&splashPreview, 250);
+        auto* go = button ("Update-Datei erstellen …", [this]
+        {
+            chooseFile (de ("Speicherkarte (oder einen Ordner) wählen"), {}, [this] (juce::File d) { writeSplashAsk (d); }, true);
+        }, true);
+        splashGo = go;
+        c.addCustom (buttonRow ({ go }), 52);
+        Ui::caption (splashStatus, 12.5f, Theme::chrome);
+        splashStatus.setJustificationType (juce::Justification::topLeft);
+        c.addCustom (&splashStatus, 46);
+        splashStepsCard = &factCard (de ("So kommt das Bild aufs Gerät"), de ("Nach der offiziellen KORG-Anleitung zum Update 2.02."), splashSteps, tabBoot);
+    }
+    juce::Image currentSplashImage() const
+    {
+        if (splashPicture.isValid()) return splashPicture;
+        auto name = splashName.getText().trim();
+        if (name.isNotEmpty()) return Korg::Splash::render (name, splashSub.getText());
+        if (splashInfo.ok() && splashInfo.image.isValid()) return splashInfo.image;
+        return Korg::Splash::render ("electribe", "MUSIC PRODUCTION STATION");
+    }
+    void refreshSplash()
+    {
+        auto model = device().id == "electribe2_sampler" ? juce::String ("electribe sampler") : juce::String ("electribe");
+        bool wrongDevice = splashInfo.ok() && splashInfo.device != device().id;
+        splashPreview.setImage (currentSplashImage());
+        splashArchiveBtn.setEnabled (! Korg::archive (device()).empty());
+        if (splashFileRow != nullptr)
+            splashFileRow->descLabel.setText (splashSource.getSize() == 0 ? de ("Die KORG-Firmware 2.02 – am einfachsten im Reiter „Firmware laden“ holen.")
+                                              : splashInfo.ok() ? splashSourceName + Korg::u8 ("  ·  ") + splashInfo.label
+                                                                : splashSourceName + Korg::u8 ("  ·  ") + splashInfo.error, juce::dontSendNotification);
+        bool hasContent = splashPicture.isValid() || splashName.getText().trim().isNotEmpty();
+        bool ready = splashSource.getSize() > 0 && splashInfo.ok() && ! wrongDevice && hasContent;
+        if (splashGo != nullptr) splashGo->setEnabled (ready);
+        splashInvert.setEnabled (splashPictureSource.isValid());
+        if (splashMessage.isNotEmpty()) splashStatus.setText (splashMessage, juce::dontSendNotification);
+        else splashStatus.setText (splashSource.getSize() == 0 ? de ("Erst die Firmware wählen, dann Namen eingeben oder ein Bild wählen.")
+                                   : ! splashInfo.ok() ? splashInfo.error
+                                   : wrongDevice ? (splashInfo.device == "electribe2_sampler" ? de ("Diese Datei ist für den electribe sampler – oben das richtige Gerät wählen.")
+                                                                                              : de ("Diese Datei ist für den electribe (Synth) – oben das richtige Gerät wählen."))
+                                   : ! hasContent ? de ("Jetzt deinen Namen eingeben oder ein Bild wählen.")
+                                   : de ("Bereit. Die Datei landet auf der Karte unter KORG/") + model + de ("/System/SYSTEM.VSB."), juce::dontSendNotification);
+        splashSteps.setItems ({
+            { de ("1. Daten sichern"), de ("Patterns und Samples sichern (Reiter „Sichern“). Neue Batterien oder Netzteil KA350 verwenden – beim Update nie ausschalten."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("2. Vorher auf 2.02"), de ("Das Gerät sollte schon Version 2.02 haben (ältere erst normal mit KORG updaten)."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("3. Datei auf die Karte"), de ("Karte im ") + model + de (" formatieren. Hier „Update-Datei erstellen“ und die Karte wählen – SYSTEM.VSB landet in KORG/") + model + de ("/System."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("4. Update starten"), de ("Karte bei ausgeschaltetem Gerät einstecken, einschalten. DATA UTILITY → „SOFTWARE UPDATE“, Menu/Enter (alte und neue Version werden gezeigt), Menu/Enter, Rückfrage mit Menu/Enter bestätigen. Danach Power-Knopf lange drücken."),
+              {}, de ("KORG Release Note 2.02"), Korg::Status::verifiedOfficial, false },
+            { de ("Zurück zum Original"), de ("Genauso mit der unveränderten SYSTEM.VSB aus dem KORG-ZIP."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("Hinweis"), de ("Nur das Startbild wird geändert, alles andere bleibt Byte für Byte gleich (wird vor dem Speichern gegengeprüft). Auf einem echten electribe noch nicht ausprobiert – die Community (Hacktribe) spielt geänderte Firmware auf genau diesem Weg ein."), {}, {}, Korg::Status::experimental, true } });
+    }
+    juce::File archiveSplashItem() const
+    {
+        for (auto& it : Korg::archive (device()))
+        {
+            juce::String err; auto m = Korg::Splash::load (it.file, err);
+            if (err.isEmpty()) { auto i = Korg::Splash::inspect (m); if (i.ok() && i.device == device().id) return it.file; }
+        }
+        return {};
+    }
+public:
+    juce::String loadSplashFile (const juce::File& f)
+    {
+        juce::String err;
+        auto m = Korg::Splash::load (f, err);
+        splashMessage.clear();
+        splashSource = m; splashSourceFile = f; splashSourceName = f.getFileName();
+        splashInfo = err.isEmpty() ? Korg::Splash::inspect (m) : Korg::Splash::Info { err };
+        if (! splashInfo.ok()) splashSource.reset();
+        refreshSplash(); relayout();
+        return splashInfo.error;
+    }
+    juce::String loadSplashFromArchive()
+    {
+        auto f = archiveSplashItem();
+        if (! f.existsAsFile()) { splashMessage = de ("Im Archiv ist noch keine passende Firmware 2.02. Im Reiter „Firmware laden“ holen."); refreshSplash(); return splashMessage; }
+        return loadSplashFile (f);
+    }
+    void setSplashText (const juce::String& name, const juce::String& sub)
+    {
+        splashName.setText (name, juce::dontSendNotification); splashSub.setText (sub, juce::dontSendNotification);
+        splashPicture = {}; splashPictureSource = {}; splashMessage.clear(); refreshSplash();
+    }
+    juce::String setSplashPicture (const juce::File& f)
+    {
+        auto pic = juce::ImageFileFormat::loadFrom (f);
+        if (! pic.isValid()) { splashMessage = de ("Bild kann nicht gelesen werden"); refreshSplash(); return splashMessage; }
+        splashPictureSource = pic;
+        splashPicture = Korg::Splash::fromPicture (pic, splashInvert.getToggleState());
+        splashMessage.clear(); refreshSplash();
+        return {};
+    }
+    juce::String splashStatusText() const { return splashStatus.getText(); }
+    juce::Image splashSnapshot (int tick) { splashPreview.setTick (tick); return splashPreview.createComponentSnapshot (splashPreview.getLocalBounds()); }
+    // Schreibt KORG/<Geraet>/System/SYSTEM.VSB unter den gewaehlten Ordner. Leer = erfolgreich.
+    juce::String writeSplash (const juce::File& card)
+    {
+        juce::String err;
+        if (splashInfo.ok() && splashInfo.device != device().id) err = de ("Datei passt nicht zum gewählten Gerät");
+        auto out = err.isEmpty() ? Korg::Splash::apply (splashSource, currentSplashImage(), err) : juce::MemoryBlock();
+        if (err.isNotEmpty()) { splashMessage = err; refreshSplash(); return err; }
+        if (! card.isDirectory()) { splashMessage = de ("Ordner nicht gefunden"); refreshSplash(); return splashMessage; }
+        auto dir = card.getChildFile ("KORG").getChildFile (splashInfo.folder).getChildFile ("System");
+        if (! dir.createDirectory()) { splashMessage = de ("Ordner kann nicht angelegt werden (Karte schreibgeschützt?)"); refreshSplash(); return splashMessage; }
+        auto target = dir.getChildFile ("SYSTEM.VSB"), tmp = dir.getChildFile ("SYSTEM.VSB.tmp");
+        if (! tmp.replaceWithData (out.getData(), out.getSize()) || ! tmp.moveFileTo (target))
+        { tmp.deleteFile(); splashMessage = de ("Speichern nicht möglich (Karte schreibgeschützt?)"); refreshSplash(); return splashMessage; }
+        Korg::log ("Startbild: " + device().id + " -> " + target.getFullPathName());
+        splashMessage = Korg::u8 ("✓  ") + de ("Fertig: KORG/") + splashInfo.folder + de ("/System/SYSTEM.VSB in „") + card.getFileName() + de ("“. Jetzt am Gerät „SOFTWARE UPDATE“ ausführen.");
+        refreshSplash();
+        return {};
+    }
+private:
+    void writeSplashAsk (const juce::File& card)
+    {
+        auto target = card.getChildFile ("KORG").getChildFile (splashInfo.folder).getChildFile ("System").getChildFile ("SYSTEM.VSB");
+        if (target.exists()) confirm (de ("Datei ersetzen?"), de ("Auf der Karte liegt schon eine SYSTEM.VSB. Ersetzen?"), [this, card] { writeSplash (card); });
+        else writeSplash (card);
+    }
+    Ui::Card *esxBootCard = nullptr, *esxStepsCard = nullptr, *splashCard = nullptr, *splashStepsCard = nullptr;
+    juce::TextEditor splashName, splashSub;
+    juce::TextButton splashFileBtn, splashArchiveBtn, splashImageBtn, *splashGo = nullptr;
+    juce::ToggleButton splashInvert;
+    Ui::Row* splashFileRow = nullptr;
+    SplashPreview splashPreview;
+    juce::Label splashStatus;
+    KorgUi::FactList splashSteps;
+    juce::MemoryBlock splashSource;
+    juce::File splashSourceFile;
+    juce::String splashSourceName, splashMessage;
+    Korg::Splash::Info splashInfo;
+    juce::Image splashPicture, splashPictureSource;
+
     // neueste Datei aus dem eigenen Archiv, die eine ESX-1-Systemdatei enthaelt
     juce::File archiveBootItem() const
     {
@@ -1245,7 +1368,8 @@ public:
     juce::String writeBootFiles (const juce::File& folder)
     {
         juce::String err;
-        auto out = Korg::BootName::apply (bootSource, bootName.getText(), err, bootSourceName);
+        if (bootInfo.ok() && bootInfo.device.isNotEmpty() && bootInfo.device != device().id) err = de ("Datei passt nicht zum gewählten Gerät");
+        auto out = err.isEmpty() ? Korg::BootName::apply (bootSource, bootName.getText(), err, bootSourceName) : juce::MemoryBlock();
         if (err.isNotEmpty()) { bootMessage = err; refreshBoot(); return err; }
         if (! folder.isDirectory()) { bootMessage = de ("Ordner nicht gefunden"); refreshBoot(); return bootMessage; }
         auto writeFile = [] (const juce::File& target, const void* data, size_t size) -> bool
@@ -1284,7 +1408,8 @@ public:
 private:
     void writeBootFilesAsk (const juce::File& folder)
     {
-        bool exists = folder.getChildFile ("ESX0102N.BSS").exists() || folder.getChildFile ("ESX0101F.BFS").exists() || folder.getChildFile ("ESX0102D.BDS").exists();
+        bool exists = folder.getChildFile ("ESX0102N.BSS").exists() || folder.getChildFile ("ESX0103N.BSS").exists()
+                   || folder.getChildFile ("ESX0101F.BFS").exists() || folder.getChildFile ("ESX0102D.BDS").exists();
         if (exists) confirm (de ("Dateien ersetzen?"), de ("In diesem Ordner liegen schon Update-Dateien der ESX-1. Ersetzen?"), [this, folder] { writeBootFiles (folder); });
         else writeBootFiles (folder);
     }

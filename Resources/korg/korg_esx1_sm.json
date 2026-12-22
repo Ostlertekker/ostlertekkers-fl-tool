@@ -52,10 +52,10 @@
    },
    {
     "title": "Ablauf am Gerät",
-    "text": "Steht in der PDF-Anleitung im ZIP. Bitte genau danach vorgehen – hier nicht hinterlegt, weil noch nicht geprüft.",
-    "status": "UNKNOWN",
-    "source": "",
-    "sourceTitle": ""
+    "text": "Leere, in der ESX-1 formatierte SmartMedia-Karte. ESX0101F.BFS, ESX0102N.BSS und ESX0102D.BDS direkt ins Hauptverzeichnis kopieren. ESX-1 ausschalten, Lautstärke ganz runter, Karte einstecken. [Cursor hoch] und [Cursor runter] gedrückt halten und einschalten. Bei „SysVerUp…Sure?“ die blinkende START/PAUSE-Taste drücken (STOP bricht ab). Die 16 Step-Tasten zeigen den Fortschritt, danach ggf. neu starten.",
+    "status": "VERIFIED_OFFICIAL",
+    "source": "https://www.korg.com/us/support/download/software/1/104/3320/",
+    "sourceTitle": "KORG ESX_102_HowTo.pdf (im ZIP)"
    }
   ]
  },
