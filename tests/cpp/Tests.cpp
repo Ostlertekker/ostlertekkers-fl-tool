@@ -1217,6 +1217,19 @@ struct BootNameTests : juce::UnitTest
 {
     BootNameTests() : juce::UnitTest ("KORG Boot-Name + Skalierung", "OTFL") {}
     // kuenstliche ESX-1-Systemdatei: 2 MB, Kennung KORG/BSS, Lauftext an einer Stelle, Pruefsumme 0
+    // Lauftext + vier Zeichen samt festen Nachbar-Bytes wie in der echten Firmware an Stelle off schreiben
+    static void putScreen (juce::uint8* p, size_t off)
+    {
+        std::memcpy (p + off - 12, "Fx1\0Fx2\0Fx3\0", 12);
+        auto fr = Korg::BootName::framesFor ("ELECTRIBE SX");
+        for (int k = 0; k < 17; ++k) { std::memcpy (p + off + (size_t) k * 8, fr[k].toRawUTF8(), 6); p[off + (size_t) k * 8 + 6] = p[off + (size_t) k * 8 + 7] = 0; }
+        std::memcpy (p + off + 136, "Wait..\0\0Wait  \0\0", 16);
+        auto g = off - Korg::BootName::glyphDistance;
+        std::memcpy (p + g, Korg::BootName::korgGlyphs().data(), 32);
+        juce::MemoryBlock after; after.loadFromHexString ("00000a1b0a00000004040404041c1c00");
+        std::memcpy (p + g + 32, after.getData(), 16);
+    }
+    // kuenstliche ESX-1-Systemdatei: 2 MB, Kennung KORG/BSS, Startbildschirm an einer Stelle, Pruefsumme 0
     static juce::MemoryBlock fakeBss (size_t off = 0x5b598)
     {
         juce::MemoryBlock m (Korg::BootName::fileSize, true);
@@ -1224,8 +1237,7 @@ struct BootNameTests : juce::UnitTest
         juce::Random r (7);
         for (size_t i = 0x20; i < m.getSize(); ++i) p[i] = (juce::uint8) (r.nextInt (256) & 0x9f);   // nie druckbar: keine Zufallstreffer
         std::memcpy (p, "KORG\0\0\0\x71" "BSS 01020000", 20);
-        auto fr = Korg::BootName::framesFor ("ELECTRIBE SX");
-        for (int k = 0; k < 17; ++k) { std::memcpy (p + off + (size_t) k * 8, fr[k].toRawUTF8(), 6); p[off + (size_t) k * 8 + 6] = p[off + (size_t) k * 8 + 7] = 0; }
+        putScreen (p, off);
         Korg::BootName::fixChecksum (m);
         return m;
     }
@@ -1263,7 +1275,7 @@ struct BootNameTests : juce::UnitTest
             expect (again.ok() && again.current == "OSTLERTEKKER", again.current + again.error);
             auto* a = static_cast<const juce::uint8*> (m.getData()); auto* b = static_cast<const juce::uint8*> (out.getData());
             int changedOutside = 0;
-            for (size_t i = 0; i < out.getSize() - 4; ++i) if (a[i] != b[i] && (i < 0x5b598 || i >= 0x5b598 + 17 * 8)) ++changedOutside;
+            for (size_t i = 0; i < out.getSize() - 4; ++i) if (a[i] != b[i] && (i < 0x5b598 || i >= 0x5b598 + 17 * 8)) ++changedOutside;   // nur Lauftext, Zeichen oben bleiben
             expectEquals (changedOutside, 0);
             // kurzer Name: mit Leerzeichen aufgefuellt, wieder lesbar
             auto out2 = Korg::BootName::apply (out, "BWK", err);
@@ -1271,6 +1283,43 @@ struct BootNameTests : juce::UnitTest
             // zurueck zum Original-Text ergibt wieder exakt die Ausgangsdatei
             auto back = Korg::BootName::apply (out2, "ELECTRIBE SX", err);
             expect (err.isEmpty() && back == m, "zurueck = Original");
+        }
+        beginTest ("ESX-1: Zeichen oben + Animationen unten");
+        {
+            auto m = fakeBss();
+            auto info = Korg::BootName::inspect (m);
+            expect (info.ok() && info.screen.glyphs == Korg::BootName::korgGlyphs(), "KORG-Zeichen erkannt");
+            for (auto& pr : Korg::BootName::animPresets())
+            {
+                expect (pr.loop.size() == 14 && pr.lead.size() == 3, pr.name);
+                auto sc = Korg::BootName::Screen::animation (pr.glyphs, pr.lead, pr.loop);
+                juce::String err;
+                auto out = Korg::BootName::applyScreen (m, sc, err);
+                expect (err.isEmpty(), pr.name + ": " + err);
+                auto back = Korg::BootName::inspect (out);
+                expect (back.ok() && back.screen == sc && back.current.isEmpty(), pr.name + " wieder gelesen");
+                // nur Zeichen, Bilder und letztes Wort geaendert
+                auto* a = static_cast<const juce::uint8*> (m.getData()); auto* b = static_cast<const juce::uint8*> (out.getData());
+                int outside = 0;
+                for (size_t i = 0; i < out.getSize() - 4; ++i)
+                    if (a[i] != b[i] && ! (i >= info.offset && i < info.offset + 136) && ! (i >= info.glyphOffset && i < info.glyphOffset + 32)) ++outside;
+                expectEquals (outside, 0);
+                // Lauftext nachtraeglich: Zeichen der Animation bleiben
+                auto named = Korg::BootName::apply (out, "BWK", err);
+                expect (err.isEmpty() && Korg::BootName::inspect (named).current == "BWK" && Korg::BootName::inspect (named).screen.glyphs == pr.glyphs);
+            }
+            for (auto& pr : Korg::BootName::topPresets())
+            {
+                juce::String err;
+                auto out = Korg::BootName::applyScreen (m, Korg::BootName::Screen::marquee ("OSTLERTEKKER", pr.glyphs), err);
+                expect (err.isEmpty() && Korg::BootName::inspect (out).screen.glyphs == pr.glyphs, pr.name);
+            }
+            auto tg = Korg::BootName::glyphsFromText ("BWK!", true);
+            int on = 0; for (auto v : tg) on += juce::countNumberOfBits ((juce::uint32) v);
+            expect (on > 40, "Text oben sichtbar");
+            // ungueltige Bytes in der Animation werden abgelehnt
+            auto bad = Korg::BootName::Screen::marquee ("X", tg); bad.frame[3][0] = 0x01;
+            juce::String err; expect (Korg::BootName::applyScreen (m, bad, err).getSize() == 0 && err.isNotEmpty());
         }
         beginTest ("Falsche Dateien werden nicht angefasst");
         {
@@ -1282,11 +1331,9 @@ struct BootNameTests : juce::UnitTest
             juce::MemoryBlock small (1000, true);
             expect (! Korg::BootName::inspect (small).ok());
             expect (! Korg::BootName::inspect (m, "EMX0102N.BSS").ok(), "EMX-1 noch nicht");
-            // Lauftext doppelt: lieber nichts tun
+            // Startbildschirm doppelt: lieber nichts tun
             auto twice = fakeBss();
-            auto fr = Korg::BootName::framesFor ("ELECTRIBE SX");
-            auto* p = static_cast<juce::uint8*> (twice.getData());
-            for (int k = 0; k < 17; ++k) { std::memcpy (p + 0x100000 + (size_t) k * 8, fr[k].toRawUTF8(), 6); p[0x100000 + (size_t) k * 8 + 6] = p[0x100000 + (size_t) k * 8 + 7] = 0; }
+            putScreen (static_cast<juce::uint8*> (twice.getData()), 0x100000);
             Korg::BootName::fixChecksum (twice);
             expect (! Korg::BootName::inspect (twice).ok(), "doppelt");
             expect (Korg::BootName::apply (m, "BAD\\NAME", err).getSize() == 0);
@@ -1305,6 +1352,10 @@ struct BootNameTests : juce::UnitTest
                 logMessage ("echte Datei: " + info.label + ", Lauftext bei 0x" + juce::String::toHexString ((juce::int64) info.offset));
                 auto outF = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ESX0102N_OSTLERTEKKER.BSS");
                 outF.replaceWithData (out.getData(), out.getSize());
+                auto pr = Korg::BootName::animPresets()[0];
+                auto anim = Korg::BootName::applyScreen (m, Korg::BootName::Screen::animation (pr.glyphs, pr.lead, pr.loop), err);
+                expect (err.isEmpty() && Korg::BootName::wordSum (anim) == 0, err);
+                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ESX_MONSTER.BSS").replaceWithData (anim.getData(), anim.getSize());
             }
             else logMessage ("keine echte Datei angegeben - uebersprungen");
         }
@@ -1317,7 +1368,7 @@ struct BootNameTests : juce::UnitTest
             Korg::rootOverride() = tmp.getChildFile ("lab");
             {
                 KorgLabPage page;
-                page.setSize (1100, 1100);
+                page.setSize (1100, 1500);
                 page.setDevice (0);
                 page.showTab (KorgLabPage::tabBoot);
                 expectEquals (page.currentTab(), (int) KorgLabPage::tabBoot);
@@ -1361,6 +1412,27 @@ struct BootNameTests : juce::UnitTest
                     }
                     page.setBootName ("BWK CREW");
                     page.lcdSnapshot (2 + 8);
+                    // Vorlagen: oben "Tekk-Symbole", unten Pixel-Monster; Bilder fuer die Vorschau
+                    page.setBootTop (3); page.setBootBottom (1);
+                    expect (page.bootScreen().glyphs == Korg::BootName::animPresets()[0].glyphs, "Animation bringt eigene Zeichen");
+                    auto adir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("lcd_anim"); adir.deleteRecursively(); adir.createDirectory();
+                    for (int a = 0; a < 4; ++a)
+                    {
+                        page.setBootBottom (a + 1);
+                        for (int t = 22; t < 36; ++t)
+                        { auto im = page.lcdSnapshot (t); juce::FileOutputStream o (adir.getChildFile (juce::String (a) + "_" + juce::String (t).paddedLeft ('0', 3) + ".png")); juce::PNGImageFormat().writeImageToStream (im, o); }
+                    }
+                    page.setBootBottom (0); page.setBootTop (100, "BWK!");
+                    expect (page.bootScreen().glyphs == Korg::BootName::glyphsFromText ("BWK!", true));
+                    { auto im = page.lcdSnapshot (10); juce::FileOutputStream o (adir.getChildFile ("text_bwk.png")); juce::PNGImageFormat().writeImageToStream (im, o); }
+                    page.setBootTop (2);
+                    { auto im = page.lcdSnapshot (10); juce::FileOutputStream o (adir.getChildFile ("top_bwk_skull.png")); juce::PNGImageFormat().writeImageToStream (im, o); }
+                    auto card2 = tmp.getChildFile ("karte2"); card2.createDirectory();
+                    page.loadBootFile (bss); page.setBootName ("OSTLERTEKKER"); page.setBootTop (3);
+                    expect (page.writeBootFiles (card2).isEmpty(), page.bootStatusText());
+                    juce::String e2r; auto w2 = Korg::BootName::inspect (Korg::BootName::load (card2.getChildFile ("ESX0102N.BSS"), e2r));
+                    expect (w2.ok() && w2.current == "OSTLERTEKKER" && w2.screen.glyphs == Korg::BootName::topPresets()[2].glyphs, "Zeichen oben geschrieben");
+                    page.setBootTop (100, "BWK!");
                 }
                 juce::Image img = page.createComponentSnapshot (page.getLocalBounds());
                 auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_bootname.png");

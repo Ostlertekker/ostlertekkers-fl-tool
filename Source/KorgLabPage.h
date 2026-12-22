@@ -983,18 +983,19 @@ private:
     // Lauftext-Schritt (erst leer, dann 17 Bilder, danach endlos die 14 Bilder des Kreises).
     struct LcdPreview : juce::Component, private juce::Timer
     {
-        LcdPreview() { startTimer (300); }
+        LcdPreview() { startTimer (300); screen = Korg::BootName::Screen::marquee ("ELECTRIBE SX", Korg::BootName::korgGlyphs()); }
         ~LcdPreview() override { stopTimer(); }
-        void setText (const juce::String& t) { if (t != text) { text = t; frames = Korg::BootName::framesFor (t); tick = 2; repaint(); } }
-        // Lauftext-Zeile (6 Zeichen) im aktuellen Schritt; leer waehrend des Einschaltens
+        void setScreen (const Korg::BootName::Screen& s) { if (! (s == screen)) { bool framesChanged = s.frame != screen.frame; screen = s; if (framesChanged) tick = 2; repaint(); } }
+        void setText (const juce::String& t) { setScreen (Korg::BootName::Screen::marquee (t, screen.glyphs)); }
+        // Zeile 2 im aktuellen Schritt; leer waehrend des Einschaltens
         juce::String currentFrame() const
         {
-            if (frames.isEmpty() || tick < 2) return {};
+            if (tick < 2) return {};
             int m = tick - 2;
             int idx = m < 20 ? m : 6 + (m - 20) % 14;                 // Tabelle der Firmware: leer, Bild 0..16, Bild 3, Bild 4
             if (idx == 0) return "      ";
-            if (idx <= 17) return frames[idx - 1];
-            return frames[idx == 18 ? 3 : 4];
+            if (idx <= 17) return screen.frameText (idx - 1);
+            return screen.frameText (idx == 18 ? 3 : 4);
         }
         void timerCallback() override
         {
@@ -1003,15 +1004,25 @@ private:
             repaint();
         }
         static const juce::uint8* glyph (juce::juce_wchar c) { return Korg::PixelFont::glyph (c); }
-        // eigene fette Buchstaben K O R G fuer Zeile 1 (die Firmware legt dort vier grosse Sonderzeichen ab)
-        static const juce::uint8* korgGlyph (int i)
+        // Zeichnen mit der Maus: Punkte der vier Zeichen oben an/aus
+        bool editable = false;
+        std::function<void (const std::array<juce::uint8, 32>&)> onGlyphsEdited;
+        void mouseDown (const juce::MouseEvent& e) override { paintAt (e.position, true); }
+        void mouseDrag (const juce::MouseEvent& e) override { paintAt (e.position, false); }
+        void paintAt (juce::Point<float> pos, bool start)
         {
-            static const juce::uint8 g[4][8] = {
-                { 0x1b, 0x1b, 0x1e, 0x1c, 0x1e, 0x1b, 0x1b, 0x00 },
-                { 0x0e, 0x1b, 0x1b, 0x1b, 0x1b, 0x1b, 0x0e, 0x00 },
-                { 0x1e, 0x1b, 0x1b, 0x1e, 0x1c, 0x1e, 0x1b, 0x00 },
-                { 0x0f, 0x18, 0x18, 0x1b, 0x19, 0x19, 0x0f, 0x00 } };
-            return g[i];
+            if (! editable || pitch <= 0) return;
+            float x0 = lcdArea.getX() + pitch * 1.5f, y0 = lcdArea.getY() + pitch * 1.5f;
+            int col = (int) std::floor ((pos.x - x0) / (pitch * 6.0f)), px = (int) std::floor ((pos.x - x0 - (float) col * pitch * 6.0f) / pitch);
+            int py = (int) std::floor ((pos.y - y0) / pitch);
+            if (col < 0 || col > 3 || px < 0 || px > 4 || py < 0 || py > 7) return;
+            auto& row = screen.glyphs[(size_t) (col * 8 + py)];
+            juce::uint8 bit = (juce::uint8) (1 << (4 - px));
+            if (start) drawOn = (row & bit) == 0;
+            row = drawOn ? (juce::uint8) (row | bit) : (juce::uint8) (row & ~bit);
+            if (tick < 2) tick = 2;
+            repaint();
+            if (onGlyphsEdited) onGlyphsEdited (screen.glyphs);
         }
         void paint (juce::Graphics& g) override
         {
@@ -1020,12 +1031,13 @@ private:
             float p = juce::jmin ((r.getWidth() - 60.0f) / 50.0f, (r.getHeight() - 60.0f) / 20.5f);
             float dot = p * 0.86f;
             auto lcd = r.withSizeKeepingCentre (p * 50.0f, p * 20.5f);
+            lcdArea = lcd; pitch = p;
             auto bezel = lcd.expanded (12.0f);
             g.setColour (juce::Colour (0xff141414)); g.fillRoundedRectangle (bezel, 10.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (bezel, 10.0f, 1.0f);
+            g.setColour (editable ? Theme::red.withAlpha (0.7f) : juce::Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (bezel, 10.0f, editable ? 1.5f : 1.0f);
             juce::ColourGradient bg (juce::Colour (0xffffa246), lcd.getCentreX(), lcd.getCentreY(), juce::Colour (0xffd8651a), lcd.getX(), lcd.getY(), true);
             g.setGradientFill (bg); g.fillRoundedRectangle (lcd, 4.0f);
-            const bool on = tick >= 2;
+            const bool on = tick >= 2 || editable;
             auto line2 = currentFrame();
             for (int row = 0; row < 2; ++row)
                 for (int col = 0; col < 8; ++col)
@@ -1033,30 +1045,37 @@ private:
                     float x = lcd.getX() + p * 1.5f + (float) col * p * 6.0f;
                     float y = lcd.getY() + p * 1.5f + (float) row * p * 9.5f;
                     const juce::uint8* bits = nullptr;
-                    if (on && row == 0 && col < 4) bits = korgGlyph (col);
-                    else if (on && row == 1 && col < 6) bits = glyph (line2[col]);
+                    if (on && row == 0 && col < 4) bits = screen.glyphs.data() + col * 8;
+                    else if (on && row == 1 && col < 6 && col < line2.length())
+                    {
+                        auto c = line2[col];
+                        bits = (c >= 0x0a && c <= 0x0d) ? screen.glyphs.data() + (c - 0x0a) * 8 : glyph (c);
+                    }
                     for (int yy = 0; yy < 8; ++yy)
                         for (int xx = 0; xx < 5; ++xx)
                         {
                             bool lit = bits != nullptr && ((bits[yy] >> (4 - xx)) & 1);
-                            g.setColour (lit ? juce::Colour (0xff2a1004) : juce::Colour (0x22000000));
+                            g.setColour (lit ? juce::Colour (0xff2a1004) : juce::Colour (editable && row == 0 && col < 4 ? 0x40000000 : 0x22000000));
                             g.fillRect (x + (float) xx * p, y + (float) yy * p, dot, dot);
                         }
                 }
             g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.0f));
-            g.drawText (juce::String::fromUTF8 ("Nachbau des Displays beim Einschalten · oben KORG, unten läuft dein Name durch"),
+            g.drawText (editable ? juce::String::fromUTF8 ("Oben auf die Punkte klicken oder ziehen, um zu zeichnen")
+                                 : juce::String::fromUTF8 ("Nachbau des Displays beim Einschalten · oben deine Zeichen, unten Lauftext oder Animation"),
                         r.withTop (bezel.getBottom() + 4.0f), juce::Justification::centredTop);
         }
         void setTick (int t) { tick = t; repaint(); }       // Tests / Bilder
-        juce::String text;
-        juce::StringArray frames;
+        Korg::BootName::Screen screen;
         int tick = 2;
+        bool drawOn = true;
+        juce::Rectangle<float> lcdArea;
+        float pitch = 0;
     };
 
     void buildBoot()
     {
-        auto& c = card (de ("Eigener Name beim Start"),
-                        de ("Statt „ELECTRIBE SX“ läuft beim Einschalten dein Name durchs Display. Geändert wird nur dieser Text in der Update-Datei, sonst nichts."), tabBoot);
+        auto& c = card (de ("Eigener Startbildschirm"),
+                        de ("Oben eigene Zeichen statt „KORG“, unten dein Name statt „ELECTRIBE SX“ oder eine Animation. Geändert werden nur diese Stellen in der Update-Datei, sonst nichts."), tabBoot);
         esxBootCard = &c;
         bootFileBtn.setButtonText (de ("Datei wählen …"));
         bootFileBtn.onClick = [this] { chooseFile (isSd() ? de ("ESX-1 SD Firmware wählen (ESX0103N.BSS)") : de ("ESX-1 Firmware wählen (ESX_V102.zip oder ESX0102N.BSS)"), "*.zip;*.BSS;*.bss", [this] (juce::File f) { loadBootFile (f); }); };
@@ -1069,7 +1088,37 @@ private:
         bootName.setTextToShowWhenEmpty ("OSTLERTEKKER", Theme::dim);
         bootName.onTextChange = [this] { bootMessage.clear(); refreshBoot(); };
         bootName.setSize (240, 30);
-        c.add (de ("Dein Name"), de ("Bis zu 12 Zeichen: Buchstaben, Zahlen, Leerzeichen und - _ . ! ? # & + * / : = ( ) '"), &bootName, 240);
+        // Zeile 2: Lauftext oder Animation
+        bottomMode.addItem (de ("Lauftext mit deinem Namen"), 1);
+        { int id = 2; for (auto& pr : Korg::BootName::animPresets()) bottomMode.addItem (de ("Animation: ") + pr.name, id++); }
+        bottomMode.setSelectedId (1, juce::dontSendNotification);
+        bottomMode.onChange = [this] { bootMessage.clear(); refreshBoot(); relayout(); };
+        bottomMode.setSize (300, 30);
+        c.add (de ("Unten"), de ("Läuft alle 0,3 s weiter – dein Name als Lauftext oder eine Animation."), &bottomMode, 300);
+        bootNameRow = c.add (de ("Dein Name"), de ("Bis zu 12 Zeichen: Buchstaben, Zahlen, Leerzeichen und - _ . ! ? # & + * / : = ( ) '"), &bootName, 240);
+        // Zeile 1: statt KORG
+        topMode.addItem (de ("So lassen, wie es in der Datei ist"), 1);
+        { int id = 2; for (auto& pr : Korg::BootName::topPresets()) topMode.addItem (de ("Vorlage: ") + pr.name, id++); }
+        topMode.addItem (de ("Eigener Text (4 Zeichen)"), 100);
+        topMode.addItem (de ("Selbst zeichnen"), 101);
+        topMode.setSelectedId (1, juce::dontSendNotification);
+        topMode.onChange = [this]
+        {
+            if (topMode.getSelectedId() == 101) drawnGlyphs = composeScreen().glyphs;     // vom aktuellen Bild aus weiterzeichnen
+            bootMessage.clear(); refreshBoot(); relayout();
+        };
+        topMode.setSize (300, 30);
+        topRow = c.add (de ("Oben (statt KORG)"), de ("Vier Zeichen zu je 5 × 8 Punkten – Buchstaben, Symbole oder ein kleines Pixelbild."), &topMode, 300);
+        topText.setInputRestrictions (4, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_.!?#&+*/:=()'<>@$%");
+        topText.setTextToShowWhenEmpty ("BWK!", Theme::dim);
+        topText.onTextChange = [this] { bootMessage.clear(); refreshBoot(); };
+        topBold.setButtonText (de ("Fett"));
+        topBold.setToggleState (true, juce::dontSendNotification);
+        topBold.onClick = [this] { refreshBoot(); };
+        auto* tr = buttonRow ({ &topText, &topBold });
+        tr->setSize (300, 32);
+        topTextRow = c.add (de ("Dein Text oben"), de ("Bis zu 4 Zeichen, auch Zeichen wie ! ? # & + * < > @ $ %"), tr, 300);
+        lcdPreview.onGlyphsEdited = [this] (const std::array<juce::uint8, 32>& g) { drawnGlyphs = g; bootMessage.clear(); refreshBoot(); };
         c.addCustom (&lcdPreview, 200);
         auto* go = button ("Update-Dateien erstellen …", [this]
         {
@@ -1084,6 +1133,30 @@ private:
         buildSplash();
     }
     bool isSd() const { return device().id == "esx1_sd"; }
+    // Startbildschirm aus den Einstellungen zusammensetzen
+    Korg::BootName::Screen composeScreen() const
+    {
+        using namespace Korg::BootName;
+        const int b = bottomMode.getSelectedId();
+        if (b > 1)
+        {
+            auto ps = animPresets();
+            auto& pr = ps[(size_t) juce::jlimit (0, (int) ps.size() - 1, b - 2)];
+            return Screen::animation (pr.glyphs, pr.lead, pr.loop);
+        }
+        std::array<juce::uint8, 32> g = bootInfo.ok() && bootSource.getSize() > 0 ? bootInfo.screen.glyphs : korgGlyphs();
+        const int t = topMode.getSelectedId();
+        if (t >= 2 && t < 100) { auto ps = topPresets(); g = ps[(size_t) juce::jlimit (0, (int) ps.size() - 1, t - 2)].glyphs; }
+        else if (t == 100) g = glyphsFromText (topText.getText().isEmpty() ? juce::String ("BWK!") : topText.getText(), topBold.getToggleState());
+        else if (t == 101) g = drawnGlyphs;
+        auto name = bootName.getText().trim();
+        juce::String text = name.isNotEmpty() && checkName (name).isEmpty() ? name
+                          : (bootInfo.ok() && bootInfo.current.isNotEmpty() ? bootInfo.current : juce::String ("ELECTRIBE SX"));
+        // Datei zeigt gerade eine Animation und es wurde kein Name eingegeben: Animation behalten
+        if (name.isEmpty() && bootInfo.ok() && bootSource.getSize() > 0 && bootInfo.current.isEmpty())
+        { auto s = bootInfo.screen; s.glyphs = g; return s; }
+        return Screen::marquee (text, g);
+    }
     bool isElectribe() const { return device().id.startsWith ("electribe2"); }
     void refreshBoot()
     {
@@ -1094,7 +1167,12 @@ private:
         // Datei passt nicht zum gewaehlten Geraet (SmartMedia/SD)?
         bool wrongDevice = bootInfo.ok() && bootInfo.device.isNotEmpty() && bootInfo.device != device().id;
         auto name = bootName.getText().trim();
-        lcdPreview.setText (name.isNotEmpty() ? name : (bootInfo.ok() && bootInfo.current.isNotEmpty() ? bootInfo.current : juce::String ("ELECTRIBE SX")));
+        const bool anim = bottomMode.getSelectedId() > 1;
+        if (bootNameRow) bootNameRow->setVisible (! anim);
+        if (topRow) topRow->setVisible (! anim);                       // Animationen bringen ihre eigenen Zeichen mit
+        if (topTextRow) topTextRow->setVisible (! anim && topMode.getSelectedId() == 100);
+        lcdPreview.editable = ! anim && topMode.getSelectedId() == 101;
+        lcdPreview.setScreen (composeScreen());
         bootArchiveBtn.setEnabled (! Korg::archive (device()).empty());
         auto hint = isSd() ? de ("Die Systemdatei ESX0103N.BSS der ESX-1 SD (01.03.01).")
                            : de ("Die KORG-Firmware 1.02 – am einfachsten im Reiter „Firmware laden“ holen.");
@@ -1102,18 +1180,19 @@ private:
             bootFileRow->descLabel.setText (bootSource.getSize() == 0 ? hint
                                             : bootInfo.ok() ? bootSourceName + Korg::u8 ("  ·  ") + bootInfo.label + de ("  ·  Lauftext jetzt: „") + bootInfo.current + Korg::u8 ("“")
                                                             : bootSourceName + Korg::u8 ("  ·  ") + bootInfo.error, juce::dontSendNotification);
-        auto nameErr = Korg::BootName::checkName (name);
-        bool ready = bootSource.getSize() > 0 && bootInfo.ok() && ! wrongDevice && nameErr.isEmpty();
+        auto nameErr = (anim || name.isEmpty()) ? juce::String() : Korg::BootName::checkName (name);
+        bool changes = anim || name.isNotEmpty() || topMode.getSelectedId() != 1;
+        bool ready = bootSource.getSize() > 0 && bootInfo.ok() && ! wrongDevice && nameErr.isEmpty() && changes;
         if (bootGo != nullptr) bootGo->setEnabled (ready);
         if (bootMessage.isNotEmpty()) bootStatus.setText (bootMessage, juce::dontSendNotification);
         else bootStatus.setText (bootSource.getSize() == 0 ? de ("Erst die Firmware wählen, dann deinen Namen eingeben.")
                                  : ! bootInfo.ok() ? bootInfo.error
                                  : wrongDevice ? (bootInfo.device == "esx1_sd" ? de ("Diese Datei ist für die ESX-1 SD – oben das richtige Gerät wählen.")
                                                                                 : de ("Diese Datei ist für die ESX-1 mit SmartMedia – oben das richtige Gerät wählen."))
-                                 : name.isEmpty() ? de ("Jetzt deinen Namen eingeben.")
+                                 : ! changes ? de ("Jetzt deinen Namen eingeben, oben eine Vorlage wählen oder unten eine Animation.")
                                  : nameErr.isNotEmpty() ? nameErr
-                                 : isSd() ? de ("Bereit. Es wird ESX0103N.BSS mit deinem Namen erstellt.")
-                                          : de ("Bereit. Es werden die drei Update-Dateien erstellt – nur ESX0102N.BSS bekommt deinen Namen."), juce::dontSendNotification);
+                                 : isSd() ? de ("Bereit. Es wird ESX0103N.BSS mit deinem Startbildschirm erstellt.")
+                                          : de ("Bereit. Es werden die drei Update-Dateien erstellt – nur ESX0102N.BSS bekommt deinen Startbildschirm."), juce::dontSendNotification);
         if (isSd())
             bootSteps.setItems ({
                 { de ("1. Daten sichern"), de ("Patterns, Songs und Samples sichern (Reiter „Sichern“). Beim Update nie den Strom trennen."), {}, {}, Korg::Status::verifiedOfficial, false },
@@ -1360,6 +1439,10 @@ public:
         return loadBootFile (f);
     }
     void setBootName (const juce::String& n) { bootName.setText (n, juce::dontSendNotification); bootMessage.clear(); refreshBoot(); }
+    // Tests / Schnellwahl: Vorlage oben (0 = so lassen, 1.. = Vorlagen, 100 = Text, 101 = zeichnen) und unten (0 = Lauftext, 1.. = Animation)
+    void setBootTop (int id, const juce::String& text = {}) { topText.setText (text, juce::dontSendNotification); topMode.setSelectedId (id == 0 ? 1 : (id >= 100 ? id : id + 1), juce::sendNotificationSync); }
+    void setBootBottom (int anim) { bottomMode.setSelectedId (anim + 1, juce::sendNotificationSync); }
+    Korg::BootName::Screen bootScreen() const { return composeScreen(); }
     juce::String bootStatusText() const { return bootStatus.getText(); }
     juce::String lcdFrame() const { return lcdPreview.currentFrame(); }
     // Bild des Displays in einem bestimmten Schritt (Tests, Vorschau)
@@ -1369,7 +1452,9 @@ public:
     {
         juce::String err;
         if (bootInfo.ok() && bootInfo.device.isNotEmpty() && bootInfo.device != device().id) err = de ("Datei passt nicht zum gewählten Gerät");
-        auto out = err.isEmpty() ? Korg::BootName::apply (bootSource, bootName.getText(), err, bootSourceName) : juce::MemoryBlock();
+        auto nm = bootName.getText().trim();
+        if (err.isEmpty() && bottomMode.getSelectedId() == 1 && nm.isNotEmpty()) err = Korg::BootName::checkName (nm);
+        auto out = err.isEmpty() ? Korg::BootName::applyScreen (bootSource, composeScreen(), err, bootSourceName) : juce::MemoryBlock();
         if (err.isNotEmpty()) { bootMessage = err; refreshBoot(); return err; }
         if (! folder.isDirectory()) { bootMessage = de ("Ordner nicht gefunden"); refreshBoot(); return bootMessage; }
         auto writeFile = [] (const juce::File& target, const void* data, size_t size) -> bool
@@ -1413,7 +1498,11 @@ private:
         if (exists) confirm (de ("Dateien ersetzen?"), de ("In diesem Ordner liegen schon Update-Dateien der ESX-1. Ersetzen?"), [this, folder] { writeBootFiles (folder); });
         else writeBootFiles (folder);
     }
-    juce::TextEditor bootName;
+    juce::TextEditor bootName, topText;
+    juce::ComboBox topMode, bottomMode;
+    juce::ToggleButton topBold;
+    Ui::Row *bootNameRow = nullptr, *topRow = nullptr, *topTextRow = nullptr;
+    std::array<juce::uint8, 32> drawnGlyphs = Korg::BootName::korgGlyphs();
     juce::TextButton bootFileBtn, bootArchiveBtn, *bootGo = nullptr;
     Ui::Row* bootFileRow = nullptr;
     LcdPreview lcdPreview;

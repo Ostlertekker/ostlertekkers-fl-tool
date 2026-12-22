@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "BinaryData.h"
 #include <optional>
+#include <array>
 #include <map>
 
 // KORG CUSTOM LAB - Kern ohne Oberflaeche: Geraeteprofile, Firmware-Datenbank, Import, Analyse,
@@ -852,195 +853,6 @@ namespace Korg
         ArchiveItem item;
     };
 
-    // ------------------------------------------------------------------ Boot-Name (ESX-1)
-    // Beim Einschalten laeuft auf der ESX-1 der Text "ELECTRIBE SX" als Lauflicht durch. Die Firmware (.BSS) speichert ihn
-    // als 17 fertige Bilder zu je 6 Zeichen (jedes 8 Bytes, mit Nullen aufgefuellt). Hier werden nur diese Textbytes ersetzt,
-    // kein Programmcode. Danach wird die Pruefsumme so gesetzt, wie es das Update im Geraet verlangt:
-    // Summe aller 32-Bit-Woerter (Big Endian) der ganzen Datei = 0; ausgeglichen wird im letzten Wort (Fuellbereich).
-    // Aufbau gemessen an KORG 1.02 (SmartMedia) und 01.03.01 (SD), Quelle: Newtribe-SX (tools/sh3/bsspack.py, firmware/sm/README.md).
-    namespace BootName
-    {
-        constexpr int fileSize = 0x200000, frames = 17, frameBytes = 8, width = 6, maxLen = 12;
-
-        struct Known { const char* sha256; const char* label; const char* device; const char* fileName; };
-        inline const Known* known (const juce::String& sha)
-        {
-            static const Known k[] = {
-                { "68fab1b99c27bfdcf10edca3c3d6511032ab9025bd209ab4b34d1e56424b5326", "KORG ESX-1 Firmware 1.02 (SmartMedia), Original", "esx1_sm", "ESX0102N.BSS" },
-                { "729d6cdfdfb28c8f958ddd0f1a4f3c55bc24df4d0f9a5d1e1cced4562ec97a88", "KORG ESX-1 Firmware 01.03.01 (SD), Original", "esx1_sd", "ESX0103N.BSS" } };
-            for (auto& x : k) if (sha == x.sha256) return &x;
-            return nullptr;
-        }
-
-        inline juce::uint32 be32 (const juce::uint8* p) { return ((juce::uint32) p[0] << 24) | ((juce::uint32) p[1] << 16) | ((juce::uint32) p[2] << 8) | p[3]; }
-        inline juce::uint32 wordSum (const juce::MemoryBlock& m)
-        {
-            auto* p = static_cast<const juce::uint8*> (m.getData());
-            juce::uint32 s = 0;
-            for (size_t i = 0; i + 4 <= m.getSize(); i += 4) s += be32 (p + i);
-            return s;
-        }
-        inline void fixChecksum (juce::MemoryBlock& m)
-        {
-            auto* p = static_cast<juce::uint8*> (m.getData());
-            auto last = m.getSize() - 4;
-            for (int i = 0; i < 4; ++i) p[last + (size_t) i] = 0;
-            juce::uint32 v = (juce::uint32) (0u - wordSum (m));
-            p[last] = (juce::uint8) (v >> 24); p[last + 1] = (juce::uint8) (v >> 16); p[last + 2] = (juce::uint8) (v >> 8); p[last + 3] = (juce::uint8) v;
-        }
-
-        // Die 17 Bilder aus einem 14-Zeichen-Kreis (Name auf 12 aufgefuellt + 2 Leerzeichen), mit 5 Leerzeichen Vorlauf
-        inline juce::StringArray framesFor (const juce::String& text12)
-        {
-            auto c = text12.paddedRight (' ', maxLen).substring (0, maxLen) + "  ";
-            auto l = juce::String ("     ") + c + c.substring (0, 3);
-            juce::StringArray r;
-            for (int k = 0; k < frames; ++k) r.add (l.substring (k, k + width));
-            return r;
-        }
-
-        // Nur Zeichen, die das Display der ESX-1 sicher wie am Computer zeigt (HD44780, ohne \ und ~)
-        inline bool allowedChar (juce::juce_wchar c)
-        {
-            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || juce::String (" -_.!?#&+*/:=()'").containsChar (c);
-        }
-        // leer = in Ordnung, sonst Grund
-        inline juce::String checkName (const juce::String& name)
-        {
-            if (name.trim().isEmpty()) return u8 ("Bitte einen Namen eingeben");
-            if (name.length() > maxLen) return u8 ("Höchstens 12 Zeichen – das Display ist klein");
-            for (auto c : name) if (! allowedChar (c)) return u8 ("Das Zeichen „") + juce::String::charToString (c) + u8 ("“ kann das Display nicht zeigen. Erlaubt: A–Z, a–z, 0–9, Leerzeichen und - _ . ! ? # & + * / : = ( ) '");
-            return {};
-        }
-
-        struct Info
-        {
-            juce::String error;            // leer = Datei passt
-            juce::String current;          // aktueller Lauftext, z. B. "ELECTRIBE SX"
-            juce::String label;            // z. B. Original 1.02 oder geaenderte Firmware
-            juce::String device;           // esx1_sm / esx1_sd (leer wenn unbekannt)
-            juce::String fileName;         // Name, den das Geraet erwartet
-            juce::String sha256;
-            size_t offset = 0;             // Beginn des ersten Bildes
-            bool original = false;
-            bool ok() const { return error.isEmpty(); }
-        };
-
-        inline bool frameAt (const juce::uint8* p, juce::String& out)
-        {
-            for (int i = 0; i < width; ++i) if (p[i] < 0x20 || p[i] > 0x7d) return false;
-            if (p[6] != 0 || p[7] != 0) return false;
-            out = juce::String (reinterpret_cast<const char*> (p), (size_t) width);
-            return true;
-        }
-
-        inline Info inspect (const juce::MemoryBlock& m, const juce::String& nameHint = {})
-        {
-            Info info;
-            auto* p = static_cast<const juce::uint8*> (m.getData());
-            if (m.getSize() != (size_t) fileSize) { info.error = u8 ("Das ist keine ESX-1-Systemdatei (.BSS, genau 2 MB)."); return info; }
-            if (std::memcmp (p, "KORG", 4) != 0 || std::memcmp (p + 8, "BSS ", 4) != 0) { info.error = u8 ("Das ist keine ESX-1-Systemdatei (Kennung KORG/BSS fehlt)."); return info; }
-            if (nameHint.startsWithIgnoreCase ("EMX")) { info.error = u8 ("Für die EMX-1 ist der Boot-Name noch nicht geprüft."); return info; }
-            if (wordSum (m) != 0) { info.error = u8 ("Die Prüfsumme der Datei stimmt nicht – die Datei ist beschädigt. Bitte die Original-Datei von KORG verwenden."); return info; }
-            {
-                juce::SHA256 h (m.getData(), m.getSize());
-                info.sha256 = h.toHexString().toLowerCase();
-            }
-            int found = 0;
-            const size_t span = (size_t) (frames * frameBytes);
-            for (size_t off = 0x20; off + span <= m.getSize(); off += 4)
-            {
-                juce::String f0;
-                if (p[off] != ' ' || ! frameAt (p + off, f0) || ! f0.startsWith ("     ")) continue;
-                juce::StringArray fr;
-                bool good = true;
-                for (int k = 0; k < frames && good; ++k) { juce::String f; good = frameAt (p + off + (size_t) (k * frameBytes), f); fr.add (f); }
-                if (! good) continue;
-                auto c = fr[5] + fr[11] + fr[13].substring (4);          // 14-Zeichen-Kreis zurueckgewinnen
-                if (c.length() != 14 || ! c.endsWith ("  ")) continue;
-                if (framesFor (c.substring (0, maxLen)) != fr) continue;
-                ++found;
-                info.offset = off;
-                info.current = c.substring (0, maxLen).trimEnd();
-            }
-            if (found != 1)
-            {
-                info.error = found == 0 ? u8 ("Den Lauftext beim Start finde ich in dieser Datei nicht. Unterstützt: ESX-1 Firmware 1.02 (SmartMedia) und 01.03.01 (SD).")
-                                        : u8 ("Der Lauftext kommt mehrfach vor – die Datei wird zur Sicherheit nicht verändert.");
-                return info;
-            }
-            if (auto* k = known (info.sha256)) { info.original = true; info.label = u8 (k->label); info.device = k->device; info.fileName = k->fileName; }
-            else
-            {
-                info.label = u8 ("Geänderte ESX-1-Firmware (z. B. schon mit eigenem Namen)");
-                auto ver = juce::String (reinterpret_cast<const char*> (p + 12), 4);
-                info.fileName = "ESX" + ver + "N.BSS";
-                info.device = (be32 (p + 4) == 0xF1) ? "esx1_sd" : "esx1_sm";
-            }
-            return info;
-        }
-
-        // Neue Datei mit eigenem Lauftext. Leer zurueck + Grund, wenn etwas nicht passt.
-        inline juce::MemoryBlock apply (const juce::MemoryBlock& original, const juce::String& name, juce::String& error, const juce::String& nameHint = {})
-        {
-            error = checkName (name);
-            if (error.isNotEmpty()) return {};
-            auto info = inspect (original, nameHint);
-            if (! info.ok()) { error = info.error; return {}; }
-            juce::MemoryBlock out (original);
-            auto* p = static_cast<juce::uint8*> (out.getData());
-            auto fr = framesFor (name.trim());
-            for (int k = 0; k < frames; ++k)
-            {
-                auto* f = p + info.offset + (size_t) (k * frameBytes);
-                auto t = fr[k].toRawUTF8();
-                for (int i = 0; i < width; ++i) f[i] = (juce::uint8) t[i];
-                f[6] = f[7] = 0;
-            }
-            fixChecksum (out);
-            // Gegenprobe: liest sich die neue Datei wieder, und hat sich ausser Text und letztem Wort nichts geaendert?
-            auto check = inspect (out, nameHint);
-            const auto* a = static_cast<const juce::uint8*> (original.getData());
-            size_t textEnd = info.offset + (size_t) (frames * frameBytes), lastWord = out.getSize() - 4;
-            bool onlyText = true;
-            for (size_t i = 0; i < out.getSize() && onlyText; ++i)
-                if (a[i] != p[i] && ! (i >= info.offset && i < textEnd) && i < lastWord) onlyText = false;
-            if (! check.ok() || check.current != name.trim() || wordSum (out) != 0 || ! onlyText)
-            { error = u8 ("Gegenprobe fehlgeschlagen – es wurde nichts gespeichert."); return {}; }
-            return out;
-        }
-
-        // Datei lesen: .BSS direkt oder aus der KORG-ZIP (z. B. ESX_V102.zip) die ESX....N.BSS herausholen
-        inline juce::MemoryBlock load (const juce::File& f, juce::String& error, juce::String* innerName = nullptr)
-        {
-            error.clear();
-            if (f.getSize() > 64 * 1024 * 1024) { error = u8 ("Datei ist zu groß"); return {}; }
-            juce::MemoryBlock m;
-            if (! f.loadFileAsData (m)) { error = u8 ("Datei kann nicht gelesen werden"); return {}; }
-            if (innerName) *innerName = f.getFileName();
-            if (m.getSize() >= 4 && std::memcmp (m.getData(), "PK\x03\x04", 4) == 0)
-            {
-                juce::ZipFile zip (f);
-                for (int i = 0; i < zip.getNumEntries(); ++i)
-                {
-                    auto* e = zip.getEntry (i);
-                    auto n = e->filename.fromLastOccurrenceOf ("/", false, false);
-                    if (n.startsWithIgnoreCase ("ESX") && n.endsWithIgnoreCase ("N.BSS") && e->uncompressedSize == fileSize)
-                    {
-                        std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
-                        juce::MemoryBlock inner;
-                        if (in == nullptr || in->readIntoMemoryBlock (inner, fileSize) != (size_t) fileSize) { error = u8 ("Datei im ZIP kann nicht gelesen werden"); return {}; }
-                        if (innerName) *innerName = n;
-                        return inner;
-                    }
-                }
-                error = u8 ("In diesem ZIP ist keine ESX-1-Systemdatei (ESX....N.BSS).");
-                return {};
-            }
-            return m;
-        }
-    }
-
     // ------------------------------------------------------------------ Pixelschrift 5 x 8
     // freie Schrift aus Adafruit GFX (glcdfont.c, BSD-Lizenz), Zeichen 0x20..0x7D, je 8 Zeilen zu 5 Bit (Bit 4 = links)
     namespace PixelFont
@@ -1161,6 +973,383 @@ namespace Korg
                             if (px >= 0 && py >= 0 && px < img.getWidth() && py < img.getHeight()) img.setPixelAt (px, py, ink);
                         }
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ Boot-Name (ESX-1)
+    // Beim Einschalten laeuft auf der ESX-1 der Text "ELECTRIBE SX" als Lauflicht durch. Die Firmware (.BSS) speichert ihn
+    // als 17 fertige Bilder zu je 6 Zeichen (jedes 8 Bytes, mit Nullen aufgefuellt). Hier werden nur diese Textbytes ersetzt,
+    // kein Programmcode. Danach wird die Pruefsumme so gesetzt, wie es das Update im Geraet verlangt:
+    // Summe aller 32-Bit-Woerter (Big Endian) der ganzen Datei = 0; ausgeglichen wird im letzten Wort (Fuellbereich).
+    // Aufbau gemessen an KORG 1.02 (SmartMedia) und 01.03.01 (SD), Quelle: Newtribe-SX (tools/sh3/bsspack.py, firmware/sm/README.md).
+    namespace BootName
+    {
+        constexpr int fileSize = 0x200000, frames = 17, frameBytes = 8, width = 6, maxLen = 12;
+
+        struct Known { const char* sha256; const char* label; const char* device; const char* fileName; };
+        inline const Known* known (const juce::String& sha)
+        {
+            static const Known k[] = {
+                { "68fab1b99c27bfdcf10edca3c3d6511032ab9025bd209ab4b34d1e56424b5326", "KORG ESX-1 Firmware 1.02 (SmartMedia), Original", "esx1_sm", "ESX0102N.BSS" },
+                { "729d6cdfdfb28c8f958ddd0f1a4f3c55bc24df4d0f9a5d1e1cced4562ec97a88", "KORG ESX-1 Firmware 01.03.01 (SD), Original", "esx1_sd", "ESX0103N.BSS" } };
+            for (auto& x : k) if (sha == x.sha256) return &x;
+            return nullptr;
+        }
+
+        inline juce::uint32 be32 (const juce::uint8* p) { return ((juce::uint32) p[0] << 24) | ((juce::uint32) p[1] << 16) | ((juce::uint32) p[2] << 8) | p[3]; }
+        inline juce::uint32 wordSum (const juce::MemoryBlock& m)
+        {
+            auto* p = static_cast<const juce::uint8*> (m.getData());
+            juce::uint32 s = 0;
+            for (size_t i = 0; i + 4 <= m.getSize(); i += 4) s += be32 (p + i);
+            return s;
+        }
+        inline void fixChecksum (juce::MemoryBlock& m)
+        {
+            auto* p = static_cast<juce::uint8*> (m.getData());
+            auto last = m.getSize() - 4;
+            for (int i = 0; i < 4; ++i) p[last + (size_t) i] = 0;
+            juce::uint32 v = (juce::uint32) (0u - wordSum (m));
+            p[last] = (juce::uint8) (v >> 24); p[last + 1] = (juce::uint8) (v >> 16); p[last + 2] = (juce::uint8) (v >> 8); p[last + 3] = (juce::uint8) v;
+        }
+
+        // Die 17 Bilder aus einem 14-Zeichen-Kreis (Name auf 12 aufgefuellt + 2 Leerzeichen), mit 5 Leerzeichen Vorlauf
+        inline juce::StringArray framesFor (const juce::String& text12)
+        {
+            auto c = text12.paddedRight (' ', maxLen).substring (0, maxLen) + "  ";
+            auto l = juce::String ("     ") + c + c.substring (0, 3);
+            juce::StringArray r;
+            for (int k = 0; k < frames; ++k) r.add (l.substring (k, k + width));
+            return r;
+        }
+
+        // Nur Zeichen, die das Display der ESX-1 sicher wie am Computer zeigt (HD44780, ohne \ und ~)
+        inline bool allowedChar (juce::juce_wchar c)
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || juce::String (" -_.!?#&+*/:=()'").containsChar (c);
+        }
+        // leer = in Ordnung, sonst Grund
+        inline juce::String checkName (const juce::String& name)
+        {
+            if (name.trim().isEmpty()) return u8 ("Bitte einen Namen eingeben");
+            if (name.length() > maxLen) return u8 ("Höchstens 12 Zeichen – das Display ist klein");
+            for (auto c : name) if (! allowedChar (c)) return u8 ("Das Zeichen „") + juce::String::charToString (c) + u8 ("“ kann das Display nicht zeigen. Erlaubt: A–Z, a–z, 0–9, Leerzeichen und - _ . ! ? # & + * / : = ( ) '");
+            return {};
+        }
+
+        // Was die ESX-1 beim Einschalten zeigt:
+        //  - Zeile 1: vier eigene Zeichen (je 5 x 8 Punkte), in der Original-Firmware die fetten Buchstaben K O R G.
+        //    Die Firmware laedt sie einmal beim Start in den Zeichenspeicher des Displays (Plaetze 2..5, Codes 0x0A..0x0D).
+        //  - Zeile 2: 17 Bilder zu je 6 Zeichen, alle 300 ms eins weiter: leer, Bild 0..16, danach endlos 5..16, 3, 4.
+        //    Die Bilder duerfen auch die vier eigenen Zeichen (Codes 0x0A..0x0D) enthalten - so sind Animationen moeglich.
+        // Gefunden ueber die festen Nachbar-Bytes ("Fx1 Fx2 Fx3" davor, "Wait.." danach), gleich bei SmartMedia und SD.
+        struct Screen
+        {
+            std::array<juce::uint8, 32> glyphs {};                         // 4 Zeichen x 8 Zeilen, je 5 Bit (Bit 4 = links)
+            std::array<std::array<juce::uint8, 6>, frames> frame {};       // Zeile 2
+            static Screen marquee (const juce::String& text12, const std::array<juce::uint8, 32>& g)
+            {
+                Screen s; s.glyphs = g;
+                auto fr = framesFor (text12);
+                for (int k = 0; k < frames; ++k) for (int i = 0; i < width; ++i) s.frame[(size_t) k][(size_t) i] = (juce::uint8) fr[k][i];
+                return s;
+            }
+            // Animation aus einer Schleife von 14 Bildern (+ 3 Bilder Vorlauf): so spielt die Firmware ab
+            static Screen animation (const std::array<juce::uint8, 32>& g, const std::vector<std::array<juce::uint8, 6>>& lead3, const std::vector<std::array<juce::uint8, 6>>& loop14)
+            {
+                Screen s; s.glyphs = g;
+                for (int k = 0; k < 3; ++k) s.frame[(size_t) k] = lead3[(size_t) k];
+                for (int k = 0; k < 12; ++k) s.frame[(size_t) (5 + k)] = loop14[(size_t) k];
+                s.frame[3] = loop14[12]; s.frame[4] = loop14[13];
+                return s;
+            }
+            juce::String frameText (int k) const   // Bild als Text (eigene Zeichen als \x0A..\x0D)
+            {
+                juce::String t; for (auto c : frame[(size_t) k]) t += juce::String::charToString ((juce::juce_wchar) c); return t;
+            }
+            bool operator== (const Screen& o) const { return glyphs == o.glyphs && frame == o.frame; }
+        };
+        inline const std::array<juce::uint8, 32>& korgGlyphs()
+        {
+            static const std::array<juce::uint8, 32> g { 0x1b,0x1b,0x1f,0x1c,0x1f,0x1b,0x1b,0x00, 0x0e,0x1f,0x1b,0x1b,0x1b,0x1f,0x0e,0x00,
+                                                         0x1e,0x1b,0x1b,0x1f,0x1e,0x1b,0x1b,0x00, 0x0f,0x1b,0x18,0x1f,0x1b,0x1f,0x0f,0x00 };
+            return g;
+        }
+        inline bool frameByteOk (juce::uint8 c) { return (c >= 0x0a && c <= 0x0d) || (c >= 0x20 && c <= 0x7d && c != '\\'); }
+
+        struct Info
+        {
+            juce::String error;            // leer = Datei passt
+            juce::String current;          // aktueller Lauftext, z. B. "ELECTRIBE SX" (leer bei Animation)
+            juce::String label;            // z. B. Original 1.02 oder geaenderte Firmware
+            juce::String device;           // esx1_sm / esx1_sd (leer wenn unbekannt)
+            juce::String fileName;         // Name, den das Geraet erwartet
+            juce::String sha256;
+            size_t offset = 0;             // Beginn des ersten Bildes
+            size_t glyphOffset = 0;        // Beginn der vier eigenen Zeichen
+            Screen screen;                 // was die Datei jetzt zeigt
+            bool original = false;
+            bool ok() const { return error.isEmpty(); }
+        };
+
+        constexpr size_t glyphDistance = 0x5ec;                 // Abstand Zeichen -> Lauftext (SM 1.02 und SD 01.03.01 gleich)
+        inline bool matchBytes (const juce::uint8* p, const char* hex) { juce::MemoryBlock m; m.loadFromHexString (hex); return std::memcmp (p, m.getData(), m.getSize()) == 0; }
+
+        inline Info inspect (const juce::MemoryBlock& m, const juce::String& nameHint = {})
+        {
+            Info info;
+            auto* p = static_cast<const juce::uint8*> (m.getData());
+            if (m.getSize() != (size_t) fileSize) { info.error = u8 ("Das ist keine ESX-1-Systemdatei (.BSS, genau 2 MB)."); return info; }
+            if (std::memcmp (p, "KORG", 4) != 0 || std::memcmp (p + 8, "BSS ", 4) != 0) { info.error = u8 ("Das ist keine ESX-1-Systemdatei (Kennung KORG/BSS fehlt)."); return info; }
+            if (nameHint.startsWithIgnoreCase ("EMX")) { info.error = u8 ("Für die EMX-1 ist der Boot-Name noch nicht geprüft."); return info; }
+            if (wordSum (m) != 0) { info.error = u8 ("Die Prüfsumme der Datei stimmt nicht – die Datei ist beschädigt. Bitte die Original-Datei von KORG verwenden."); return info; }
+            {
+                juce::SHA256 h (m.getData(), m.getSize());
+                info.sha256 = h.toHexString().toLowerCase();
+            }
+            const char* before = "467831004678320046783300";                  // "Fx1\0Fx2\0Fx3\0"
+            const char* after = "576169742e2e0000576169742020000000";          // "Wait..\0\0Wait  \0\0"
+            const char* glyphAfter = "00000a1b0a00000004040404041c1c00";       // Pfeil-Zeichen hinter den vier Zeichen
+            const size_t span = (size_t) (frames * frameBytes);
+            int found = 0;
+            for (size_t off = 0x20 + 12; off + span + 16 <= m.getSize(); off += 4)
+            {
+                if (p[off - 12] != 'F' || ! matchBytes (p + off - 12, before) || ! matchBytes (p + off + span, "576169742e2e0000576169742020")) continue;
+                bool good = off >= glyphDistance + 0x20 && matchBytes (p + off - glyphDistance + 32, glyphAfter);
+                for (int k = 0; k < frames && good; ++k)
+                {
+                    auto* f = p + off + (size_t) (k * frameBytes);
+                    for (int i = 0; i < width; ++i) if (! frameByteOk (f[i])) good = false;
+                    if (f[6] != 0 || f[7] != 0) good = false;
+                }
+                if (! good) continue;
+                ++found;
+                info.offset = off;
+                info.glyphOffset = off - glyphDistance;
+            }
+            juce::ignoreUnused (after);
+            if (found != 1)
+            {
+                info.error = found == 0 ? u8 ("Den Startbildschirm finde ich in dieser Datei nicht. Unterstützt: ESX-1 Firmware 1.02 (SmartMedia) und 01.03.01 (SD).")
+                                        : u8 ("Der Startbildschirm kommt mehrfach vor – die Datei wird zur Sicherheit nicht verändert.");
+                return info;
+            }
+            for (int i = 0; i < 32; ++i) info.screen.glyphs[(size_t) i] = p[info.glyphOffset + (size_t) i];
+            for (int k = 0; k < frames; ++k) for (int i = 0; i < width; ++i) info.screen.frame[(size_t) k][(size_t) i] = p[info.offset + (size_t) (k * frameBytes + i)];
+            // Lauftext? (sonst Animation)
+            {
+                juce::StringArray fr; bool printable = true;
+                for (int k = 0; k < frames; ++k) { auto t = info.screen.frameText (k); fr.add (t); for (auto c : t) if (c < 0x20) printable = false; }
+                if (printable)
+                {
+                    auto c = fr[5] + fr[11] + fr[13].substring (4);
+                    if (c.length() == 14 && c.endsWith ("  ") && framesFor (c.substring (0, maxLen)) == fr) info.current = c.substring (0, maxLen).trimEnd();
+                }
+            }
+            if (auto* k = known (info.sha256)) { info.original = true; info.label = u8 (k->label); info.device = k->device; info.fileName = k->fileName; }
+            else
+            {
+                info.label = u8 ("Geänderte ESX-1-Firmware (z. B. schon mit eigenem Startbildschirm)");
+                auto ver = juce::String (reinterpret_cast<const char*> (p + 12), 4);
+                info.fileName = "ESX" + ver + "N.BSS";
+                info.device = (be32 (p + 4) == 0xF1) ? "esx1_sd" : "esx1_sm";
+            }
+            return info;
+        }
+
+        // Neue Datei mit eigenem Startbildschirm (Zeichen oben + Bilder unten). Leer zurueck + Grund, wenn etwas nicht passt.
+        inline juce::MemoryBlock applyScreen (const juce::MemoryBlock& original, const Screen& screen, juce::String& error, const juce::String& nameHint = {})
+        {
+            error.clear();
+            for (auto& f : screen.frame) for (auto c : f) if (! frameByteOk (c)) { error = u8 ("Ungültiges Zeichen in der Animation"); return {}; }
+            auto info = inspect (original, nameHint);
+            if (! info.ok()) { error = info.error; return {}; }
+            juce::MemoryBlock out (original);
+            auto* p = static_cast<juce::uint8*> (out.getData());
+            for (int i = 0; i < 32; ++i) p[info.glyphOffset + (size_t) i] = (juce::uint8) (screen.glyphs[(size_t) i] & 0x1f);
+            for (int k = 0; k < frames; ++k)
+            {
+                auto* f = p + info.offset + (size_t) (k * frameBytes);
+                for (int i = 0; i < width; ++i) f[i] = screen.frame[(size_t) k][(size_t) i];
+                f[6] = f[7] = 0;
+            }
+            fixChecksum (out);
+            // Gegenprobe: liest sich wieder, zeigt genau das Gewuenschte, und sonst hat sich nichts geaendert
+            auto check = inspect (out, nameHint);
+            const auto* a = static_cast<const juce::uint8*> (original.getData());
+            size_t textEnd = info.offset + (size_t) (frames * frameBytes), lastWord = out.getSize() - 4;
+            bool onlyAllowed = true;
+            for (size_t i = 0; i < out.getSize() && onlyAllowed; ++i)
+                if (a[i] != p[i] && ! (i >= info.offset && i < textEnd) && ! (i >= info.glyphOffset && i < info.glyphOffset + 32) && i < lastWord) onlyAllowed = false;
+            Screen want = screen; for (auto& g : want.glyphs) g &= 0x1f;
+            if (! check.ok() || ! (check.screen == want) || wordSum (out) != 0 || ! onlyAllowed)
+            { error = u8 ("Gegenprobe fehlgeschlagen – es wurde nichts gespeichert."); return {}; }
+            return out;
+        }
+
+        // Nur den Lauftext aendern (Zeichen oben bleiben, wie sie sind)
+        inline juce::MemoryBlock apply (const juce::MemoryBlock& original, const juce::String& name, juce::String& error, const juce::String& nameHint = {})
+        {
+            error = checkName (name);
+            if (error.isNotEmpty()) return {};
+            auto info = inspect (original, nameHint);
+            if (! info.ok()) { error = info.error; return {}; }
+            return applyScreen (original, Screen::marquee (name.trim(), info.screen.glyphs), error, nameHint);
+        }
+
+        // ------------------------------------------------ Vorlagen (eigene Pixel-Motive)
+        // Zeichen aus 8 Textzeilen ("#" = Punkt an), 5 breit; Figuren ueber zwei Zeichen sind 10 breit
+        inline void putArt (std::array<juce::uint8, 32>& g, int slot, std::initializer_list<const char*> rows)
+        {
+            int y = 0;
+            for (auto* r : rows) { juce::uint8 v = 0; for (int x = 0; x < 5; ++x) if (r[x] == '#') v |= (juce::uint8) (1 << (4 - x)); g[(size_t) (slot * 8 + y++)] = v; }
+        }
+        inline void putWide (std::array<juce::uint8, 32>& g, int slotLeft, std::initializer_list<const char*> rows)
+        {
+            int y = 0;
+            for (auto* r : rows)
+            {
+                juce::uint8 l = 0, rr = 0;
+                for (int x = 0; x < 5; ++x) { if (r[x] == '#') l |= (juce::uint8) (1 << (4 - x)); if (r[x + 5] == '#') rr |= (juce::uint8) (1 << (4 - x)); }
+                g[(size_t) (slotLeft * 8 + y)] = l; g[(size_t) ((slotLeft + 1) * 8 + y)] = rr; ++y;
+            }
+        }
+        // vier Zeichen aus Text (Pixelschrift, wahlweise fett)
+        inline std::array<juce::uint8, 32> glyphsFromText (const juce::String& t, bool bold)
+        {
+            std::array<juce::uint8, 32> g {};
+            for (int i = 0; i < 4; ++i)
+            {
+                auto* f = PixelFont::glyph (i < t.length() ? t[i] : (juce::juce_wchar) ' ');
+                for (int y = 0; y < 7; ++y) { juce::uint8 v = f[y]; if (bold) v = (juce::uint8) ((v | (v >> 1)) & 0x1f); g[(size_t) (i * 8 + y)] = v; }
+            }
+            return g;
+        }
+        namespace Art
+        {
+            inline void skull (std::array<juce::uint8, 32>& g, int s) { putArt (g, s, { ".###.", "#####", "#.#.#", "#####", ".###.", ".#.#.", ".###.", "....." }); }
+            inline void heart (std::array<juce::uint8, 32>& g, int s) { putArt (g, s, { ".....", ".#.#.", "#####", "#####", "#####", ".###.", "..#..", "....." }); }
+            inline void heartSmall (std::array<juce::uint8, 32>& g, int s) { putArt (g, s, { ".....", ".....", ".#.#.", ".###.", ".###.", "..#..", ".....", "....." }); }
+            inline void bolt (std::array<juce::uint8, 32>& g, int s)  { putArt (g, s, { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##...", "#...." }); }
+            inline void note (std::array<juce::uint8, 32>& g, int s)  { putArt (g, s, { "..###", "..#.#", "..#..", "..#..", "###..", "###..", ".....", "....." }); }
+            inline void six (std::array<juce::uint8, 32>& g, int s)   { putArt (g, s, { ".###.", "##...", "##...", "####.", "##.##", "##.##", ".###.", "....." }); }
+            inline void bigB (std::array<juce::uint8, 32>& g, int s)  { putArt (g, s, { "####.", "##.##", "##.##", "####.", "##.##", "##.##", "####.", "....." }); }
+            inline void bigW (std::array<juce::uint8, 32>& g, int s)  { putArt (g, s, { "#...#", "#...#", "#.#.#", "#.#.#", "#####", "##.##", "#...#", "....." }); }
+            inline void bigK (std::array<juce::uint8, 32>& g, int s)  { putArt (g, s, { "##.##", "##.##", "####.", "###..", "####.", "##.##", "##.##", "....." }); }
+            inline void monsterA (std::array<juce::uint8, 32>& g, int s) { putWide (g, s, { "..######..", ".########.", "##..##..##", "##########", ".########.", ".#.#..#.#.", "#.#....#.#", ".........." }); }
+            inline void monsterB (std::array<juce::uint8, 32>& g, int s) { putWide (g, s, { "..######..", ".########.", "##..##..##", "##########", ".########.", "..#.##.#..", ".#......#.", ".........." }); }
+            inline void bar (std::array<juce::uint8, 32>& g, int s, int level)
+            {
+                for (int y = 0; y < 8; ++y) g[(size_t) (s * 8 + y)] = (juce::uint8) (y >= 8 - level * 2 ? 0x0e : 0);
+            }
+            inline void rocket (std::array<juce::uint8, 32>& g, int s) { putArt (g, s, { ".....", "###..", "####.", "##.##", "#####", "####.", "###..", "....." }); }
+            inline void flameA (std::array<juce::uint8, 32>& g, int s) { putArt (g, s, { ".....", ".....", "...##", "#####", "..###", "...##", ".....", "....." }); }
+            inline void flameB (std::array<juce::uint8, 32>& g, int s) { putArt (g, s, { ".....", "....#", ".####", "..###", ".####", "....#", ".....", "....." }); }
+        }
+
+        struct Preset { juce::String name; std::array<juce::uint8, 32> glyphs {}; bool animated = false; std::vector<std::array<juce::uint8, 6>> lead, loop; };
+        using Row6 = std::array<juce::uint8, 6>;
+        inline Row6 row6 (const juce::String& t) { Row6 r; for (int i = 0; i < 6; ++i) r[(size_t) i] = (juce::uint8) (i < t.length() ? t[i] : ' '); return r; }
+
+        // Vorlagen fuer Zeile 1 (nur die vier Zeichen)
+        inline std::vector<Preset> topPresets()
+        {
+            std::vector<Preset> r;
+            { Preset p { u8 ("Original: KORG") }; p.glyphs = korgGlyphs(); r.push_back (p); }
+            { Preset p { u8 ("BWK + Totenkopf") }; Art::bigB (p.glyphs, 0); Art::bigW (p.glyphs, 1); Art::bigK (p.glyphs, 2); Art::skull (p.glyphs, 3); r.push_back (p); }
+            { Preset p { u8 ("Tekk-Symbole") }; Art::skull (p.glyphs, 0); Art::bolt (p.glyphs, 1); Art::heart (p.glyphs, 2); Art::note (p.glyphs, 3); r.push_back (p); }
+            { Preset p { u8 ("666 + Blitz") }; Art::six (p.glyphs, 0); Art::six (p.glyphs, 1); Art::six (p.glyphs, 2); Art::bolt (p.glyphs, 3); r.push_back (p); }
+            { Preset p { u8 ("Pixel-Monster") }; Art::monsterA (p.glyphs, 0); Art::monsterB (p.glyphs, 2); r.push_back (p); }
+            { Preset p { u8 ("Equalizer") }; for (int i = 0; i < 4; ++i) Art::bar (p.glyphs, i, i + 1); r.push_back (p); }
+            return r;
+        }
+        // Animationen fuer Zeile 2 (bringen ihre eigenen vier Zeichen mit)
+        inline std::vector<Preset> animPresets()
+        {
+            std::vector<Preset> r;
+            const juce::uint8 A = 0x0a, B = 0x0b, C = 0x0c, D = 0x0d;
+            {   // Monster laeuft von links nach rechts, die Beine wechseln
+                Preset p { u8 ("Pixel-Monster läuft"), {}, true };
+                Art::monsterA (p.glyphs, 0); Art::monsterB (p.glyphs, 2);
+                for (int k = 0; k < 14; ++k)
+                {
+                    int x = (k % 7) - 1; bool pose = (k % 2) == 0;
+                    Row6 f = row6 ("");
+                    if (x >= 0 && x < 6) f[(size_t) x] = pose ? A : C;
+                    if (x + 1 >= 0 && x + 1 < 6) f[(size_t) (x + 1)] = pose ? B : D;
+                    p.loop.push_back (f);
+                }
+                for (int k = 0; k < 3; ++k) p.lead.push_back (row6 (""));
+                r.push_back (p);
+            }
+            {   // Equalizer: sechs Balken springen
+                Preset p { u8 ("Equalizer"), {}, true };
+                for (int i = 0; i < 4; ++i) Art::bar (p.glyphs, i, i + 1);
+                static const int lv[14][6] = { {1,2,3,2,1,0},{2,3,4,3,2,1},{3,4,3,4,3,2},{4,3,2,3,4,3},{3,2,1,2,3,4},{2,1,0,1,2,3},{1,2,1,2,1,2},
+                                               {2,4,2,4,2,4},{3,3,3,3,3,3},{4,2,4,2,4,2},{3,1,3,1,3,1},{2,2,4,4,2,2},{1,3,4,4,3,1},{0,2,3,3,2,0} };
+                for (auto& l : lv) { Row6 f; for (int i = 0; i < 6; ++i) f[(size_t) i] = l[i] == 0 ? (juce::uint8) ' ' : (juce::uint8) (0x09 + l[i]); p.loop.push_back (f); }
+                for (int k = 0; k < 3; ++k) p.lead.push_back (row6 (""));
+                r.push_back (p);
+            }
+            {   // Rakete fliegt mit flackerndem Feuer durch die Sterne
+                Preset p { u8 ("Rakete"), {}, true };
+                Art::rocket (p.glyphs, 0); Art::flameA (p.glyphs, 1); Art::flameB (p.glyphs, 2); putArt (p.glyphs, 3, { ".....", "..#..", ".###.", "..#..", ".....", ".....", ".....", "....." });
+                for (int k = 0; k < 14; ++k)
+                {
+                    int x = (k % 7) - 1;
+                    Row6 f = row6 ("");
+                    if (k % 3 == 0) f[5] = D; if (k % 4 == 1) f[2] = '.'; if (k % 5 == 2) f[4] = '.';
+                    if (x >= 0 && x < 6) f[(size_t) x] = (k % 2) ? C : B;              // Feuer
+                    if (x + 1 >= 0 && x + 1 < 6) f[(size_t) (x + 1)] = A;               // Rakete
+                    p.loop.push_back (f);
+                }
+                for (int k = 0; k < 3; ++k) p.lead.push_back (row6 (""));
+                r.push_back (p);
+            }
+            {   // Herzschlag: Herzen pumpen um TEKK
+                Preset p { u8 ("Herzschlag"), {}, true };
+                Art::heart (p.glyphs, 0); Art::heartSmall (p.glyphs, 1); Art::skull (p.glyphs, 2); Art::bolt (p.glyphs, 3);
+                for (int k = 0; k < 14; ++k)
+                {
+                    bool big = (k % 4) < 2;
+                    Row6 f = row6 (" TEKK ");
+                    f[0] = f[5] = big ? A : B;
+                    p.loop.push_back (f);
+                }
+                p.lead = { row6 (""), row6 ("  TE  "), row6 (" TEKK ") };
+                r.push_back (p);
+            }
+            return r;
+        }
+
+        // Datei lesen: .BSS direkt oder aus der KORG-ZIP (z. B. ESX_V102.zip) die ESX....N.BSS herausholen
+        inline juce::MemoryBlock load (const juce::File& f, juce::String& error, juce::String* innerName = nullptr)
+        {
+            error.clear();
+            if (f.getSize() > 64 * 1024 * 1024) { error = u8 ("Datei ist zu groß"); return {}; }
+            juce::MemoryBlock m;
+            if (! f.loadFileAsData (m)) { error = u8 ("Datei kann nicht gelesen werden"); return {}; }
+            if (innerName) *innerName = f.getFileName();
+            if (m.getSize() >= 4 && std::memcmp (m.getData(), "PK\x03\x04", 4) == 0)
+            {
+                juce::ZipFile zip (f);
+                for (int i = 0; i < zip.getNumEntries(); ++i)
+                {
+                    auto* e = zip.getEntry (i);
+                    auto n = e->filename.fromLastOccurrenceOf ("/", false, false);
+                    if (n.startsWithIgnoreCase ("ESX") && n.endsWithIgnoreCase ("N.BSS") && e->uncompressedSize == fileSize)
+                    {
+                        std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
+                        juce::MemoryBlock inner;
+                        if (in == nullptr || in->readIntoMemoryBlock (inner, fileSize) != (size_t) fileSize) { error = u8 ("Datei im ZIP kann nicht gelesen werden"); return {}; }
+                        if (innerName) *innerName = n;
+                        return inner;
+                    }
+                }
+                error = u8 ("In diesem ZIP ist keine ESX-1-Systemdatei (ESX....N.BSS).");
+                return {};
+            }
+            return m;
         }
     }
 

@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.57 – ESX-1: eigene Zeichen statt KORG und Animationen
+- **Oben statt „KORG“:** vier eigene Zeichen (je 5 × 8 Punkte) – als Vorlage (BWK + Totenkopf, Tekk-Symbole, 666 + Blitz,
+  Pixel-Monster, Equalizer), als eigener Text mit bis zu 4 Zeichen (auch ! ? # & + * < > @ $ %) oder selbst gezeichnet:
+  einfach im nachgebauten Display auf die Punkte klicken.
+- **Unten statt Lauftext:** Animationen, die alle 0,3 s weiterspringen – Pixel-Monster läuft, Equalizer, Rakete, Herzschlag.
+- Funktioniert für ESX-1 (SmartMedia, 1.02) und ESX-1 SD (01.03.01). Geändert werden nur die vier Zeichen und die Bilder
+  der unteren Zeile, die Prüfsumme wird wie vom Gerät verlangt gesetzt und vor dem Speichern gegengeprüft.
+
 ## 2.0.56 – Boot-Name für alle KORG-Geräte, die es zulassen
 - **electribe und electribe sampler:** eigenes Startbild statt „electribe – MUSIC PRODUCTION STATION“ – dein Name groß,
   optional eine kleine Zeile darunter, oder ein eigenes Bild (128 × 64, schwarz/weiß). Mit nachgebautem Display, das
