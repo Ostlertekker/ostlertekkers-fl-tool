@@ -2,6 +2,25 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.48 – KORG CUSTOM LAB: Firmware direkt im Tool laden
+- **DIREKT HERUNTERLADEN** im Firmware-Reiter: lädt die Firmware von der offiziellen KORG-Adresse (aus den KORG-Download-Seiten
+  übernommen) ins Tool – mit Fortschrittsbalken, Abbrechen, Weiterleitungen, Prüfung (ZIP? Größe wie bei KORG angegeben?
+  vollständig?) und klaren Fehlermeldungen. Danach liegt die Datei automatisch im Firmware-Archiv (SHA-256, schreibgeschützt),
+  wird sofort analysiert und bleibt nach einem Neustart da. Vorher wird die KORG-Lizenzvereinbarung angezeigt und bestätigt.
+  Verfügbar für ESX-1 (1.02, 1.01), electribe (2.02, 1.19, 1.18, 1.17) und electribe sampler (2.02, 1.16, 1.15, 1.14).
+- **Datei im Tool ansehen:** Inhalt des ZIP-Archivs, Textdateien lesbar, sonst Hex-Ansicht; „Arbeitskopie öffnen“ entpackt nur den
+  gewählten Eintrag (z. B. die PDF-Anleitung) – das Original bleibt unverändert.
+- **IM PROJEKT SPEICHERN:** das Projekt merkt sich Version und Prüfsumme (Verweis aufs Archiv, keine doppelte Kopie).
+- **Nur, was es wirklich gibt:** Jedes Gerät hat eine Funktionsliste (VERIFIED_AND_TESTED, VERIFIED_FORMAT_ONLY, EXPERIMENTAL,
+  UNKNOWN, UNSUPPORTED). Die Oberfläche baut sich daraus auf: ohne belegten Ablauf kein Installations-Reiter (ESX-1SD, EMX-1,
+  EMX-1SD), kein Download-Knopf, wo KORG keinen anbietet. Unbelegtes, Experimentelles und Nicht-Unterstütztes erscheint nur unter
+  „Erweiterte Infos“ (Reiter Gerät). Übersicht zeigt „Funktionen für dieses Gerät“.
+- Der Grafik-Editor heißt jetzt „Grafik-Editor (Vorschau & Export)“ – es wird kein installierbarer Startbildschirm vorgetäuscht.
+- Getestet (automatisch, gegen einen lokalen Test-Server): Download, Weiterleitung, erneuter Download ohne Doppelung, HTTP 404,
+  Webseite statt ZIP, abgebrochene Verbindung, falsche Größe, keine Verbindung, ZIP-Ansicht, Arbeitskopie, Original unverändert,
+  Projekt-Verweis, Neustart. **Nicht getestet:** der Download direkt von den KORG-Servern – die Testumgebung hat keinen Zugang
+  dorthin. Bitte einmal im Tool ausprobieren.
+
 ## 2.0.47 – Nano Control Center: Audio-reaktiv + MIDI-Manager
 - **Audio-reaktiv** (neuer Reiter „Audio“, Lauflicht „Audio-reaktiv“): Kick Flash, Bass Pulse, Drop Mode, Rave Strobe,
   Full Spectrum, Beat Sync; Empfindlichkeit einstellbar.

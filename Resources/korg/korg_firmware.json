@@ -13,7 +13,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": "Behebt einige Fehler. ZIP enthält PDF-Anleitung, Versionsgeschichte, Addendum."
+   "notes": "Behebt einige Fehler. ZIP enthält PDF-Anleitung, Versionsgeschichte, Addendum.",
+   "url": "https://cdn.korg.com/us/support/download/files/e402e4d655fd2933dd34acd5f3b2cdb5.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "esx1_sm",
@@ -25,7 +27,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": "Neu: Play Level (+12 dB)."
+   "notes": "Neu: Play Level (+12 dB).",
+   "url": "https://cdn.korg.com/us/support/download/files/9a6ebeb55bead7b23818d67780000649.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2",
@@ -37,7 +41,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": "Ab 1.19 installierbar."
+   "notes": "Ab 1.19 installierbar.",
+   "url": "https://cdn.korg.com/us/support/download/files/89f5b5eb14071e3456ceedd534618d8a.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2",
@@ -49,7 +55,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": ""
+   "notes": "",
+   "url": "https://cdn.korg.com/us/support/download/files/1dda161c13f346e285afde7bfbfea2ce.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2",
@@ -61,7 +69,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": ""
+   "notes": "",
+   "url": "https://cdn.korg.com/us/support/download/files/0c6c3646618a0fb4ad8e2bcf1a19ccb8.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2",
@@ -73,7 +83,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": ""
+   "notes": "",
+   "url": "https://cdn.korg.com/us/support/download/files/a1b91e367123e36923f76591c544c0d3.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2_sampler",
@@ -85,7 +97,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": "Ab 1.16 installierbar."
+   "notes": "Ab 1.16 installierbar.",
+   "url": "https://cdn.korg.com/us/support/download/files/0b87bcd3112fbb8c0ad7b0f55e618837.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2_sampler",
@@ -97,7 +111,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": ""
+   "notes": "",
+   "url": "https://cdn.korg.com/us/support/download/files/9f0e0b472702f7dc9df8c2c3fdd164ff.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2_sampler",
@@ -109,7 +125,9 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": ""
+   "notes": "",
+   "url": "https://cdn.korg.com/us/support/download/files/c09092bd19706badea5d6216eac5008d.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   },
   {
    "device": "electribe2_sampler",
@@ -121,7 +139,10 @@
    "status": "VERIFIED_OFFICIAL",
    "sha256": "",
    "format": "ZIP (Mac/Win)",
-   "notes": ""
+   "notes": "",
+   "url": "https://cdn.korg.com/us/support/download/files/428237146f50d46c89db75ca89e8c291.zip",
+   "license": "KORG Software-Lizenzvereinbarung (auf der Download-Seite): Nutzung nur fuer eigene KORG-Geraete, keine Weitergabe."
   }
- ]
+ ],
+ "note": "Download-Adressen stammen aus den offiziellen KORG-Download-Seiten (source). Dateien werden nicht mitgeliefert."
 }

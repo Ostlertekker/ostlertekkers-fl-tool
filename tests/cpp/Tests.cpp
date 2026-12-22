@@ -1108,9 +1108,13 @@ struct KorgLabTests : juce::UnitTest
             expect (page.overviewText().contains ("1.02"));
             page.setDevice (1);
             expect (page.device().id == "esx1_sd" && ! page.installPrepAllowed(), "ESX-1SD: Vorbereitung gesperrt");
+            expect (! page.tabAvailable (KorgLabPage::tabInstall), "ESX-1SD: Installations-Reiter ausgeblendet (kein belegter Ablauf)");
+            page.setAdvanced (true);
             bool hasUnknownAblauf = false;
             for (auto& it : page.installList().getItems()) if (it.text.contains ("kein offizieller Update-Ablauf")) hasUnknownAblauf = true;
-            expect (hasUnknownAblauf);
+            expect (hasUnknownAblauf, "unter Erweitert sichtbar");
+            page.setAdvanced (false);
+            for (auto& it : page.installList().getItems()) expect (it.status != Korg::Status::unknown || ! it.showStatus, "normal: nichts Unbelegtes");
             page.setDevice (4);
             bool has119 = false; for (auto& it : page.installList().getItems()) if (it.text.contains ("1.19")) has119 = true;
             expect (has119, "E2: Zwischenschritt 1.19 steht im Ablauf");
@@ -1120,7 +1124,7 @@ struct KorgLabTests : juce::UnitTest
             page.newProject ("Seitentest");
             expect (page.currentProject().valid());
             page.toggleStep (0);
-            expect (Korg::loadProject (page.currentProject().folder).checklist.contains ("electribe2:0"), "Checkliste gespeichert");
+            { auto cl = Korg::loadProject (page.currentProject().folder).checklist; expect (cl.size() == 1 && cl[0].startsWith ("electribe2:1."), "Checkliste gespeichert: " + cl.joinIntoString (",")); }
             page.setDevice (0);
             expectEquals (Korg::loadProject (page.currentProject().folder).device, juce::String ("esx1_sm"), "Geraetewechsel autosave");
             auto f = tmp.getChildFile ("x.bin"); f.replaceWithText ("ESX v1.02 test file");
@@ -1478,3 +1482,173 @@ struct NanoMidiTests : juce::UnitTest
     }
 };
 static NanoMidiTests nanoMidiTests;
+
+
+// ================================================================== KORG CUSTOM LAB - Direkt-Download (gegen lokalen Test-Server)
+struct MiniHttp : juce::Thread
+{
+    MiniHttp() : juce::Thread ("MiniHttp") {}
+    ~MiniHttp() override { signalThreadShouldExit(); sock.close(); stopThread (3000); }
+    int start() { for (int p = 47110; p < 47160; ++p) if (sock.createListener (p, "127.0.0.1")) { port = p; startThread(); return p; } return 0; }
+    std::map<juce::String, juce::MemoryBlock> files;
+    int hits = 0;
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            std::unique_ptr<juce::StreamingSocket> c (sock.waitForNextConnection());
+            if (c == nullptr) continue;
+            ++hits;
+            juce::String req;
+            for (int guard = 0; guard < 50 && ! req.contains ("\r\n\r\n"); ++guard)
+            {
+                if (c->waitUntilReady (true, 200) <= 0) continue;
+                char buf[4096] = {}; int n = c->read (buf, sizeof (buf) - 1, false);
+                if (n <= 0) break;
+                req += juce::String (juce::CharPointer_UTF8 (buf), (size_t) n);
+            }
+            auto path = req.fromFirstOccurrenceOf ("GET ", false, false).upToFirstOccurrenceOf (" ", false, false);
+            auto send = [&] (const juce::String& h, const void* d, size_t len) { c->write (h.toRawUTF8(), (int) h.getNumBytesAsUTF8()); if (len) c->write (d, (int) len); };
+            if (path == "/cut.zip")
+            {
+                auto& m = files["/ok.zip"];
+                send ("HTTP/1.1 200 OK\r\nContent-Length: " + juce::String ((int) m.getSize()) + "\r\nConnection: close\r\n\r\n", m.getData(), 200);
+            }
+            else if (path == "/moved.zip") send ("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:" + juce::String (port) + "/ok.zip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", nullptr, 0);
+            else if (files.count (path))
+            {
+                auto& m = files[path];
+                send ("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: " + juce::String ((int) m.getSize()) + "\r\nConnection: close\r\n\r\n", m.getData(), m.getSize());
+            }
+            else { juce::String b ("nicht da"); send ("HTTP/1.1 404 Not Found\r\nContent-Length: 8\r\nConnection: close\r\n\r\n", b.toRawUTF8(), 8); }
+            c->close();
+        }
+    }
+    juce::StreamingSocket sock; int port = 0;
+};
+
+struct KorgDownloadTests : juce::UnitTest
+{
+    KorgDownloadTests() : juce::UnitTest ("KORG CUSTOM LAB Download", "OTFL") {}
+    static juce::MemoryBlock zipWith (int bytes)
+    {
+        auto tmp = juce::File::createTempFile ("dlsrc"); juce::MemoryBlock data ((size_t) bytes, true);
+        juce::Random r (5); for (size_t i = 0; i < data.getSize(); ++i) static_cast<char*> (data.getData())[i] = (char) r.nextInt (256);
+        tmp.replaceWithData (data.getData(), data.getSize());
+        auto txt = juce::File::createTempFile ("txt"); txt.replaceWithText ("ESX-1 System Update Version 1.02\nAnleitung");
+        juce::ZipFile::Builder b; b.addFile (txt, 9, "readme.txt"); b.addFile (tmp, 0, "ESX/SYSTEM.BIN");
+        juce::MemoryOutputStream mo; b.writeToStream (mo, nullptr);
+        tmp.deleteFile(); txt.deleteFile();
+        return mo.getMemoryBlock();
+    }
+    void runTest() override
+    {
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korgdl_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+        tmp.createDirectory();
+        Korg::rootOverride() = tmp.getChildFile ("CUSTOM_LAB");
+        MiniHttp srv;
+        auto zip = zipWith (20000);
+        srv.files["/ok.zip"] = zip;
+        juce::MemoryBlock html; html.append ("<html>KORG</html>", 17); srv.files["/page.zip"] = html;
+        int port = srv.start();
+        expect (port > 0);
+        auto base = "http://127.0.0.1:" + juce::String (port);
+        auto& esx = *Korg::profile ("esx1_sm");
+
+        beginTest ("Datenbank: offizielle KORG-Adressen, nur fuer Geraete mit Download");
+        {
+            for (auto& f : Korg::firmwareDb()) expect (f.url.startsWith ("https://cdn.korg.com/us/support/download/files/") && f.url.endsWith (".zip"), f.fileName);
+            expect (esx.offers ("download") && ! Korg::profile ("esx1_sd")->offers ("download") && ! Korg::profile ("emx1_sm")->offers ("download"));
+            for (auto& p : Korg::profiles()) expect (! p.offers ("visual_hardware") && ! p.offers ("firmware_edit"), "keine vorgetaeuschte Geraete-Grafik / Firmware-Bearbeitung");
+        }
+        auto fwFor = [&] (double kb) { Korg::FirmwareInfo f; f.device = "esx1_sm"; f.version = "1.02"; f.fileName = "ESX_V102.zip"; f.sizeKB = kb; f.url = "https://cdn.korg.com/x.zip"; return f; };
+        auto runDl = [&] (const Korg::FirmwareInfo& f, const juce::String& url)
+        {
+            auto d = std::make_unique<Korg::Download> (f, esx, url);
+            d->begin(); expect (d->waitDone (20000));
+            return d;
+        };
+        beginTest ("Download: laden, pruefen, ins Archiv, nach Neustart da");
+        {
+            auto d = runDl (fwFor (zip.getSize() / 1024.0), base + "/ok.zip");
+            expect (d->getState() == Korg::Download::State::done, d->message());
+            auto it = d->result();
+            expect (it.file.existsAsFile() && it.sha256 == juce::SHA256 (zip).toHexString().toLowerCase(), "richtige Datei, gleiche Pruefsumme");
+            expect (! tmp.getChildFile ("CUSTOM_LAB/Firmware/.downloads").findChildFiles (juce::File::findFiles, true).size(), "Temp-Dateien weg");
+            auto a = Korg::archived (esx, fwFor (0));
+            expect (a.has_value() && a->version == "1.02", "automatisch registriert und erkannt");
+            auto d2 = runDl (fwFor (zip.getSize() / 1024.0), base + "/moved.zip");
+            expect (d2->getState() == Korg::Download::State::done && d2->message().contains ("Schon im Archiv"), "Weiterleitung + erneuter Download");
+            expectEquals ((int) Korg::archive (esx).size(), 1, "nicht doppelt gespeichert");
+        }
+        beginTest ("Download: Fehler werden erkannt");
+        {
+            auto dGone = runDl (fwFor (0), base + "/fehlt.zip");
+            expect (dGone->getState() == Korg::Download::State::failed && dGone->message().contains ("404"), dGone->message());
+            auto dHtml = runDl (fwFor (0), base + "/page.zip");
+            expect (dHtml->getState() == Korg::Download::State::failed && dHtml->message().contains ("ZIP"), dHtml->message());
+            auto dCut = runDl (fwFor (0), base + "/cut.zip");
+            expect (dCut->getState() == Korg::Download::State::failed, dCut->message());
+            auto dSize = runDl (fwFor (5000), base + "/ok.zip");
+            expect (dSize->getState() == Korg::Download::State::failed && dSize->message().contains (juce::String::fromUTF8 ("Größe")), dSize->message());
+            auto dNo = runDl (fwFor (0), "http://127.0.0.1:1/x.zip");
+            expect (dNo->getState() == Korg::Download::State::failed, dNo->message());
+            expectEquals ((int) Korg::archive (esx).size(), 1, "fehlerhafte Downloads landen nicht im Archiv");
+        }
+        beginTest ("ZIP ansehen, Arbeitskopie, Original unveraendert");
+        {
+            auto a = Korg::archived (esx, fwFor (0));
+            auto before = Korg::sha256Of (a->file);
+            auto ents = Korg::zipEntries (a->file);
+            expectEquals ((int) ents.size(), 2);
+            expect (Korg::zipEntryPreview (a->file, 0).contains ("Version 1.02"), "Text wird angezeigt");
+            expect (Korg::zipEntryPreview (a->file, 1).contains ("00000000"), "Binaer als Hex");
+            auto w = Korg::extractWorkCopy (a->file, 0, a->sha256);
+            expect (w.existsAsFile() && w.isAChildOf (Korg::dir ("Work")));
+            expectEquals (Korg::sha256Of (a->file), before, "Original unveraendert");
+        }
+       #if ! JUCE_WINDOWS
+        beginTest ("Seite: DIREKT HERUNTERLADEN, Fortschritt, Anzeige, im Projekt speichern");
+        {
+            Theme::LookAndFeel lnf;
+            juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+            {
+                auto big = zipWith ((int) (5.9 * 1024 * 1024) - 400);
+                srv.files["/big.zip"] = big;
+                KorgLabPage page;
+                page.setSize (1000, 1000);
+                page.autoConfirm = true; page.testNoAutoOpen = true;
+                page.testUrlOverride = base + "/big.zip";
+                page.setDevice (0);
+                page.showTab (KorgLabPage::tabFirmware);
+                auto& row = page.firmwareRow (0);
+                expect (row.fw.version == "1.02" && row.dl.isVisible() && row.getParentComponent()->isVisible());
+                row.dl.triggerClick();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+                for (int i = 0; i < 200 && page.anyDownloadRunning(); ++i) juce::Thread::sleep (50);
+                page.pumpDownloads();
+                expect (row.downloaded, row.status);
+                expect (page.currentTab() == KorgLabPage::tabAnalysis && page.reportText().contains ("1.02"), "sofort analysiert: " + page.reportText().substring (0, 400));
+                expect (page.zipNames().contains ("readme.txt") && page.zipPreviewOf (0).contains ("Anleitung"), "Inhalt im Tool");
+                page.showTab (KorgLabPage::tabFirmware);
+                row.keep.onClick();
+                expect (page.currentProject().valid() && page.currentProject().firmwareVersion == "1.02", "Projekt: " + page.currentProject().name + " / " + page.currentProject().firmwareVersion + " / " + page.getLastMessage());
+                auto img = page.createComponentSnapshot (page.getLocalBounds());
+                Korg::writePng (img, juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_download.png"));
+                page.setDevice (1);
+                expect (! page.firmwareRow (0).getParentComponent()->isVisible(), "ESX-1SD: kein Download-Knopf");
+                expect (! page.tabAvailable (KorgLabPage::tabInstall));
+                page.setDevice (0);
+            }
+            {
+                KorgLabPage again; again.setDevice (0);
+                expect (again.firmwareRow (0).downloaded, "nach Neustart verfuegbar");
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        }
+       #endif
+        Korg::rootOverride() = juce::File();
+        tmp.deleteRecursively();
+    }
+};
+static KorgDownloadTests korgDownloadTests;

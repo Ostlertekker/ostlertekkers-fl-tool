@@ -47,5 +47,14 @@
    "status": "VERIFIED_COMMUNITY",
    "verified": "2026-12-22"
   }
- ]
+ ],
+ "functions": {
+  "download": "UNKNOWN",
+  "analyse": "VERIFIED_FORMAT_ONLY",
+  "install_guide": "UNKNOWN",
+  "backup": "VERIFIED_AND_TESTED",
+  "visual_preview": "VERIFIED_AND_TESTED",
+  "visual_hardware": "UNSUPPORTED",
+  "firmware_edit": "UNSUPPORTED"
+ }
 }

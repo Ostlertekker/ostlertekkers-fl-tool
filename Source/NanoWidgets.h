@@ -12,6 +12,8 @@ namespace NanoUi
     public:
         explicit SegmentBar (juce::StringArray names) : items (std::move (names)) { setSize (400, 32); }
         std::function<void (int)> onChange;
+        void setItems (juce::StringArray names) { items = std::move (names); selected = juce::jlimit (0, juce::jmax (0, items.size() - 1), selected); repaint(); }
+        int getNumItems() const { return items.size(); }
         int getSelected() const { return selected; }
         void setSelected (int i, bool notify)
         {

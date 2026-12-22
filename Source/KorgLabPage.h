@@ -153,7 +153,7 @@ public:
     {
         for (auto& p : Korg::profiles()) deviceBox.addItem (p.name + "  (" + p.variant + ")", deviceBox.getNumItems() + 1);
         deviceBox.onChange = [this] { setDevice (deviceBox.getSelectedItemIndex()); };
-        tabs.onChange = [this] (int t) { showTab (t); };
+        tabs.onChange = [this] (int i) { if (i >= 0 && i < (int) tabIds.size()) showTab (tabIds[(size_t) i]); };
         addAndMakeVisible (tabs);
         addAndMakeVisible (deviceBox);
         loadState();
@@ -163,18 +163,35 @@ public:
         refreshAll();
         showTab (tabOverview);
     }
-    ~KorgLabPage() override { stopPlayback(); saveLook(); if (project.valid()) Korg::saveProject (project); }
+    ~KorgLabPage() override { poll.stopTimer(); for (auto* d : downloads) d->cancel(); downloads.clear(); stopPlayback(); saveLook(); if (project.valid()) Korg::saveProject (project); }
 
     enum { tabOverview, tabDevice, tabFirmware, tabAnalysis, tabInstall, tabBackup, tabDocs, tabProjects, tabLook, tabPixel, tabPatches };
     void showTab (int t)
     {
-        tabs.setSelected (t, false);
+        updateTabs();
+        if (std::find (tabIds.begin(), tabIds.end(), t) == tabIds.end()) t = tabOverview;
+        current = t;
+        tabs.setSelected ((int) (std::find (tabIds.begin(), tabIds.end(), t) - tabIds.begin()), false);
         for (auto& [card, tab] : cardTab) card->setVisible (tab == t);
         if (t != tabPixel) stopPlayback();
+        if (checkCard != nullptr && ! project.valid()) checkCard->setVisible (false);   // Checkliste braucht ein Projekt
         refreshAll();
         relayout();
     }
-    int currentTab() const { return tabs.getSelected(); }
+    int currentTab() const { return current; }
+    bool tabAvailable (int t) const { return std::find (tabIds.begin(), tabIds.end(), t) != tabIds.end(); }
+    // Reiter aus den Geraete-Funktionen: Installation nur, wenn ein Ablauf belegt ist
+    void updateTabs()
+    {
+        static const char* names[] = { "Übersicht", "Gerät", "Firmware", "Analyse", "Installation", "Sicherung", "Doku", "Projekte", "Look", "Pixel-Studio", "Patches" };
+        std::vector<int> ids;
+        for (int t = tabOverview; t <= tabPatches; ++t)
+            if (t != tabInstall || device().offers ("install_guide")) ids.push_back (t);
+        if (ids == tabIds) return;
+        tabIds = ids;
+        juce::StringArray n; for (int t : ids) n.add (juce::String::fromUTF8 (names[t]));
+        tabs.setItems (n);
+    }
 
     // ------------------------------------------------ fuer Tests und Schnellaktionen
     bool autoConfirm = false;                                  // Tests: Warnungen als bestaetigt behandeln
@@ -189,7 +206,7 @@ public:
             Korg::saveProject (project);                       // Autosave
         }
         saveState();
-        refreshAll(); relayout();
+        showTab (current);
     }
     void importFirmwareFile (const juce::File& f)
     {
@@ -257,13 +274,23 @@ public:
     }
     void toggleStep (int i)
     {
-        if (! project.valid()) return;
-        auto key = device().id + ":" + juce::String (i);
+        if (! project.valid() || i < 0 || i >= (int) installSteps.getItems().size()) return;
+        auto key = device().id + ":" + installSteps.getItems()[(size_t) i].heading;
         if (project.checklist.contains (key)) project.checklist.removeString (key); else project.checklist.add (key);
         Korg::saveProject (project);
         refreshInstall();
     }
     juce::String reportText() const { return reportBox.getText(); }
+    void setAdvanced (bool on) { advanced = on; advancedToggle.setToggleState (on, juce::dontSendNotification); refreshAll(); relayout(); }
+    // Normale Ansicht: nur Belegtes. Unbekanntes, Experimentelles und Nicht-Unterstuetztes nur unter "Erweiterte Infos".
+    std::vector<KorgUi::FactList::Item> shown (std::vector<KorgUi::FactList::Item> in) const
+    {
+        if (advanced) return in;
+        in.erase (std::remove_if (in.begin(), in.end(), [] (const KorgUi::FactList::Item& it)
+                  { return it.status == Korg::Status::unknown && it.showStatus ? true
+                         : it.status == Korg::Status::unsupported || it.status == Korg::Status::experimental; }), in.end());
+        return in;
+    }
     juce::String overviewText() const { juce::String s; for (auto& it : overviewList.getItems()) s << it.heading << ": " << it.text << "\n"; return s; }
     const KorgUi::FactList& installList() const { return installSteps; }
     const KorgUi::FactList& docsList() const { return docsFacts; }
@@ -469,16 +496,36 @@ private:
         q.addCustom (buttonRow ({ button ("Datei analysieren", [this] { chooseFile (de ("Datei analysieren"), "*", [this] (juce::File f) { analyseFile (f); }); }),
                                   button ("Installations-Assistent", [this] { showTab (tabInstall); }),
                                   button ("Recovery Center", [this] { showTab (tabBackup); }) }), 50);
+        factCard ("Funktionen für dieses Gerät", de ("Nur was für genau dieses Modell belegt ist."), functionList, tabOverview);
         auto& st = factCard ("Ausbaustand", de ("Was in dieser Version fertig ist – und was noch nicht."), stageList, tabOverview);
         juce::ignoreUnused (st);
-        stageList.setItems ({
+        stageItems = {
             { "Fertig", de ("Geräteprofile, Firmware-Zentrum mit Archiv und SHA-256, Analyse mit Hex-Ansicht und Dateivergleich, Installations-Assistent je Gerät, Sicherungen mit Prüfung, Dokumentation, Projekte, "
                             "Look (Geräte-Vorschau je Modell + Theme-Manager), Pixel-Studio (Startbildschirm, Grafik-Editor, Animation) und visuelle Patches."), {}, {}, Korg::Status::verifiedOfficial, false },
             { de ("Wichtig"), de ("Für keine Electribe ist ein Grafikformat der Firmware belegt. Designs, Themes und Patches sind virtuelle Vorschauen und Export-Dateien (PNG, JSON) – "
-                                  "sie lassen sich nicht direkt auf ein Gerät installieren. Geräte-Export bleibt gesperrt, bis ein Format belegt ist."), {}, {}, Korg::Status::unsupported, false } });
+                                  "sie lassen sich nicht direkt auf ein Gerät installieren. Geräte-Export bleibt gesperrt, bis ein Format belegt ist."), {}, {}, Korg::Status::unsupported, false } };
     }
     void refreshOverview()
     {
+        stageList.setItems (shown (stageItems));
+        lookFacts.setItems (shown (lookItems));
+        {   // Funktionen fuer genau dieses Geraet (aus dem Profil, nur verfuegbare)
+            static const std::pair<const char*, const char*> fn[] = {
+                { "download", "Firmware direkt von KORG herunterladen" }, { "analyse", "Firmware-Dateien ansehen und analysieren" },
+                { "install_guide", "Installations-Assistent nach offizieller KORG-Anleitung" }, { "backup", "Karteninhalt sichern und prüfen" },
+                { "visual_preview", "Look, Pixel-Grafiken und Animationen (Vorschau und Export)" }, { "visual_hardware", "Grafik auf das Gerät übertragen" },
+                { "firmware_edit", "Firmware verändern" } };
+            std::vector<KorgUi::FactList::Item> f;
+            for (auto& [id, label] : fn)
+            {
+                auto st = device().functionStatus (id);
+                Korg::Status s2 = st == "VERIFIED_AND_TESTED" || st == "VERIFIED_FORMAT_ONLY" ? Korg::Status::verifiedOfficial
+                                : st == "EXPERIMENTAL" ? Korg::Status::experimental : st == "UNSUPPORTED" ? Korg::Status::unsupported : Korg::Status::unknown;
+                f.push_back ({ juce::String::fromUTF8 (label), st == "VERIFIED_AND_TESTED" ? de ("Verfügbar und getestet") : st == "VERIFIED_FORMAT_ONLY" ? de ("Verfügbar – Dateiformat bekannt, Geräte-Installation nicht vom Tool getestet")
+                               : st == "UNSUPPORTED" ? de ("Für dieses Gerät nicht möglich") : de ("Nicht ausreichend belegt"), {}, {}, s2 });
+            }
+            functionList.setItems (shown (f));
+        }
         auto& d = device();
         auto fws = Korg::firmwareFor (d.id);
         juce::String newest;
@@ -495,11 +542,16 @@ private:
         it.push_back ({ "Sicherungen", backups.empty() ? de ("Noch keine Sicherung – vor jeder Änderung eine anlegen.") : juce::String ((int) backups.size()) + de (" Sicherung(en), letzte am ") + backups.front().time.formatted ("%d.%m.%Y %H:%M"), {}, {},
                        backups.empty() ? Korg::Status::experimental : Korg::Status::verifiedOfficial, false });
         if (lastMessage.isNotEmpty()) it.push_back ({ "Letzte Aktion", lastMessage, {}, {}, Korg::Status::unknown, false });
-        overviewList.setItems (it);
+        overviewList.setItems (shown (it));
     }
 
     // ------------------------------------------------ Geraet
-    void buildDevice() { factCard ("Geräteprofil", de ("Alle Angaben mit Quelle und Status. Unbelegtes ist als „Unbekannt“ markiert."), deviceFacts, tabDevice); }
+    void buildDevice()
+    {
+        auto& c = factCard ("Geräteprofil", de ("Belegte Angaben mit Quelle. Unbelegtes nur unter „Erweiterte Infos“."), deviceFacts, tabDevice);
+        advancedToggle.onClick = [this] { setAdvanced (advancedToggle.getToggleState()); };
+        c.add (de ("Erweiterte Infos"), de ("Auch unbelegte, experimentelle und nicht unterstützte Punkte zeigen"), &advancedToggle, 60);
+    }
     void refreshDevice()
     {
         auto& d = device();
@@ -511,13 +563,88 @@ private:
         it.push_back ({ "Update-Weg", d.updateSummary, {}, {}, d.updateStatus });
         it.push_back ({ "Recovery", d.recoverySummary, {}, {}, d.recoveryStatus });
         for (auto& f : d.limitations) it.push_back ({ de ("Hinweis"), f.text, f.source, f.sourceTitle, f.status });
-        deviceFacts.setItems (it);
+        deviceFacts.setItems (shown (it));
     }
+
+
+    // Eine Firmware-Version mit Direkt-Download
+    struct FirmwareRow : juce::Component
+    {
+        FirmwareRow()
+        {
+            for (auto* b : { &dl, &view, &analyse, &keep }) { addChildComponent (*b); b->setSize (10, 30); }
+            dl.getProperties().set ("hot", true);
+            addChildComponent (bar);
+            addChildComponent (cancel);
+            cancel.setButtonText (de ("Abbrechen"));
+            dl.setButtonText (de ("DIREKT HERUNTERLADEN"));
+            view.setButtonText (de ("DATEI ANZEIGEN"));
+            analyse.setButtonText (de ("ANALYSIEREN"));
+            keep.setButtonText (de ("IM PROJEKT SPEICHERN"));
+        }
+        Korg::FirmwareInfo fw;
+        juce::String status, statusDetail;
+        bool downloaded = false, running = false, inProject = false;
+        double progress = 0;
+        juce::ProgressBar bar { progress };
+        juce::TextButton dl, view, analyse, keep, cancel;
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().reduced (0, 4);
+            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+            g.drawText ("Version " + fw.version + (fw.date.isNotEmpty() ? Korg::u8 ("  ·  ") + fw.date.upToFirstOccurrenceOf (" ", false, false) : juce::String()), r.removeFromTop (18), juce::Justification::centredLeft);
+            g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f));
+            g.drawText (fw.fileName + Korg::u8 ("  ·  ") + (fw.sizeKB >= 1024 ? juce::String (fw.sizeKB / 1024.0, 1) + " MB" : juce::String (fw.sizeKB, 1) + " KB")
+                        + Korg::u8 ("  ·  Quelle: KORG (offizielle Download-Seite)"), r.removeFromTop (16), juce::Justification::centredLeft);
+            g.setColour (downloaded ? juce::Colour (0xff30d158) : running ? juce::Colour (0xff0a84ff) : status.startsWith (de ("Fehler")) ? juce::Colour (0xffff453a) : Theme::dim);
+            g.drawText (status + (statusDetail.isNotEmpty() ? Korg::u8 ("  ·  ") + statusDetail : juce::String()), r.removeFromTop (16), juce::Justification::centredLeft, true);
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (0, 4);
+            r.removeFromTop (54);
+            auto b = r.removeFromTop (30);
+            if (running) { cancel.setBounds (b.removeFromRight (110)); b.removeFromRight (8); bar.setBounds (b); return; }
+            std::vector<juce::Component*> vis;
+            for (auto* c : { (juce::Component*) &dl, (juce::Component*) &view, (juce::Component*) &analyse, (juce::Component*) &keep }) if (c->isVisible()) vis.push_back (c);
+            int w = vis.empty() ? 0 : (b.getWidth() - 8 * ((int) vis.size() - 1)) / (int) vis.size();
+            for (auto* c : vis) { c->setBounds (b.removeFromLeft (w)); b.removeFromLeft (8); }
+        }
+        void update()
+        {
+            dl.setVisible (! running);
+            dl.setButtonText (downloaded ? de ("ERNEUT LADEN") : de ("DIREKT HERUNTERLADEN"));
+            dl.getProperties().set ("hot", ! downloaded);
+            view.setVisible (downloaded && ! running); analyse.setVisible (downloaded && ! running); keep.setVisible (downloaded && ! running);
+            keep.setButtonText (inProject ? de ("IM PROJEKT ✓") : de ("IM PROJEKT SPEICHERN"));
+            bar.setVisible (running); cancel.setVisible (running);
+            resized(); repaint();
+        }
+    };
+    struct DownloadPoll : juce::Timer { KorgLabPage* owner = nullptr; void timerCallback() override { owner->pollDownloads(); } };
 
     // ------------------------------------------------ Firmware
     void buildFirmware()
     {
-        factCard ("Bekannte Versionen", de ("Nur Versionen mit Quelle. Prüfsummen hat KORG nicht veröffentlicht – daher leer."), firmwareFacts, tabFirmware);
+        auto& k = form.section ("Firmware von KORG", de ("Direkt aus dem Tool von der offiziellen KORG-Adresse. Mit dem Laden akzeptierst du die KORG-Lizenzvereinbarung."));
+        cardTab[&k] = tabFirmware;
+        korgCard = &k;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* r = fwRows.add (new FirmwareRow());
+            r->dl.onClick = [this, i] { startDownload (i); };
+            r->cancel.onClick = [this, i] { if (auto* d = downloadFor (fwRows[i]->fw)) d->cancel(); };
+            r->view.onClick = [this, i] { if (auto a = Korg::archived (device(), fwRows[i]->fw)) analyseFile (a->file); };
+            r->analyse.onClick = [this, i] { if (auto a = Korg::archived (device(), fwRows[i]->fw)) analyseFile (a->file); };
+            r->keep.onClick = [this, i] { keepInProject (i); };
+            k.addCustom (r, 108);
+        }
+        licenseLink.setButtonText (de ("KORG-Lizenzvereinbarung und Download-Seite öffnen"));
+        licenseLink.setColour (juce::HyperlinkButton::textColourId, juce::Colour (0xff0a84ff));
+        licenseLink.setFont (juce::FontOptions (12.0f), false, juce::Justification::centredLeft);
+        k.addCustom (&licenseLink, 36);
+        poll.owner = this;
+        hintCard = &factCard ("Hinweis", {}, firmwareFacts, tabFirmware);
         auto& a = form.section ("Lokales Archiv", de ("Firmware-Dateien, die du selbst besitzt. Werden nie überschrieben und nicht mitgeliefert."));
         cardTab[&a] = tabFirmware;
         a.addCustom (buttonRow ({ button ("Firmware importieren …", [this] { chooseFile (de ("Firmware importieren"), "*", [this] (juce::File f) { importFirmwareFile (f); }); }, true),
@@ -545,6 +672,56 @@ private:
                                   }) }), 50);
         Ui::caption (archiveStatus, 12.0f);
         a.addCustom (&archiveStatus, 40);
+    }
+    Korg::Download* downloadFor (const Korg::FirmwareInfo& fw)
+    {
+        for (auto* d : downloads) if (d->firmware().device == fw.device && d->firmware().version == fw.version) return d;
+        return nullptr;
+    }
+    void startDownload (int i)
+    {
+        auto fw = fwRows[i]->fw;
+        auto go = [this, fw]
+        {
+            if (auto* old = downloadFor (fw)) { if (old->getState() == Korg::Download::State::running) return; downloads.removeObject (old); }
+            auto* d = downloads.add (new Korg::Download (fw, device(), testUrlOverride));
+            Korg::log ("Download gestartet: " + fw.fileName + " (" + fw.url + ")");
+            d->begin();
+            poll.startTimerHz (10);
+            refreshFirmware(); relayout();
+        };
+        if (autoConfirm) { go(); return; }
+        auto text = de ("Die Datei wird direkt von der offiziellen KORG-Adresse geladen und im Firmware-Archiv gespeichert.\n\n")
+                  + de ("KORG-Lizenz: ") + fw.license + "\n" + de ("Vollständiger Text: ") + fw.source + "\n\n"
+                  + de ("Mit „Akzeptieren und laden“ bestätigst du, dass du die KORG-Lizenzvereinbarung gelesen hast und akzeptierst.");
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::InfoIcon, fw.fileName, text, de ("Akzeptieren und laden"), de ("Abbrechen"), this,
+                                            juce::ModalCallbackFunction::create ([go] (int r) { if (r == 1) go(); }));
+    }
+    void pollDownloads()
+    {
+        bool any = false;
+        for (auto* d : downloads)
+        {
+            if (d->getState() == Korg::Download::State::running) { any = true; continue; }
+            if (d->reported) continue;
+            d->reported = true;
+            lastMessage = d->firmware().fileName + ": " + d->message();
+            if (d->getState() == Korg::Download::State::done) { auto it = d->result(); if (it.file.existsAsFile()) analyseFile (it.file); }
+        }
+        if (! any) poll.stopTimer();
+        refreshFirmware(); refreshOverview();
+        for (auto* r : fwRows) r->repaint();
+        archiveStatus.setText (lastMessage, juce::dontSendNotification);
+    }
+    void keepInProject (int i)
+    {
+        auto a = Korg::archived (device(), fwRows[i]->fw);
+        if (! a) return;
+        if (! project.valid()) newProject (device().name + " Projekt");
+        project.firmwareVersion = fwRows[i]->fw.version; project.firmwareSha = a->sha256; project.firmwareFile = a->file.getFileName();
+        Korg::saveProject (project);
+        lastMessage = de ("Im Projekt gespeichert (Verweis auf das Archiv, keine Kopie): ") + fwRows[i]->fw.fileName;
+        refreshAll(); relayout();
     }
     juce::String firmwareJson() const
     {
@@ -575,8 +752,30 @@ private:
                                 + (f.notes.isNotEmpty() ? "\n" + f.notes : juce::String()) + de ("\nSHA-256: nicht veröffentlicht"),
                             f.source, de ("KORG Download-Seite"), f.status });
         if (fws.empty())
-            it.push_back ({ de ("Keine belegte Version"), de ("Für dieses Gerät wurde keine offizielle Firmware gefunden. Hier wird nichts erfunden – eigene Dateien kannst du trotzdem archivieren und analysieren."), {}, {}, Korg::Status::unknown });
-        firmwareFacts.setItems (it);
+            it.push_back ({ de ("Kein Firmware-Download"), de ("Für dieses Gerät wurde bei KORG kein Firmware-Download gefunden. Eigene Dateien kannst du trotzdem archivieren und analysieren."), {}, {}, Korg::Status::unknown });
+        firmwareFacts.setItems (advanced ? it : std::vector<KorgUi::FactList::Item> {});
+        if (hintCard != nullptr) hintCard->setVisible (current == tabFirmware && firmwareFacts.count() > 0);
+        for (int i = 0; i < fwRows.size(); ++i)
+        {
+            auto* r = fwRows[i];
+            bool vis = device().offers ("download") && i < (int) fws.size() && fws[(size_t) i].url.isNotEmpty();
+            if (auto* row = r->getParentComponent()) row->setVisible (vis);
+            if (! vis) continue;
+            r->fw = fws[(size_t) i];
+            auto a = Korg::archived (device(), r->fw);
+            auto* d = downloadFor (r->fw);
+            r->running = d != nullptr && d->getState() == Korg::Download::State::running;
+            r->downloaded = a.has_value();
+            r->inProject = a && project.valid() && project.firmwareSha == a->sha256;
+            if (r->running) { r->status = de ("Lädt …"); r->statusDetail = juce::String ((double) d->bytesLoaded() / 1024.0, 0) + " KB"; }
+            else if (a) { r->status = de ("Download abgeschlossen"); r->statusDetail = de ("lokal im Firmware-Archiv, SHA-256 ") + a->sha256.substring (0, 12) + Korg::u8 ("…"); }
+            else if (d != nullptr && d->getState() != Korg::Download::State::done) { r->status = de ("Fehler: ") + d->message(); r->statusDetail.clear(); }
+            else { r->status = de ("Noch nicht geladen"); r->statusDetail.clear(); }
+            r->update();
+        }
+        if (! fws.empty()) licenseLink.setURL (juce::URL (fws.front().source));
+        if (auto* lrow = licenseLink.getParentComponent()) lrow->setVisible (device().offers ("download") && ! fws.empty());
+        if (korgCard != nullptr) korgCard->setVisible (current == tabFirmware && device().offers ("download") && ! fws.empty());
         juce::StringArray a, b;
         for (auto& x : Korg::archive (device())) { a.add (x.original); b.add ((x.version.isNotEmpty() ? "v" + x.version + Korg::u8 ("  ·  ") : juce::String()) + x.sha256.substring (0, 16) + Korg::u8 ("…  ·  ") + x.imported.formatted ("%d.%m.%Y")); }
         archiveList.setRows (a, b);
@@ -603,6 +802,22 @@ private:
             e->setColour (juce::TextEditor::outlineColourId, Theme::line);
         }
         c.addCustom (&reportBox, 230);
+        auto& z = form.section ("Inhalt des Archivs", de ("Eintrag wählen: Text wird angezeigt, sonst die ersten Bytes. „Arbeitskopie öffnen“ entpackt nur diesen Eintrag – das Original bleibt unverändert."));
+        cardTab[&z] = tabAnalysis;
+        zipCard = &z;
+        zipList.onSelect = [this] (int r) { zipPreview.setText (Korg::zipEntryPreview (analysedFile, r), false); };
+        z.addCustom (&zipList, 150);
+        zipPreview.setMultiLine (true); zipPreview.setReadOnly (true); zipPreview.setScrollbarsShown (true);
+        zipPreview.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain));
+        zipPreview.setColour (juce::TextEditor::backgroundColourId, Theme::bg);
+        z.addCustom (&zipPreview, 200);
+        z.addCustom (buttonRow ({ button ("Arbeitskopie öffnen", [this]
+        {
+            int r = zipList.selected();
+            if (r < 0 || ! analysedFile.existsAsFile()) return;
+            auto f = Korg::extractWorkCopy (analysedFile, r, analysis.sha256);
+            if (f.existsAsFile()) { if (! testNoAutoOpen) f.startAsProcess(); lastMessage = de ("Arbeitskopie: ") + f.getFullPathName(); }
+        }) }), 50);
         auto& h = form.section ("Hex-Ansicht");
         cardTab[&h] = tabAnalysis;
         h.addCustom (&hexBox, 260);
@@ -618,6 +833,14 @@ private:
     }
     void refreshAnalysis()
     {
+        {
+            juce::StringArray a, b;
+            auto ents = analysedFile.existsAsFile() && analysis.kind == "ZIP-Archiv" ? Korg::zipEntries (analysedFile) : std::vector<Korg::ZipView> {};
+            for (auto& e : ents) { a.add (e.name); b.add (juce::String (e.size) + " Bytes" + (e.safe ? juce::String() : de ("  ⚠ unsicherer Pfad"))); }
+            zipList.setRows (a, b);
+            zipPreview.setText (ents.empty() ? juce::String() : de ("Eintrag wählen …"), false);
+            if (zipCard != nullptr) zipCard->setVisible (current == tabAnalysis && ! ents.empty());
+        }
         reportBox.setText (analysedFile.existsAsFile() ? analysis.report() + (analysis.strings.isEmpty() ? juce::String() : de ("\nTextstellen:\n  ") + analysis.strings.joinIntoString ("\n  "))
                                                        : de ("Noch keine Datei gewählt."), false);
         refreshHex();
@@ -682,12 +905,14 @@ private:
             it.push_back ({ juce::String (n++) + de (". Ablauf"), de ("Für dieses Gerät ist kein offizieller Update-Ablauf belegt. Bitte keine Dateien anderer Modelle verwenden."), {}, {}, Korg::Status::unknown });
         it.push_back ({ juce::String (n++) + de (". Danach prüfen"), de ("Version am Gerät erneut ablesen und mit der Ziel-Version vergleichen."), {}, {}, Korg::Status::unknown });
         it.push_back ({ juce::String (n++) + ". Recovery", d.recoverySummary, {}, {}, d.recoveryStatus });
-        installSteps.setItems (it);
+        installSteps.setItems (shown (it));
         for (int i = 0; i < checks.size(); ++i)
         {
-            bool vis = i < (int) it.size();
-            checks[i]->setButtonText (vis ? it[(size_t) i].heading : juce::String());
-            checks[i]->setToggleState (project.valid() && project.checklist.contains (d.id + ":" + juce::String (i)), juce::dontSendNotification);
+            auto& vi = installSteps.getItems();
+            bool vis = i < (int) vi.size();
+            checks[i]->setButtonText (vis ? vi[(size_t) i].heading : juce::String());
+            auto& vis2 = installSteps.getItems();
+            checks[i]->setToggleState (project.valid() && i < (int) vis2.size() && project.checklist.contains (d.id + ":" + vis2[(size_t) i].heading), juce::dontSendNotification);
             checks[i]->setEnabled (project.valid());
             if (auto* row = dynamic_cast<Ui::Row*> (checks[i]->getParentComponent())) row->setVisible (vis);
         }
@@ -756,7 +981,7 @@ private:
         for (auto& f : Korg::firmwareDb())
             if (auto* p = Korg::profile (f.device); p && match (p->name + " " + f.version + " " + f.fileName))
                 it.push_back ({ p->name + Korg::u8 (" – Firmware ") + f.version, f.fileName + (f.notes.isNotEmpty() ? Korg::u8 ("  ·  ") + f.notes : juce::String()), f.source, de ("KORG Download-Seite"), f.status });
-        docsFacts.setItems (it);
+        docsFacts.setItems (shown (it));
     }
 
     // ------------------------------------------------ Projekte
@@ -844,11 +1069,11 @@ private:
         labelEdit.setSize (300, 28);
         c.add (de ("Beschriftung"), de ("Text auf der Vorschau"), &labelEdit, 300);
         factCard ("Was ist das?", de ("Vier Stufen – das Lab zeigt immer, welche gilt."), lookFacts, tabLook);
-        lookFacts.setItems ({
+        lookItems = {
             { "1. Virtuelle Vorschau", de ("Alles in diesem Reiter: Farben, Beschriftung, Display-Inhalt."), {}, {}, Korg::Status::verifiedOfficial, false },
             { de ("2. Export-Ressource"), de ("PNG-Bilder, Theme- und Design-Dateien zum Teilen oder Weiterverwenden."), {}, {}, Korg::Status::verifiedOfficial, false },
             { de ("3. Hardware-kompatibel (verifiziert)"), de ("Gibt es für keine Electribe – kein Grafikformat der Firmware ist belegt."), {}, {}, Korg::Status::unsupported },
-            { "4. Experimentell", de ("Community-Firmware wie NewTribe-SX (ESX-1) hat eigene Werkzeuge. Das Lab erzeugt dafür keine Dateien."), "https://github.com/vxdy/NewTribe-SX", "NewTribe-SX (GitHub)", Korg::Status::experimental } });
+            { "4. Experimentell", de ("Community-Firmware wie NewTribe-SX (ESX-1) hat eigene Werkzeuge. Das Lab erzeugt dafür keine Dateien."), "https://github.com/vxdy/NewTribe-SX", "NewTribe-SX (GitHub)", Korg::Status::experimental } };
         auto& t = form.section ("Themes", de ("Beispiel-Themes und eigene. Gespeichert als .kltheme in CUSTOM_LAB/Themes – portabel."));
         cardTab[&t] = tabLook;
         themeList.onDouble = [this] (int r) { auto ts = allThemes(); if (r >= 0 && r < (int) ts.size()) applyThemeByName (ts[(size_t) r].name); };
@@ -923,7 +1148,7 @@ private:
     // ================================================ PIXEL-STUDIO: Startbildschirm, Grafik, Animation
     void buildPixel()
     {
-        auto& c = form.section ("Startbildschirm & Grafik", de ("Größe frei wählbar – die echte Auflösung der Geräte-Displays ist nicht belegt. Nur Vorschau und Export."));
+        auto& c = form.section ("Grafik-Editor (Vorschau & Export)", de ("Größe frei wählbar – die Display-Auflösung der Geräte ist nicht belegt. Ergebnis: Vorschau und PNG/Design-Dateien."));
         cardTab[&c] = tabPixel;
         for (auto sz : { "128 x 64", "128 x 32", "96 x 64", "64 x 32", "160 x 80", "240 x 128" }) sizeBox.addItem (sz, sizeBox.getNumItems() + 1);
         sizeBox.onChange = [this]
@@ -1213,7 +1438,10 @@ private:
         Korg::writeAtomic (Korg::root().getChildFile ("lab_state.json"), juce::JSON::toString (juce::var (o.release())));
     }
 
-    NanoUi::SegmentBar tabs { juce::StringArray { juce::String::fromUTF8 ("Übersicht"), juce::String::fromUTF8 ("Gerät"), "Firmware", "Analyse", "Installation", "Sicherung", "Doku", "Projekte", "Look", "Pixel-Studio", "Patches" } };
+    NanoUi::SegmentBar tabs { juce::StringArray { "-" } };
+    std::vector<int> tabIds;
+    int current = 0;
+    bool advanced = false;                 // Erweiterte Infos: auch Unbelegtes, Experimentelles, Nicht-Unterstuetztes zeigen
     juce::ComboBox deviceBox;
     std::map<Ui::Card*, int> cardTab;
     std::vector<std::pair<Ui::Card*, KorgUi::FactList*>> factCards;
@@ -1253,6 +1481,24 @@ private:
     juce::Slider durSlider;
     juce::TextEditor labelEdit, patchDesc, patchAuthor;
     juce::Label lookStatus, pixelStatus, patchStatus;
-    KorgUi::FactList lookFacts, patchFacts;
+    KorgUi::FactList lookFacts, patchFacts, functionList;
+    std::vector<KorgUi::FactList::Item> stageItems, lookItems;
+    juce::ToggleButton advancedToggle;
+    juce::OwnedArray<FirmwareRow> fwRows;
+    juce::OwnedArray<Korg::Download> downloads;
+    DownloadPoll poll;
+    juce::HyperlinkButton licenseLink;
+    Ui::Card *korgCard = nullptr, *zipCard = nullptr, *hintCard = nullptr;
+    KorgUi::SimpleList zipList;
+    juce::TextEditor zipPreview;
+public:
+    juce::String testUrlOverride;          // Tests: lokaler Server statt KORG
+    bool testNoAutoOpen = false;
+    FirmwareRow& firmwareRow (int i) { return *fwRows[i]; }
+    bool anyDownloadRunning() const { for (auto* d : downloads) if (d->getState() == Korg::Download::State::running) return true; return false; }
+    void pumpDownloads() { pollDownloads(); }
+    juce::StringArray zipNames() const { juce::StringArray n; for (auto& e : Korg::zipEntries (analysedFile)) n.add (e.name); return n; }
+    juce::String zipPreviewOf (int i) { zipList.select (i); return zipPreview.getText(); }
+private:
     KorgUi::SimpleList themeList, patchList;
 };

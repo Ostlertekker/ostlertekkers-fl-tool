@@ -1,6 +1,8 @@
 #pragma once
 #include <JuceHeader.h>
 #include "BinaryData.h"
+#include <optional>
+#include <map>
 
 // KORG CUSTOM LAB - Kern ohne Oberflaeche: Geraeteprofile, Firmware-Datenbank, Import, Analyse,
 // Vergleich, Projekte, Sicherungen und Protokoll. Alles hier ist testbar und unabhaengig von der UI.
@@ -58,6 +60,14 @@ namespace Korg
         juce::String updateSummary, recoverySummary;
         std::vector<Step> updateSteps;
         std::vector<Doc> docs;
+        std::map<juce::String, juce::String> functions;     // Funktion -> VERIFIED_AND_TESTED / VERIFIED_FORMAT_ONLY / EXPERIMENTAL / UNKNOWN / UNSUPPORTED
+        // In der normalen Oberflaeche nur, was wirklich geht (UNKNOWN und UNSUPPORTED werden ausgeblendet)
+        bool offers (const juce::String& fn) const
+        {
+            auto it = functions.find (fn);
+            return it != functions.end() && (it->second == "VERIFIED_AND_TESTED" || it->second == "VERIFIED_FORMAT_ONLY");
+        }
+        juce::String functionStatus (const juce::String& fn) const { auto it = functions.find (fn); return it == functions.end() ? juce::String ("UNKNOWN") : it->second; }
     };
 
     inline Fact factFrom (const juce::var& v)
@@ -90,6 +100,8 @@ namespace Korg
                 p.updateSteps.push_back ({ s["title"].toString(), s["text"].toString(), s["source"].toString(), s["sourceTitle"].toString(), statusFrom (s["status"].toString()) });
         auto rc = v["recovery"];
         p.recoveryStatus = statusFrom (rc["status"].toString()); p.recoverySummary = rc["summary"].toString();
+        if (auto* fo = v["functions"].getDynamicObject())
+            for (auto& prop : fo->getProperties()) p.functions[prop.name.toString()] = prop.value.toString();
         if (auto* arr = v["docs"].getArray())
             for (auto& d : *arr)
                 p.docs.push_back ({ d["title"].toString(), d["url"].toString(), d["verified"].toString(), p.id, statusFrom (d["status"].toString()) });
@@ -127,7 +139,7 @@ namespace Korg
     }
 
     // ------------------------------------------------------------------ Firmware-Datenbank
-    struct FirmwareInfo { juce::String device, version, date, fileName, source, sha256, format, notes; double sizeKB = 0; Status status = Status::unknown; };
+    struct FirmwareInfo { juce::String device, version, date, fileName, source, sha256, format, notes; double sizeKB = 0; Status status = Status::unknown; juce::String url, license; };
     inline std::vector<FirmwareInfo> parseFirmwareDb (const juce::String& json)
     {
         std::vector<FirmwareInfo> r;
@@ -135,7 +147,8 @@ namespace Korg
         if (auto* arr = v["firmware"].getArray())
             for (auto& f : *arr)
                 r.push_back ({ f["device"].toString(), f["version"].toString(), f["date"].toString(), f["fileName"].toString(), f["source"].toString(),
-                               f["sha256"].toString().toLowerCase(), f["format"].toString(), f["notes"].toString(), (double) f["sizeKB"], statusFrom (f["status"].toString()) });
+                               f["sha256"].toString().toLowerCase(), f["format"].toString(), f["notes"].toString(), (double) f["sizeKB"], statusFrom (f["status"].toString()),
+                               f["url"].toString().startsWith ("https://cdn.korg.com/") ? f["url"].toString() : juce::String(), f["license"].toString() });
         return r;
     }
     inline const std::vector<FirmwareInfo>& firmwareDb()
@@ -276,6 +289,13 @@ namespace Korg
     {
         Analysis a;
         a.fileName = f.getFileName(); a.size = f.getSize();
+        // Datei aus dem Archiv: Originalname (vor dem Pruefsummen-Praefix) zaehlt fuer die Erkennung
+        juce::String matchName = a.fileName, origin;
+        {
+            auto meta = juce::JSON::parse (f.withFileExtension (f.getFileExtension() + ".meta.json").loadFileAsString());
+            if (meta["original"].toString().isNotEmpty()) matchName = meta["original"].toString();
+            origin = meta["source"].toString();
+        }
         juce::MemoryBlock all;
         const juce::int64 maxRead = 64 * 1024 * 1024;
         if (a.size > maxRead || ! f.loadFileAsData (all))
@@ -300,13 +320,16 @@ namespace Korg
         {
             if (fw.sha256.isNotEmpty() && fw.sha256 == a.sha256) { a.match = &fw; a.idStatus = fw.status; a.identification = u8 ("Prüfsumme stimmt mit ") + fw.fileName + " (" + fw.version + ")"; break; }
             const double kb = a.size / 1024.0;
-            if (fw.fileName.equalsIgnoreCase (a.fileName) && std::abs (kb - fw.sizeKB) <= juce::jmax (1.0, fw.sizeKB * 0.01))
+            if (fw.fileName.equalsIgnoreCase (matchName) && std::abs (kb - fw.sizeKB) <= juce::jmax (1.0, fw.sizeKB * 0.01))
             {
                 a.match = &fw;
                 a.idStatus = Status::unknown;
                 a.identification = u8 ("Name und Größe passen zu ") + fw.fileName + " (Version " + fw.version + u8 (") – Prüfsumme ist nicht hinterlegt, daher nicht bestätigt");
             }
         }
+        if (a.match == nullptr && origin.isNotEmpty())
+            for (auto& fw : firmwareDb()) if (fw.url == origin) { a.match = &fw; a.identification = u8 ("Von der offiziellen KORG-Adresse geladen: ") + fw.fileName + " (Version " + fw.version + ")"; }
+        if (a.match != nullptr && origin.isNotEmpty() && origin == a.match->url) a.identification << u8 (" – direkt von KORG geladen");
         if (a.match == nullptr) a.identification = u8 ("Keine Übereinstimmung mit bekannten Dateien");
         else if (device.isNotEmpty() && a.match->device != device)
             a.identification += u8 ("  ⚠ gehört zu einem ANDEREN Gerät (") + (profile (a.match->device) ? profile (a.match->device)->name : a.match->device) + ")";
@@ -396,7 +419,7 @@ namespace Korg
 
     // Importiert eine Datei in Firmware/<GERAET>/. Originale werden nie ueberschrieben (Name enthaelt Pruefsummen-Anfang)
     // und schreibgeschuetzt abgelegt. Gibt eine Fehlermeldung zurueck oder leer.
-    inline juce::String importFirmware (const juce::File& src, const Profile& p, ArchiveItem* out = nullptr)
+    inline juce::String importFirmware (const juce::File& src, const Profile& p, ArchiveItem* out = nullptr, const FirmwareInfo* known = nullptr)
     {
         if (! src.existsAsFile()) return "Datei nicht gefunden";
         if (src.getSize() == 0) return "Datei ist leer";
@@ -413,15 +436,17 @@ namespace Korg
         if (! src.copyFileTo (target)) return "Kopieren fehlgeschlagen";
         if (sha256Of (target) != sha) { target.deleteFile(); return u8 ("Kopie fehlerhaft (Prüfsumme weicht ab)"); }
         target.setReadOnly (true);
-        auto a = analyse (target, p.id);
+        auto a = analyse (src, p.id);           // Originalname zaehlt fuer die Erkennung
         auto meta = std::make_unique<juce::DynamicObject>();
         meta->setProperty ("device", p.id); meta->setProperty ("original", src.getFileName()); meta->setProperty ("sha256", sha);
         meta->setProperty ("imported", juce::Time::getCurrentTime().toISO8601 (true));
-        meta->setProperty ("version", a.match ? a.match->version : juce::String());
+        auto version = known != nullptr ? known->version : a.match ? a.match->version : juce::String();
+        meta->setProperty ("version", version);
+        if (known != nullptr) meta->setProperty ("source", known->url);
         meta->setProperty ("identification", a.identification);
         writeAtomic (target.withFileExtension (target.getFileExtension() + ".meta.json"), juce::JSON::toString (juce::var (meta.release())));
         log ("Firmware importiert: " + src.getFileName() + " -> " + p.id + " sha256 " + sha);
-        if (out) *out = { target, p.id, src.getFileName(), sha, a.match ? a.match->version : juce::String(), juce::Time::getCurrentTime() };
+        if (out) *out = { target, p.id, src.getFileName(), sha, version, juce::Time::getCurrentTime() };
         return {};
     }
 
@@ -460,7 +485,7 @@ namespace Korg
     // ------------------------------------------------------------------ Projekte (ProjectService)
     struct Project
     {
-        juce::String name, device, firmwareVersion, notes;
+        juce::String name, device, firmwareVersion, firmwareSha, firmwareFile, notes;
         juce::StringArray checklist;            // abgehakte Schritte des Installations-Assistenten
         juce::Time created, modified;
         juce::File folder;
@@ -488,6 +513,8 @@ namespace Korg
         }
         auto f = std::make_unique<juce::DynamicObject>();
         f->setProperty ("version", p.firmwareVersion);
+        f->setProperty ("sha256", p.firmwareSha);
+        f->setProperty ("archiveFile", p.firmwareFile);
         f->setProperty ("note", u8 ("Nur Verweis auf eine Version - Firmware-Dateien liegen getrennt im Archiv, nie im Projekt."));
         ok = writeAtomic (p.folder.getChildFile ("firmware_reference.json"), juce::JSON::toString (juce::var (f.release()))) && ok;
         return ok;
@@ -500,7 +527,8 @@ namespace Korg
         p.folder = folder; p.name = v["name"].toString(); p.device = v["device"].toString(); p.notes = v["notes"].toString();
         p.created = juce::Time::fromISO8601 (v["created"].toString()); p.modified = juce::Time::fromISO8601 (v["modified"].toString());
         if (auto* a = v["checklist"].getArray()) for (auto& s : *a) p.checklist.add (s.toString());
-        p.firmwareVersion = juce::JSON::parse (folder.getChildFile ("firmware_reference.json").loadFileAsString())["version"].toString();
+        auto fr = juce::JSON::parse (folder.getChildFile ("firmware_reference.json").loadFileAsString());
+        p.firmwareVersion = fr["version"].toString(); p.firmwareSha = fr["sha256"].toString(); p.firmwareFile = fr["archiveFile"].toString();
         if (profile (p.device) == nullptr) p.device = "esx1_sm";
         return p;
     }
@@ -677,4 +705,150 @@ namespace Korg
         if (okCount) *okCount = good;
         return bad == 0 ? juce::String() : juce::String (bad) + u8 (" Datei(en) fehlen oder sind beschädigt");
     }
+
+    // ------------------------------------------------------------------ Archiv: Datei zu einer Version suchen
+    inline std::optional<ArchiveItem> archived (const Profile& p, const FirmwareInfo& fw)
+    {
+        for (auto& it : archive (p))
+            if (it.version == fw.version && it.original.equalsIgnoreCase (fw.fileName)) return it;
+        return std::nullopt;
+    }
+
+    // ------------------------------------------------------------------ ZIP-Inhalt ansehen (ohne Entpacken)
+    struct ZipView { juce::String name; juce::int64 size = 0; bool safe = true; bool text = false; };
+    inline std::vector<ZipView> zipEntries (const juce::File& f)
+    {
+        std::vector<ZipView> r;
+        juce::ZipFile z (f);
+        for (int i = 0; i < z.getNumEntries() && i < 500; ++i)
+            if (auto* e = z.getEntry (i))
+            {
+                auto n = e->filename.toLowerCase();
+                r.push_back ({ e->filename, e->uncompressedSize, isSafeArchivePath (e->filename),
+                               n.endsWith (".txt") || n.endsWith (".md") || n.endsWith (".htm") || n.endsWith (".html") || n.endsWith (".xml") || n.endsWith (".ini") });
+            }
+        return r;
+    }
+    // Inhalt eines Eintrags als Text (Textdateien) oder Hex (sonst), hoechstens maxBytes
+    inline juce::String zipEntryPreview (const juce::File& f, int index, int maxBytes = 16384)
+    {
+        juce::ZipFile z (f);
+        auto* e = z.getEntry (index);
+        if (e == nullptr) return {};
+        std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (index));
+        if (in == nullptr) return u8 ("Eintrag nicht lesbar");
+        juce::MemoryBlock m; in->readIntoMemoryBlock (m, maxBytes);
+        auto n = e->filename.toLowerCase();
+        bool text = n.endsWith (".txt") || n.endsWith (".md") || n.endsWith (".htm") || n.endsWith (".html") || n.endsWith (".xml") || n.endsWith (".ini");
+        if (text) return juce::String::createStringFromData (m.getData(), (int) m.getSize());
+        juce::String s;
+        s << "Art: " << kindOf (m) << "  -  " << juce::String (e->uncompressedSize) << " Bytes (Anzeige: erste " << juce::String ((int) m.getSize()) << ")\n\n";
+        for (juce::int64 o = 0; o < (juce::int64) m.getSize() && o < 4096; o += 16) s << hexLine (m, o) << "\n";
+        return s;
+    }
+    // Arbeitskopie eines Eintrags anlegen (z. B. PDF-Anleitung zum Oeffnen). Original bleibt unveraendert.
+    inline juce::File extractWorkCopy (const juce::File& f, int index, const juce::String& sha)
+    {
+        juce::ZipFile z (f);
+        auto* e = z.getEntry (index);
+        if (e == nullptr || ! isSafeArchivePath (e->filename) || e->uncompressedSize > 64 * 1024 * 1024) return {};
+        auto base = dir ("Work").getChildFile (safeName (sha.substring (0, 12)));
+        auto dest = base.getChildFile (e->filename);
+        if (! dest.isAChildOf (base)) return {};
+        dest.getParentDirectory().createDirectory();
+        std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (index));
+        if (in == nullptr) return {};
+        dest.deleteFile();
+        { juce::FileOutputStream o (dest); if (! o.openedOk()) return {}; o.writeFromInputStream (*in, -1); }
+        log ("Arbeitskopie: " + e->filename);
+        return dest;
+    }
+
+    // ------------------------------------------------------------------ Direkt-Download (offizielle KORG-Adresse)
+    class Download : private juce::Thread
+    {
+    public:
+        enum class State { idle, running, done, failed, cancelled };
+        Download (const FirmwareInfo& f, const Profile& p, juce::String urlOverride = {})
+            : juce::Thread ("KORG Download"), fw (f), prof (p), url (urlOverride.isNotEmpty() ? urlOverride : f.url) {}
+        ~Download() override { stopThread (8000); }
+        void begin() { state = State::running; progress = 0; startThread(); }
+        void cancel() { signalThreadShouldExit(); }
+        bool waitDone (int ms) { return waitForThreadToExit (ms); }
+        State getState() const { return state.load(); }
+        double& progressRef() { return progressValue; }
+        juce::String message() const { const juce::ScopedLock sl (lock); return msg; }
+        ArchiveItem result() const { const juce::ScopedLock sl (lock); return item; }
+        const FirmwareInfo& firmware() const { return fw; }
+        juce::int64 bytesLoaded() const { return loaded.load(); }
+        bool reported = false;                  // UI hat das Ergebnis schon gemeldet
+    private:
+        void fail (const juce::String& m, State s = State::failed) { { const juce::ScopedLock sl (lock); msg = m; } log ("Download " + fw.fileName + ": " + m); state = s; }
+        void run() override
+        {
+            if (url.isEmpty()) { fail (u8 ("Keine offizielle Download-Adresse bekannt")); return; }
+            auto tmpDir = dir ("Firmware").getChildFile (".downloads").getChildFile (juce::Uuid().toDashedString());
+            tmpDir.createDirectory();
+            auto tmp = tmpDir.getChildFile (safeName (fw.fileName));
+            auto cleanup = [&] { tmpDir.deleteRecursively(); };
+            int status = 0;
+            juce::StringPairArray headers;
+            auto opts = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                            .withConnectionTimeoutMs (20000).withNumRedirectsToFollow (5)
+                            .withStatusCode (&status).withResponseHeaders (&headers);
+            std::unique_ptr<juce::InputStream> in (juce::URL (url).createInputStream (opts));
+            if (threadShouldExit()) { cleanup(); fail ("Abgebrochen", State::cancelled); return; }
+            if (in == nullptr) { cleanup(); fail (u8 ("Keine Verbindung zum KORG-Server (Internet prüfen)")); return; }
+            if (status != 0 && (status < 200 || status >= 300)) { cleanup(); fail ("Server antwortet mit HTTP " + juce::String (status)); return; }
+            const juce::int64 total = in->getTotalLength(), limit = 64 * 1024 * 1024;
+            if (total > limit) { cleanup(); fail (u8 ("Datei größer als 64 MB – abgebrochen")); return; }
+            {
+                juce::FileOutputStream out (tmp);
+                if (! out.openedOk()) { cleanup(); fail ("Speichern nicht möglich"); return; }
+                juce::HeapBlock<char> buf (65536);
+                juce::int64 got = 0;
+                for (;;)
+                {
+                    if (threadShouldExit()) { out.flush(); break; }
+                    auto n = in->read (buf.getData(), 65536);
+                    if (n <= 0) break;
+                    out.write (buf.getData(), (size_t) n);
+                    got += n; loaded = got;
+                    if (got > limit) break;
+                    progressValue = total > 0 ? (double) got / (double) total : -1.0;
+                }
+                out.flush();
+                if (threadShouldExit()) { cleanup(); fail ("Abgebrochen", State::cancelled); return; }
+                if (got > limit) { cleanup(); fail (u8 ("Datei größer als 64 MB – abgebrochen")); return; }
+                if (got == 0) { cleanup(); fail (u8 ("Leere Antwort vom Server")); return; }
+                if (total > 0 && got != total) { cleanup(); fail ("Verbindung abgebrochen (" + juce::String (got) + " von " + juce::String (total) + " Bytes)"); return; }
+            }
+            // Pruefen: ZIP? Groesse wie auf der KORG-Seite?
+            juce::MemoryBlock head; { juce::FileInputStream fi (tmp); fi.readIntoMemoryBlock (head, 8); }
+            if (kindOf (head) != "ZIP-Archiv") { cleanup(); fail (u8 ("Keine ZIP-Datei erhalten – KORG hat vermutlich eine Webseite statt der Datei geliefert")); return; }
+            if (zipEntries (tmp).empty()) { cleanup(); fail (u8 ("ZIP-Datei ist beschädigt oder leer")); return; }
+            const double kb = tmp.getSize() / 1024.0;
+            if (fw.sizeKB > 0 && std::abs (kb - fw.sizeKB) > juce::jmax (2.0, fw.sizeKB * 0.02))
+            { cleanup(); fail (u8 ("Größe passt nicht zur KORG-Angabe (") + juce::String (kb, 1) + " statt " + juce::String (fw.sizeKB, 1) + " KB)"); return; }
+            ArchiveItem it;
+            auto err = importFirmware (tmp, prof, &it, &fw);     // Version ist bekannt: offizielle Adresse dieser Version
+            if (err == "schon im Archiv") { cleanup(); { const juce::ScopedLock sl (lock); msg = u8 ("Schon im Archiv – identische Datei"); if (auto a = archived (prof, fw)) item = *a; } state = State::done; return; }
+            cleanup();
+            if (err.isNotEmpty()) { fail (err); return; }
+            { const juce::ScopedLock sl (lock); item = it; msg = u8 ("Download abgeschlossen – SHA-256 ") + it.sha256.substring (0, 16) + u8 ("…"); }
+            log ("Download fertig: " + fw.fileName + " von " + url);
+            progressValue = 1.0;
+            state = State::done;
+        }
+        FirmwareInfo fw;
+        Profile prof;
+        juce::String url;
+        std::atomic<State> state { State::idle };
+        double progressValue = 0;
+        double& progress = progressValue;
+        std::atomic<juce::int64> loaded { 0 };
+        juce::CriticalSection lock;
+        juce::String msg;
+        ArchiveItem item;
+    };
 }
