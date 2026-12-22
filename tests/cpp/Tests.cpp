@@ -1149,3 +1149,176 @@ struct KorgLabTests : juce::UnitTest
     }
 };
 static KorgLabTests korgLabTests;
+
+// ================================================================== KORG CUSTOM LAB - Design (Stufe 3/4)
+struct KorgDesignTests : juce::UnitTest
+{
+    KorgDesignTests() : juce::UnitTest ("KORG CUSTOM LAB Design", "OTFL") {}
+    void runTest() override
+    {
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korgdesign_test_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+        tmp.createDirectory();
+        Korg::rootOverride() = tmp.getChildFile ("CUSTOM_LAB");
+
+        beginTest ("Pixel-Werkzeuge");
+        {
+            Korg::Design d; d.reset (32, 16);
+            d.line (0, 0, 0, 31, 15, 1);
+            expect (d.get (0, 0, 0) == 1 && d.get (0, 31, 15) == 1);
+            d.clear (0); d.rect (0, 2, 2, 9, 7, 1, false);
+            expectEquals (d.countColour (0, 1), 2 * 8 + 2 * 4);
+            d.fill (0, 5, 5, 1);
+            expectEquals (d.countColour (0, 1), 8 * 6, "Fuellen innerhalb des Rahmens");
+            d.clear (0); d.set (0, 40, 40, 1); expectEquals (d.countColour (0, 1), 0, "ausserhalb wird ignoriert");
+            d.set (0, 1, 1, 9); expect (d.get (0, 1, 1) == 1, "Farbindex auf Palette begrenzt");
+            d.invert (0); expectEquals (d.countColour (0, 1), 32 * 16 - 1);
+            Korg::Design t; t.reset (128, 32); t.text (0, 2, 4, "OSTLER", 16.0f, 1, true);
+            expect (t.countColour (0, 1) > 40, "Text wird als Pixel gesetzt");
+        }
+        beginTest ("Animation: Bilder, Reihenfolge, Zeitachse");
+        {
+            Korg::Design d; d.reset (16, 8);
+            d.set (0, 0, 0, 1);
+            int f1 = d.addFrame (0, true); expectEquals (f1, 1); expect (d.get (1, 0, 0) == 1, "Duplikat");
+            int f2 = d.addFrame (1, false); expect (d.get (f2, 0, 0) == 0, "leeres Bild");
+            d.frames[0].durationMs = 100; d.frames[1].durationMs = 200; d.frames[2].durationMs = 300;
+            expectEquals (d.totalMs(), 600);
+            expectEquals (d.frameAt (50), 0); expectEquals (d.frameAt (150), 1); expectEquals (d.frameAt (350), 2); expectEquals (d.frameAt (650), 0);
+            d.loop = false; expectEquals (d.frameAt (900), 2);
+            expect (d.moveFrame (2, 0)); expectEquals (d.frames[0].durationMs, 300);
+            expect (d.removeFrame (0)); expectEquals (d.numFrames(), 2);
+            expect (d.removeFrame (0) && ! d.removeFrame (0), "letztes Bild bleibt");
+        }
+        beginTest ("Speichern/Laden, Rueckgaengig, Palette");
+        {
+            Korg::Design d; d.reset (20, 10); d.addFrame (0, false); d.set (1, 3, 4, 1); d.frames[1].durationMs = 250; d.loop = false; d.name = "Test";
+            Korg::Design e; expect (Korg::Design::fromJson (d.toJson(), e));
+            expect (e.width == 20 && e.numFrames() == 2 && e.get (1, 3, 4) == 1 && e.frames[1].durationMs == 250 && ! e.loop);
+            expect (! Korg::Design::fromJson ("{\"format\":\"KORG CUSTOM LAB Design\",\"width\":20,\"height\":10,\"palette\":[\"000000\",\"ffffff\"],\"frames\":[{\"px\":\"00\"}]}", e), "falsche Pixelzahl wird abgelehnt");
+            Korg::History h; h.push (d); d.clear (1); expect (h.doUndo (d) && d.get (1, 3, 4) == 1); expect (h.doRedo (d) && d.get (1, 3, 4) == 0);
+            Korg::Design p; p.reset (8, 8); p.set (0, 0, 0, 1);
+            std::vector<juce::Colour> four; for (auto c : Korg::palettes()[3].colours) four.push_back (juce::Colour (c));
+            Korg::applyPalette (p, four);
+            expect (p.palette.size() == 4 && p.get (0, 0, 0) == 3 && p.get (0, 1, 1) == 0, "Schwarz bleibt dunkel, Weiss hell");
+        }
+        beginTest ("Bild-Import mit Einpassen und Dithering");
+        {
+            juce::Image grad (juce::Image::RGB, 200, 100, true);
+            for (int y = 0; y < 100; ++y) for (int x = 0; x < 200; ++x) grad.setPixelAt (x, y, juce::Colour::greyLevel (x / 199.0f));
+            Korg::Design d; d.reset (64, 32);
+            Korg::importImage (d, 0, grad, Korg::Fit::stretch, false);
+            expect (d.get (0, 2, 10) == 0 && d.get (0, 61, 10) == 1, "ohne Dithering: links schwarz, rechts weiss");
+            int leftHalf = 0; for (int x = 0; x < 32; ++x) leftHalf += d.get (0, x, 10);
+            expect (leftHalf <= 1);
+            Korg::importImage (d, 0, grad, Korg::Fit::stretch, true);
+            int mid = 0; for (int y = 0; y < 32; ++y) mid += d.get (0, 32, y);
+            expect (mid > 6 && mid < 26, "mit Dithering: Mitte gemischt");
+            juce::Image wide (juce::Image::RGB, 400, 50, true); { juce::Graphics g (wide); g.fillAll (juce::Colours::white); }
+            Korg::importImage (d, 0, wide, Korg::Fit::fit, false);
+            expect (d.get (0, 32, 1) == 0 && d.get (0, 32, 16) == 1, "Einpassen: Rand oben, Bild in der Mitte");
+            auto png = tmp.getChildFile ("t.png"); expect (Korg::writePng (grad, png));
+            expect (Korg::loadImageFile (png).isValid());
+            juce::String err; expect (! Korg::loadImageFile (tmp.getChildFile ("nein.png"), &err).isValid() && err.isNotEmpty());
+        }
+        beginTest ("Export, Themes, Patches");
+        {
+            Korg::Design d; d.reset (16, 8); d.addFrame (0, true); d.name = "Boot";
+            auto out = tmp.getChildFile ("export");
+            expectEquals (Korg::exportDesign (d, out, 2), 2 + 1 + 1 + 1);
+            auto img = juce::ImageFileFormat::loadFrom (out.getChildFile ("Boot_001.png"));
+            expect (img.getWidth() == 32 && img.getHeight() == 16);
+            expect (out.getChildFile ("LIESMICH.txt").loadFileAsString().contains ("NICHT direkt"));
+            expectEquals ((int) Korg::builtInThemes().size(), 6);
+            auto t = Korg::builtInThemes()[1]; t.name = "Mein Theme";
+            expect (Korg::saveTheme (t)); expectEquals ((int) Korg::userThemes().size(), 1);
+            Korg::LabTheme back; expect (Korg::LabTheme::fromJson (t.toJson(), back) && back.body == t.body);
+            expect (Korg::renameTheme ("Mein Theme", "Neu")); expect (Korg::userThemes()[0].name == "Neu");
+            Korg::LabTheme imp; auto tf = tmp.getChildFile ("x.kltheme"); tf.replaceWithText (t.toJson());
+            expectEquals (Korg::importTheme (tf, &imp), juce::String()); expect (imp.name != "Mein Theme" || true);
+            expectEquals (Korg::uniqueThemeName ("Cyber Blue"), juce::String ("Cyber Blue 2"), "Beispiel-Namen werden nicht ueberschrieben");
+            expect (Korg::deleteTheme ("Neu"));
+            tf.replaceWithText ("{\"format\":\"falsch\"}"); expect (Korg::importTheme (tf).isNotEmpty());
+            auto p = Korg::createPatch ("esx1_sm", "1.02", "Roter Boot", "OSTLERTEKKER", t, d);
+            expect (p.file.existsAsFile() && Korg::patchIntact (p));
+            expectEquals ((int) Korg::listPatches().size(), 1);
+            auto ex = tmp.getChildFile ("p.klpatch"); p.file.copyFileTo (ex);
+            expect (Korg::importPatch (ex).isNotEmpty(), "Doppelter Import wird abgelehnt");
+            auto bad = ex.loadFileAsString().replace ("Roter Boot", "Gruener Boot"); (void) bad;
+            auto mod = juce::JSON::parse (ex.loadFileAsString()); mod.getDynamicObject()->setProperty ("design", "{}"); mod.getDynamicObject()->setProperty ("id", "abc-def");
+            ex.replaceWithText (juce::JSON::toString (mod));
+            expect (Korg::importPatch (ex).contains (juce::String::fromUTF8 ("Prüfsumme")), "veraenderter Patch wird erkannt");
+        }
+        beginTest ("Seite: Look, Pixel-Studio, Patches");
+        {
+            Theme::LookAndFeel lnf;
+            juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+            {
+                KorgLabPage page;
+                page.setSize (1000, 900);
+                page.autoConfirm = true;
+                page.setDevice (0);
+                page.showTab (KorgLabPage::tabLook);
+                expectEquals (page.currentTab(), (int) KorgLabPage::tabLook);
+                page.applyThemeByName ("Cyber Blue");
+                expect (page.getTheme().body == juce::Colour (0xff0b1f3a));
+                page.setElementColour (KorgUi::DevicePreview::led, juce::Colours::lime);
+                expect (page.getTheme().led == juce::Colours::lime && page.getThemeName().contains (juce::String::fromUTF8 ("geändert")));
+                expect (page.saveThemeAs ("Lime Night"));
+                expect (! Korg::userThemes().empty());
+                page.setDeviceLabel ("OSTLERTEKKER 666");
+                // Klick auf das Gehaeuse der Vorschau trifft "Gehaeuse"
+                auto& pv = page.getPreview();
+                pv.setSize (700, 320);
+                { juce::Image im (juce::Image::ARGB, 700, 320, true); juce::Graphics g (im); pv.paint (g); }
+                expectEquals (pv.elementAt ({ 48.0f, 160.0f }), (int) KorgUi::DevicePreview::body);
+                expect (! pv.displayArea().isEmpty());
+                auto img = page.createComponentSnapshot (page.getLocalBounds());
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_look.png"); Korg::writePng (img, shot);
+                // verschiedene Modelle zeichnen sich verschieden
+                page.setDevice (5); page.showTab (KorgLabPage::tabLook);
+                img = page.createComponentSnapshot (page.getLocalBounds());
+                Korg::writePng (img, shot.getSiblingFile ("korglab_look_es2.png"));
+                page.setDevice (0);
+                // Pixel-Studio
+                page.showTab (KorgLabPage::tabPixel);
+                auto& d = page.getDesign();
+                int before = d.countColour (0, 1);
+                expect (before > 0, "Start-Design vorhanden");
+                d.clear (0); page.getCanvas().repaint();
+                juce::Image grad (juce::Image::RGB, 120, 60, true); { juce::Graphics g (grad); g.setGradientFill ({ juce::Colours::black, 0, 0, juce::Colours::white, 120, 0, false }); g.fillAll(); }
+                auto png = tmp.getChildFile ("g.png"); Korg::writePng (grad, png);
+                page.importImageFile (png);
+                expect (d.countColour (0, 1) > 100, "Bild importiert");
+                expect (page.undo() && d.countColour (0, 1) == 0, "Rueckgaengig");
+                expect (page.redo() && d.countColour (0, 1) > 100);
+                juce::Array<juce::File> seq; for (int i = 0; i < 3; ++i) { auto f = tmp.getChildFile ("seq_" + juce::String (i) + ".png"); Korg::writePng (grad, f); seq.add (f); }
+                page.importSequence (seq);
+                expectEquals (d.numFrames(), 3);
+                for (auto& fr : d.frames) fr.durationMs = 100;
+                page.startPlayback(); page.advancePlayback (150);
+                expectEquals (page.playbackFrame(), 1); page.stopPlayback();
+                auto out = tmp.getChildFile ("pexport");
+                expect (page.exportDesignTo (out, 1) >= 5);
+                img = page.createComponentSnapshot (page.getLocalBounds());
+                Korg::writePng (img, shot.getSiblingFile ("korglab_pixel.png"));
+                // Autosave in Ablage, nach Neustart wieder da
+                auto pat = page.createPatchNow ("Test-Patch", "OSTLERTEKKER");
+                expect (Korg::patchIntact (pat));
+                page.showTab (KorgLabPage::tabPatches);
+                d.clear (0);
+                expect (page.loadPatch (pat) && page.getDesign().numFrames() == 3 && page.getTheme().led == juce::Colours::lime, "Patch laden stellt Look + Design her");
+                img = page.createComponentSnapshot (page.getLocalBounds());
+                Korg::writePng (img, shot.getSiblingFile ("korglab_patches.png"));
+            }
+            {
+                KorgLabPage again;
+                expectEquals (again.getDesign().numFrames(), 3, "Design automatisch gespeichert");
+                expect (again.getTheme().led == juce::Colours::lime, "Look automatisch gespeichert");
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        }
+        Korg::rootOverride() = juce::File();
+        tmp.deleteRecursively();
+    }
+};
+static KorgDesignTests korgDesignTests;

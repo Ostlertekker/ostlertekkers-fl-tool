@@ -2,6 +2,23 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.46 – KORG CUSTOM LAB: Look, Pixel-Studio, Patches (Stufe 3 + 4)
+- **Look (Visual Customizer):** eigene schematische Vorschau je Modell (ESX-1/EMX-1 mit SmartMedia, SD-Varianten mit SD-Schacht,
+  electribe/electribe sampler mit Touchpad und 2×8 Pads). Klick auf Gehäuse, Bedienfeld, Display, LEDs, Regler oder Beschriftung
+  ändert die Farbe; eigene Beschriftung; Vorher/Nachher; Original wiederherstellen; Vorschau als PNG. Das Display zeigt dein Pixel-Design.
+- **Theme-Manager:** 6 Beispiele (Classic Electribe, Cyber Blue, Dark Red, Vintage Green, Purple Night, Industrial Black) plus eigene –
+  anlegen, duplizieren, umbenennen, löschen, importieren, exportieren (.kltheme).
+- **Pixel-Studio (Startbildschirm, Grafik-Editor, Animation):** Stift, Radierer, Füllen, Linie, Rechteck, Fläche, Text;
+  Paletten (Mono, Rot-LED, Blau-LCD, Graustufen, OstlerTekker 8, 16 Farben) mit eigenen Farben; Rückgängig/Wiederholen;
+  Bild-Import (PNG/BMP/JPEG, GIF nur erstes Bild) mit Einpassen/Füllen/Strecken und Dithering; PNG-Folge als Animation;
+  Bilder hinzufügen/duplizieren/löschen/verschieben, Dauer je Bild, Schleife, Zwiebelhaut, Abspielen (auch im Look-Display);
+  Export als PNG je Bild, Sprite-Sheet, .kldesign und LIESMICH. Alles wird automatisch im Projekt gespeichert.
+- **Patch-Manager (nur visuell):** Look + Design als .klpatch mit SHA-256, Ziel-Gerät, Beschreibung, Autor, Kompatibilität,
+  Verifizierung, Umkehrbarkeit; laden, prüfen, exportieren, importieren (veränderte Patches werden erkannt), löschen.
+- Ehrlich gekennzeichnet: Für keine Electribe ist ein Grafikformat der Firmware belegt. Alles ist Vorschau/Export – kein Geräte-Export.
+- Getestet (automatisch): Werkzeuge, Animation/Zeitachse, Speichern/Laden, Rückgängig, Paletten, Bild-Import mit Dithering,
+  Export, Themes, Patches inkl. Manipulation, Seite inkl. Autosave nach Neustart. Nicht auf echter Hardware.
+
 ## 2.0.45 – KORG CUSTOM LAB (Stufe 1, 2, 5, 6)
 Neuer Bereich in der Seitenleiste unter „Über FL“. Unabhängiges Tool, kein KORG-Produkt.
 - **Sechs getrennte Geräteprofile** (eigene JSON-Datei je Gerät): ESX-1, ESX-1SD, EMX-1, EMX-1SD, electribe (E2),

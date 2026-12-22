@@ -5,6 +5,9 @@
 #include "Ui.h"
 #include "NanoWidgets.h"
 #include "KorgCore.h"
+#include "KorgDesign.h"
+#include "KorgDesignUi.h"
+#include <optional>
 
 // KORG CUSTOM LAB - Seite im FL Tool (gleicher Aufbau wie die uebrigen Seiten: Titel, Reiter, Karten).
 // Stufe 1/2/5/6: Geraete, Firmware-Zentrum, Analyse, Installations-Assistent, Sicherung/Recovery, Doku, Projekte.
@@ -154,18 +157,20 @@ public:
         addAndMakeVisible (tabs);
         addAndMakeVisible (deviceBox);
         loadState();
-        buildOverview(); buildDevice(); buildFirmware(); buildAnalysis(); buildInstall(); buildBackup(); buildDocs(); buildProjects();
+        buildOverview(); buildDevice(); buildFirmware(); buildAnalysis(); buildInstall(); buildBackup(); buildDocs(); buildProjects(); buildLook(); buildPixel(); buildPatches();
+        loadLook();
         deviceBox.setSelectedItemIndex (deviceIndex, juce::dontSendNotification);
         refreshAll();
         showTab (tabOverview);
     }
-    ~KorgLabPage() override { if (project.valid()) Korg::saveProject (project); }
+    ~KorgLabPage() override { stopPlayback(); saveLook(); if (project.valid()) Korg::saveProject (project); }
 
-    enum { tabOverview, tabDevice, tabFirmware, tabAnalysis, tabInstall, tabBackup, tabDocs, tabProjects };
+    enum { tabOverview, tabDevice, tabFirmware, tabAnalysis, tabInstall, tabBackup, tabDocs, tabProjects, tabLook, tabPixel, tabPatches };
     void showTab (int t)
     {
         tabs.setSelected (t, false);
         for (auto& [card, tab] : cardTab) card->setVisible (tab == t);
+        if (t != tabPixel) stopPlayback();
         refreshAll();
         relayout();
     }
@@ -243,9 +248,11 @@ public:
     void openProject (const Korg::Project& p)
     {
         if (project.valid()) Korg::saveProject (project);
+        saveLook();
         project = p;
         for (int i = 0; i < (int) Korg::profiles().size(); ++i) if (Korg::profiles()[(size_t) i].id == p.device) deviceIndex = i;
         deviceBox.setSelectedItemIndex (deviceIndex, juce::dontSendNotification);
+        loadLook();
         saveState(); refreshAll(); relayout();
     }
     void toggleStep (int i)
@@ -260,6 +267,92 @@ public:
     juce::String overviewText() const { juce::String s; for (auto& it : overviewList.getItems()) s << it.heading << ": " << it.text << "\n"; return s; }
     const KorgUi::FactList& installList() const { return installSteps; }
     const KorgUi::FactList& docsList() const { return docsFacts; }
+    Korg::Design& getDesign() { return design; }
+    Korg::LabTheme& getTheme() { return theme; }
+    KorgUi::PixelCanvas& getCanvas() { return canvas; }
+    KorgUi::DevicePreview& getPreview() { return preview; }
+    juce::String getThemeName() const { return themeName; }
+    void setDeviceLabel (const juce::String& t) { labelEdit.setText (t, juce::dontSendNotification); deviceLabel = t; lookChanged(); }
+    void applyThemeByName (const juce::String& n)
+    {
+        for (auto& t : allThemes()) if (t.name == n) { theme = t.builtIn && t.name == juce::String::fromUTF8 ("Classic Electribe") ? Korg::originalTheme (device().id) : t; themeName = t.name; break; }
+        lookChanged();
+    }
+    void setElementColour (int element, juce::Colour c)
+    {
+        juce::Colour* targets[] = { &theme.body, &theme.panel, &theme.display, &theme.led, &theme.knob, &theme.label };
+        if (element < 0 || element >= KorgUi::DevicePreview::numElements) return;
+        *targets[element] = c;
+        if (element == KorgUi::DevicePreview::display) theme.displayText = c.contrasting (0.8f);
+        if (! themeName.endsWith (de (" (geändert)"))) themeName << de (" (geändert)");
+        lookChanged();
+    }
+    bool saveThemeAs (const juce::String& n)
+    {
+        auto t = theme; t.name = Korg::uniqueThemeName (n); t.builtIn = false;
+        if (! Korg::saveTheme (t)) return false;
+        theme = t; themeName = t.name; lookChanged(); return true;
+    }
+    void importImageFile (const juce::File& f)
+    {
+        juce::String err;
+        auto img = Korg::loadImageFile (f, &err);
+        if (! img.isValid()) { pixelMessage (err); return; }
+        history.push (design);
+        Korg::importImage (design, canvas.frame, img, (Korg::Fit) juce::jmax (0, fitBox.getSelectedItemIndex()), ditherToggle.getToggleState());
+        pixelMessage (de ("Bild importiert: ") + f.getFileName() + (f.hasFileExtension ("gif") ? de (" (bei GIF nur das erste Bild)") : juce::String()));
+        designChanged();
+    }
+    void importSequence (const juce::Array<juce::File>& files)
+    {
+        auto sorted = files; struct Cmp { static int compareElements (const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural (b.getFileName()); } } cmp;
+        sorted.sort (cmp);
+        history.push (design);
+        int n = 0;
+        for (auto& f : sorted)
+        {
+            if (design.numFrames() >= 256) break;
+            auto img = Korg::loadImageFile (f);
+            if (! img.isValid()) continue;
+            int at = n == 0 ? canvas.frame : design.addFrame (canvas.frame, false);
+            canvas.frame = at;
+            Korg::importImage (design, at, img, (Korg::Fit) juce::jmax (0, fitBox.getSelectedItemIndex()), ditherToggle.getToggleState());
+            ++n;
+        }
+        pixelMessage (juce::String (n) + de (" Bild(er) als Animation importiert"));
+        designChanged();
+    }
+    int exportDesignTo (const juce::File& folder, int scale) { int n = Korg::exportDesign (design, folder, scale); pixelMessage (juce::String (n) + de (" Datei(en) exportiert nach ") + folder.getFullPathName()); return n; }
+    Korg::Patch createPatchNow (const juce::String& desc, const juce::String& author)
+    {
+        auto p = Korg::createPatch (device().id, project.firmwareVersion, desc, author, theme, design);
+        patchStatus.setText (de ("Patch angelegt: ") + p.id.substring (0, 8), juce::dontSendNotification);
+        refreshPatches(); relayout();
+        return p;
+    }
+    bool loadPatch (const Korg::Patch& p)
+    {
+        Korg::LabTheme t; Korg::Design d;
+        if (! Korg::patchIntact (p) || ! Korg::LabTheme::fromJson (p.themeJson, t) || ! Korg::Design::fromJson (p.designJson, d)) return false;
+        history.push (design);
+        theme = t; themeName = t.name; design = d; canvas.frame = 0;
+        for (int i = 0; i < (int) Korg::profiles().size(); ++i) if (Korg::profiles()[(size_t) i].id == p.device) setDevice (i);
+        lookChanged(); designChanged();
+        return true;
+    }
+    bool undo() { if (! history.doUndo (design)) return false; canvas.frame = juce::jmin (canvas.frame, design.numFrames() - 1); designChanged(); return true; }
+    bool redo() { if (! history.doRedo (design)) return false; canvas.frame = juce::jmin (canvas.frame, design.numFrames() - 1); designChanged(); return true; }
+    void startPlayback() { playMs = 0; player.owner = this; player.startTimerHz (30); }
+    void stopPlayback() { player.stopTimer(); strip.playing = -1; preview.designFrame = canvas.frame; strip.repaint(); preview.repaint(); }
+    bool isPlaying() const { return player.isTimerRunning(); }
+    void advancePlayback (int ms)
+    {
+        playMs += ms;
+        int f = design.frameAt (playMs);
+        strip.playing = f; preview.designFrame = f; strip.repaint(); preview.repaint(); canvasPlay = f;
+        if (! design.loop && playMs >= design.totalMs()) stopPlayback();
+    }
+    int playbackFrame() const { return canvasPlay; }
     void setDocSearch (const juce::String& s) { docSearch.setText (s, juce::dontSendNotification); refreshDocs(); relayout(); }
     bool installPrepAllowed() const { return device().updateStatus == Korg::Status::verifiedOfficial && ! Korg::firmwareFor (device().id).empty(); }
     juce::String getLastMessage() const { return lastMessage; }
@@ -267,7 +360,7 @@ public:
     void resized() override
     {
         deviceBox.setBounds (getWidth() - 22 - 300, 24, 300, 30);
-        tabs.setBounds (36, 84, juce::jmin (820, getWidth() - 58), 32);
+        tabs.setBounds (36, 84, juce::jmin (900, getWidth() - 58), 32);
         Ui::Page::resized();
         relayout();
     }
@@ -379,9 +472,10 @@ private:
         auto& st = factCard ("Ausbaustand", de ("Was in dieser Version fertig ist – und was noch nicht."), stageList, tabOverview);
         juce::ignoreUnused (st);
         stageList.setItems ({
-            { "Fertig", de ("Geräteprofile, Firmware-Zentrum mit Archiv und SHA-256, Analyse mit Hex-Ansicht und Dateivergleich, Installations-Assistent je Gerät, Sicherungen mit Prüfung, Dokumentation, Projekte."), {}, {}, Korg::Status::verifiedOfficial, false },
-            { de ("Noch nicht eingebaut"), de ("Visual Customizer, Startbildschirm-Designer, Animation Studio, Grafik-Editor, Theme-Manager und Patch-Manager folgen in den nächsten Stufen. "
-                                               "Für keine Electribe ist ein Firmware-Grafikformat belegt – Designs werden dann als Vorschau/Export gekennzeichnet, nicht als Geräte-Mod."), {}, {}, Korg::Status::unknown, false } });
+            { "Fertig", de ("Geräteprofile, Firmware-Zentrum mit Archiv und SHA-256, Analyse mit Hex-Ansicht und Dateivergleich, Installations-Assistent je Gerät, Sicherungen mit Prüfung, Dokumentation, Projekte, "
+                            "Look (Geräte-Vorschau je Modell + Theme-Manager), Pixel-Studio (Startbildschirm, Grafik-Editor, Animation) und visuelle Patches."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("Wichtig"), de ("Für keine Electribe ist ein Grafikformat der Firmware belegt. Designs, Themes und Patches sind virtuelle Vorschauen und Export-Dateien (PNG, JSON) – "
+                                  "sie lassen sich nicht direkt auf ein Gerät installieren. Geräte-Export bleibt gesperrt, bis ein Format belegt ist."), {}, {}, Korg::Status::unsupported, false } });
     }
     void refreshOverview()
     {
@@ -720,9 +814,384 @@ private:
         projectList.setRows (a, b);
     }
 
+
+    // ================================================ LOOK: Visual Customizer + Theme-Manager
+    std::vector<Korg::LabTheme> allThemes() const
+    {
+        auto r = Korg::builtInThemes();
+        for (auto& t : Korg::userThemes()) r.push_back (t);
+        return r;
+    }
+    void buildLook()
+    {
+        auto& c = form.section ("Visual Customizer", de ("Schematische Vorschau je Modell. Klick auf ein Element ändert seine Farbe. Am echten Gerät ändert sich nichts."));
+        cardTab[&c] = tabLook;
+        preview.onElementClicked = [this] (int e) { pickColour (e); };
+        c.addCustom (&preview, 320);
+        c.addCustom (buttonRow ({ button ("Vorher / Nachher", [this] { showOriginal = ! showOriginal; refreshLook(); }),
+                                  button ("Original wiederherstellen", [this] { applyThemeByName (juce::String::fromUTF8 ("Classic Electribe")); }),
+                                  button ("Vorschau als PNG …", [this]
+                                  {
+                                      chooser = std::make_unique<juce::FileChooser> (de ("Vorschau speichern"), juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (Korg::safeName (device().name) + "_Look.png"), "*.png");
+                                      chooser->launchAsync (juce::FileBrowserComponent::saveMode, [this] (const juce::FileChooser& fc)
+                                      {
+                                          if (fc.getResult() == juce::File()) return;
+                                          Korg::writePng (preview.createComponentSnapshot (preview.getLocalBounds(), true, 2.0f), fc.getResult().withFileExtension ("png"));
+                                      });
+                                  }) }), 50);
+        labelEdit.setTextToShowWhenEmpty (de ("Eigene Beschriftung (leer = Modellname)"), Theme::dim);
+        labelEdit.onTextChange = [this] { deviceLabel = labelEdit.getText().substring (0, 40); lookChanged(); };
+        labelEdit.setSize (300, 28);
+        c.add (de ("Beschriftung"), de ("Text auf der Vorschau"), &labelEdit, 300);
+        factCard ("Was ist das?", de ("Vier Stufen – das Lab zeigt immer, welche gilt."), lookFacts, tabLook);
+        lookFacts.setItems ({
+            { "1. Virtuelle Vorschau", de ("Alles in diesem Reiter: Farben, Beschriftung, Display-Inhalt."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("2. Export-Ressource"), de ("PNG-Bilder, Theme- und Design-Dateien zum Teilen oder Weiterverwenden."), {}, {}, Korg::Status::verifiedOfficial, false },
+            { de ("3. Hardware-kompatibel (verifiziert)"), de ("Gibt es für keine Electribe – kein Grafikformat der Firmware ist belegt."), {}, {}, Korg::Status::unsupported },
+            { "4. Experimentell", de ("Community-Firmware wie NewTribe-SX (ESX-1) hat eigene Werkzeuge. Das Lab erzeugt dafür keine Dateien."), "https://github.com/vxdy/NewTribe-SX", "NewTribe-SX (GitHub)", Korg::Status::experimental } });
+        auto& t = form.section ("Themes", de ("Beispiel-Themes und eigene. Gespeichert als .kltheme in CUSTOM_LAB/Themes – portabel."));
+        cardTab[&t] = tabLook;
+        themeList.onDouble = [this] (int r) { auto ts = allThemes(); if (r >= 0 && r < (int) ts.size()) applyThemeByName (ts[(size_t) r].name); };
+        t.addCustom (&themeList, 190);
+        t.addCustom (buttonRow ({ button ("Anwenden", [this] { auto ts = allThemes(); int r = themeList.selected(); if (r >= 0 && r < (int) ts.size()) applyThemeByName (ts[(size_t) r].name); }, true),
+                                  button ("Als neues Theme …", [this] { ask (de ("Theme speichern"), themeName.upToFirstOccurrenceOf (de (" (geändert)"), false, false) + de (" eigene"), [this] (juce::String n) { if (n.isNotEmpty()) saveThemeAs (n); }); }),
+                                  button ("Duplizieren", [this]
+                                  {
+                                      auto ts = allThemes(); int r = themeList.selected();
+                                      if (r < 0 || r >= (int) ts.size()) return;
+                                      auto x = ts[(size_t) r];
+                                      if (x.name == juce::String::fromUTF8 ("Classic Electribe")) x = Korg::originalTheme (device().id);
+                                      x.name = Korg::uniqueThemeName (x.name + " Kopie"); x.builtIn = false; Korg::saveTheme (x); refreshLook();
+                                  }),
+                                  button ("Umbenennen …", [this]
+                                  {
+                                      auto ts = allThemes(); int r = themeList.selected();
+                                      if (r < 0 || r >= (int) ts.size() || ts[(size_t) r].builtIn) { lookMessage (de ("Beispiel-Themes lassen sich nicht umbenennen – erst duplizieren.")); return; }
+                                      auto old = ts[(size_t) r].name;
+                                      ask (de ("Umbenennen"), old, [this, old] (juce::String n) { if (n.isNotEmpty()) Korg::renameTheme (old, n); refreshLook(); });
+                                  }) }), 50);
+        t.addCustom (buttonRow ({ button ("Löschen …", [this]
+                                  {
+                                      auto ts = allThemes(); int r = themeList.selected();
+                                      if (r < 0 || r >= (int) ts.size() || ts[(size_t) r].builtIn) { lookMessage (de ("Beispiel-Themes lassen sich nicht löschen.")); return; }
+                                      auto n = ts[(size_t) r].name;
+                                      confirm (de ("Theme löschen"), n + de (" kommt in den Papierkorb."), [this, n] { Korg::deleteTheme (n); refreshLook(); });
+                                  }),
+                                  button ("Importieren …", [this] { chooseFile (de ("Theme importieren"), "*.kltheme;*.json", [this] (juce::File f) { Korg::LabTheme x; auto e = Korg::importTheme (f, &x); lookMessage (e.isEmpty() ? de ("Importiert: ") + x.name : e); refreshLook(); }); }),
+                                  button ("Exportieren …", [this]
+                                  {
+                                      auto x = theme; x.name = themeName.upToFirstOccurrenceOf (de (" (geändert)"), false, false);
+                                      chooser = std::make_unique<juce::FileChooser> (de ("Theme exportieren"), juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (Korg::safeName (x.name) + ".kltheme"), "*.kltheme");
+                                      chooser->launchAsync (juce::FileBrowserComponent::saveMode, [x] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) Korg::writeAtomic (fc.getResult().withFileExtension ("kltheme"), x.toJson()); });
+                                  }) }), 50);
+        Ui::caption (lookStatus, 12.0f);
+        t.addCustom (&lookStatus, 40);
+    }
+    void pickColour (int element)
+    {
+        if (showOriginal) { lookMessage (de ("In der Vorher-Ansicht wird nichts geändert.")); return; }
+        juce::Colour cur[] = { theme.body, theme.panel, theme.display, theme.led, theme.knob, theme.label };
+        auto* sel = new juce::ColourSelector (juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders | juce::ColourSelector::showColourAtTop);
+        sel->setName (de (KorgUi::DevicePreview::elementName (element)));
+        sel->setCurrentColour (cur[juce::jlimit (0, 5, element)]);
+        sel->setSize (300, 380);
+        struct L : juce::ChangeListener { KorgLabPage* o; int e; void changeListenerCallback (juce::ChangeBroadcaster* b) override { o->setElementColour (e, static_cast<juce::ColourSelector*> (b)->getCurrentColour()); } };
+        auto* l = new L(); l->o = this; l->e = element;
+        sel->addChangeListener (l);
+        struct Owner : juce::Component { std::unique_ptr<L> l; std::unique_ptr<juce::ColourSelector> s; void resized() override { s->setBounds (getLocalBounds()); } };
+        auto* own = new Owner(); own->l.reset (l); own->s.reset (sel); own->addAndMakeVisible (sel); own->setSize (300, 380);
+        auto area = preview.getScreenBounds();
+        juce::CallOutBox::launchAsynchronously (std::unique_ptr<juce::Component> (own), area, nullptr);
+    }
+    void lookMessage (const juce::String& m) { lookStatus.setText (m, juce::dontSendNotification); }
+    void lookChanged() { saveLook(); refreshLook(); }
+    void refreshLook()
+    {
+        preview.device = device().id;
+        preview.theme = showOriginal ? Korg::originalTheme (device().id) : theme;
+        preview.customLabel = showOriginal ? juce::String() : deviceLabel;
+        preview.design = showOriginal ? nullptr : &design;
+        if (! isPlaying()) preview.designFrame = canvas.frame;
+        preview.repaint();
+        juce::StringArray a, b;
+        for (auto& t : allThemes()) { a.add ((t.name == themeName.upToFirstOccurrenceOf (de (" (geändert)"), false, false) ? Korg::u8 ("● ") : juce::String()) + t.name); b.add (t.builtIn ? de ("Beispiel") : de ("Eigenes")); }
+        themeList.setRows (a, b);
+        if (lookStatus.getText().isEmpty() || lookStatus.getText().startsWith (de ("Aktiv")))
+            lookMessage (de ("Aktiv: ") + themeName + (showOriginal ? de ("  ·  Ansicht: VORHER (Original)") : de ("  ·  Ansicht: NACHHER")));
+    }
+
+    // ================================================ PIXEL-STUDIO: Startbildschirm, Grafik, Animation
+    void buildPixel()
+    {
+        auto& c = form.section ("Startbildschirm & Grafik", de ("Größe frei wählbar – die echte Auflösung der Geräte-Displays ist nicht belegt. Nur Vorschau und Export."));
+        cardTab[&c] = tabPixel;
+        for (auto sz : { "128 x 64", "128 x 32", "96 x 64", "64 x 32", "160 x 80", "240 x 128" }) sizeBox.addItem (sz, sizeBox.getNumItems() + 1);
+        sizeBox.onChange = [this]
+        {
+            auto t = juce::StringArray::fromTokens (sizeBox.getText(), "x", "");
+            int w = t[0].trim().getIntValue(), h = t[1].trim().getIntValue();
+            if (w == design.width && h == design.height) return;
+            confirm (de ("Größe ändern"), de ("Alle Bilder werden geleert. Rückgängig ist möglich."), [this, w, h]
+            {
+                history.push (design);
+                auto keepPal = design.palette; design.reset (w, h); design.palette = keepPal; canvas.frame = 0; designChanged();
+            });
+        };
+        sizeBox.setSize (160, 28);
+        c.add (de ("Größe (Pixel)"), de ("frei gewählt, nicht geräte-belegt"), &sizeBox, 160);
+        for (auto& pl : Korg::palettes()) paletteBox.addItem (Korg::u8 (pl.name), paletteBox.getNumItems() + 1);
+        paletteBox.onChange = [this]
+        {
+            int i = paletteBox.getSelectedItemIndex();
+            if (i < 0) return;
+            history.push (design);
+            std::vector<juce::Colour> pal; for (auto c2 : Korg::palettes()[(size_t) i].colours) pal.push_back (juce::Colour (c2));
+            Korg::applyPalette (design, pal);
+            paletteBar.selected = juce::jmin (paletteBar.selected, (int) pal.size() - 1); canvas.colour = (uint8_t) paletteBar.selected;
+            designChanged();
+        };
+        paletteBox.setSize (220, 28);
+        c.add ("Palette", de ("Doppelklick auf ein Farbfeld: Farbe ändern"), &paletteBox, 220);
+        toolBar.onChange = [this] (int t) { canvas.tool = t; };
+        c.addCustom (&toolBar, 52);
+        canvas.design = &design; canvas.history = &history;
+        canvas.onChange = [this] { designChanged (false); };
+        canvas.onTextRequest = [this] (juce::Point<int> pt)
+        {
+            ask (de ("Text einfügen"), "OSTLERTEKKER", [this, pt] (juce::String txt)
+            {
+                if (txt.isEmpty()) return;
+                history.push (design);
+                design.text (canvas.frame, pt.x, pt.y, txt, (float) juce::jmax (8, design.height / 4), canvas.colour, true);
+                designChanged();
+            });
+        };
+        c.addCustom (&canvas, 380);
+        paletteBar.design = &design;
+        paletteBar.onSelect = [this] (int i) { canvas.colour = (uint8_t) i; };
+        paletteBar.onEdit = [this] (int i)
+        {
+            auto* sel = new juce::ColourSelector (juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders | juce::ColourSelector::showColourAtTop);
+            sel->setCurrentColour (design.palette[(size_t) i]); sel->setSize (300, 360);
+            struct L : juce::ChangeListener { KorgLabPage* o; int i; void changeListenerCallback (juce::ChangeBroadcaster* b) override
+                { o->design.palette[(size_t) i] = static_cast<juce::ColourSelector*> (b)->getCurrentColour().withAlpha (1.0f); o->designChanged(); } };
+            auto* l = new L(); l->o = this; l->i = i; sel->addChangeListener (l);
+            struct Owner : juce::Component { std::unique_ptr<L> l; std::unique_ptr<juce::ColourSelector> s; void resized() override { s->setBounds (getLocalBounds()); } };
+            auto* own = new Owner(); own->l.reset (l); own->s.reset (sel); own->addAndMakeVisible (sel); own->setSize (300, 360);
+            juce::CallOutBox::launchAsynchronously (std::unique_ptr<juce::Component> (own), paletteBar.getScreenBounds(), nullptr);
+        };
+        c.addCustom (&paletteBar, 40);
+        c.addCustom (buttonRow ({ button ("Rückgängig", [this] { undo(); }), button ("Wiederholen", [this] { redo(); }),
+                                  button ("Bild leeren", [this] { history.push (design); design.clear (canvas.frame); designChanged(); }),
+                                  button ("Invertieren", [this] { history.push (design); design.invert (canvas.frame); designChanged(); }) }), 50);
+
+        auto& im = form.section ("Bild importieren", de ("PNG, BMP, JPEG oder GIF (nur erstes Bild). Wird auf Größe und Palette umgerechnet."));
+        cardTab[&im] = tabPixel;
+        for (auto f : { "Einpassen (Rand)", "Füllen (Zuschnitt)", "Strecken" }) fitBox.addItem (Korg::u8 (f), fitBox.getNumItems() + 1);
+        fitBox.setSelectedItemIndex (0, juce::dontSendNotification); fitBox.setSize (200, 28);
+        im.add (de ("Anpassen"), {}, &fitBox, 200);
+        ditherToggle.setToggleState (true, juce::dontSendNotification);
+        im.add ("Dithering", de ("Feine Verläufe mit wenigen Farben (Floyd-Steinberg)"), &ditherToggle, 60);
+        im.addCustom (buttonRow ({ button ("Bild importieren …", [this] { chooseFile (de ("Bild importieren"), "*.png;*.bmp;*.gif;*.jpg;*.jpeg", [this] (juce::File f) { importImageFile (f); }); }, true),
+                                   button ("PNG-Folge als Animation …", [this]
+                                   {
+                                       chooser = std::make_unique<juce::FileChooser> (de ("Bilder wählen"), juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.png;*.bmp;*.gif;*.jpg");
+                                       chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                                                             [this] (const juce::FileChooser& fc) { if (! fc.getResults().isEmpty()) importSequence (fc.getResults()); });
+                                   }) }), 50);
+
+        auto& an = form.section ("Animation", de ("Bilder anlegen, sortieren, Dauer je Bild, Schleife. Anzeige auch im Display der Look-Vorschau."));
+        cardTab[&an] = tabPixel;
+        strip.design = &design;
+        strip.onSelect = [this] (int i) { stopPlayback(); canvas.frame = i; refreshPixel(); };
+        an.addCustom (&strip, 100);
+        an.addCustom (buttonRow ({ button ("+ Bild", [this] { history.push (design); if (design.numFrames() < 256) canvas.frame = design.addFrame (canvas.frame, false); designChanged(); }),
+                                   button ("Duplizieren", [this] { history.push (design); if (design.numFrames() < 256) canvas.frame = design.addFrame (canvas.frame, true); designChanged(); }),
+                                   button ("Löschen", [this] { history.push (design); if (design.removeFrame (canvas.frame)) canvas.frame = juce::jmin (canvas.frame, design.numFrames() - 1); designChanged(); }),
+                                   button ("◀ nach vorn", [this] { history.push (design); if (design.moveFrame (canvas.frame, canvas.frame - 1)) --canvas.frame; designChanged(); }),
+                                   button ("nach hinten ▶", [this] { history.push (design); if (design.moveFrame (canvas.frame, canvas.frame + 1)) ++canvas.frame; designChanged(); }) }), 50);
+        durSlider.setRange (20, 2000, 10); durSlider.setTextValueSuffix (" ms");
+        durSlider.setSliderStyle (juce::Slider::LinearHorizontal); durSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
+        durSlider.onDragStart = [this] { history.push (design); };
+        durSlider.onValueChange = [this] { design.frames[(size_t) canvas.frame].durationMs = (int) durSlider.getValue(); designChanged (false); strip.repaint(); };
+        durSlider.setSize (260, 28);
+        an.add (de ("Dauer dieses Bildes"), {}, &durSlider, 260);
+        loopToggle.onClick = [this] { design.loop = loopToggle.getToggleState(); designChanged (false); };
+        an.add ("Schleife", {}, &loopToggle, 60);
+        onionToggle.setToggleState (true, juce::dontSendNotification);
+        onionToggle.onClick = [this] { canvas.onion = onionToggle.getToggleState(); canvas.repaint(); };
+        an.add ("Zwiebelhaut", de ("Vorheriges Bild blass anzeigen"), &onionToggle, 60);
+        an.addCustom (buttonRow ({ button ("▶ Abspielen", [this] { startPlayback(); }, true), button ("■ Stopp", [this] { stopPlayback(); }) }), 50);
+
+        auto& ex = form.section ("Export", de ("PNG je Bild, Sprite-Sheet, .kldesign und LIESMICH. Kein Geräte-Export – kein Format belegt."));
+        cardTab[&ex] = tabPixel;
+        auto exportTo = [this] (int scale)
+        {
+            chooser = std::make_unique<juce::FileChooser> (de ("Ordner für den Export"), juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this, scale] (const juce::FileChooser& fc)
+            {
+                if (fc.getResult().isDirectory()) exportDesignTo (fc.getResult().getChildFile (Korg::safeName (design.name) + "_Export"), scale);
+            });
+        };
+        ex.addCustom (buttonRow ({ button ("Exportieren (1:1) …", [exportTo] { exportTo (1); }, true), button ("Exportieren (4-fach) …", [exportTo] { exportTo (4); }),
+                                   button ("Design laden …", [this] { chooseFile (de ("Design laden"), "*.kldesign", [this] (juce::File f)
+                                   {
+                                       Korg::Design d;
+                                       if (f.getSize() < 32 * 1024 * 1024 && Korg::Design::fromJson (f.loadFileAsString(), d)) { history.push (design); design = d; canvas.frame = 0; designChanged(); pixelMessage (de ("Geladen: ") + f.getFileName()); }
+                                       else pixelMessage (de ("Keine gültige .kldesign-Datei"));
+                                   }); }) }), 50);
+        Ui::caption (pixelStatus, 12.0f);
+        ex.addCustom (&pixelStatus, 40);
+    }
+    void pixelMessage (const juce::String& m) { pixelStatus.setText (m, juce::dontSendNotification); }
+    void designChanged (bool full = true)
+    {
+        canvas.frame = juce::jlimit (0, design.numFrames() - 1, canvas.frame);
+        saveDesignSoon();
+        if (full) refreshPixel();
+        else { canvas.repaint(); strip.repaint(); }
+        preview.designFrame = canvas.frame; preview.repaint();
+    }
+    void refreshPixel()
+    {
+        canvas.frame = juce::jlimit (0, design.numFrames() - 1, canvas.frame);
+        sizeBox.setText (juce::String (design.width) + " x " + juce::String (design.height), juce::dontSendNotification);
+        paletteBar.selected = juce::jmin (paletteBar.selected, (int) design.palette.size() - 1);
+        toolBar.setSelected (canvas.tool, false);
+        {
+            int match = -1;
+            for (int i = 0; i < (int) Korg::palettes().size() && match < 0; ++i)
+            {
+                auto& cs = Korg::palettes()[(size_t) i].colours;
+                bool same = cs.size() == design.palette.size();
+                for (size_t k = 0; same && k < cs.size(); ++k) same = juce::Colour (cs[k]) == design.palette[k];
+                if (same) match = i;
+            }
+            if (match >= 0) paletteBox.setSelectedItemIndex (match, juce::dontSendNotification);
+            else paletteBox.setText (de ("Eigene Farben"), juce::dontSendNotification);
+        }
+        durSlider.setValue (design.frames[(size_t) canvas.frame].durationMs, juce::dontSendNotification);
+        loopToggle.setToggleState (design.loop, juce::dontSendNotification);
+        strip.selected = canvas.frame;
+        canvas.repaint(); paletteBar.repaint(); strip.repaint();
+        if (pixelStatus.getText().isEmpty() || pixelStatus.getText().startsWith (de ("Bild ")))
+            pixelMessage (de ("Bild ") + juce::String (canvas.frame + 1) + "/" + juce::String (design.numFrames()) + Korg::u8 ("  ·  ") + juce::String (design.width) + " x " + juce::String (design.height)
+                          + Korg::u8 ("  ·  ") + juce::String ((int) design.palette.size()) + de (" Farben  ·  gesamt ") + juce::String (design.totalMs()) + " ms");
+    }
+
+    // ================================================ PATCHES (nur visuell)
+    void buildPatches()
+    {
+        auto& n = form.section ("Neuer visueller Patch", de ("Bündelt aktuellen Look und Pixel-Design mit Prüfsumme. Verändert keine Firmware."));
+        cardTab[&n] = tabPatches;
+        patchDesc.setTextToShowWhenEmpty (de ("Beschreibung"), Theme::dim); patchDesc.setSize (360, 28);
+        patchAuthor.setTextToShowWhenEmpty ("Autor", Theme::dim); patchAuthor.setText ("OSTLERTEKKER", juce::dontSendNotification); patchAuthor.setSize (240, 28);
+        n.add ("Beschreibung", {}, &patchDesc, 360);
+        n.add ("Autor", {}, &patchAuthor, 240);
+        n.addCustom (buttonRow ({ button ("Patch anlegen", [this] { createPatchNow (patchDesc.getText(), patchAuthor.getText()); }, true) }), 50);
+        auto& l = form.section ("Patches", de ("Gespeichert in CUSTOM_LAB/Patches als .klpatch"));
+        cardTab[&l] = tabPatches;
+        patchList.onSelect = [this] (int) { refreshPatchInfo(); relayout(); };
+        l.addCustom (&patchList, 170);
+        auto selectedPatch = [this] () -> std::optional<Korg::Patch> { auto ps = Korg::listPatches(); int r = patchList.selected(); if (r >= 0 && r < (int) ps.size()) return ps[(size_t) r]; return std::nullopt; };
+        l.addCustom (buttonRow ({ button ("Laden", [this, selectedPatch] { if (auto p = selectedPatch()) patchStatus.setText (loadPatch (*p) ? de ("Geladen – siehe Look und Pixel-Studio") : de ("Patch beschädigt – nicht geladen"), juce::dontSendNotification); }, true),
+                                  button ("Prüfen", [this, selectedPatch] { if (auto p = selectedPatch()) patchStatus.setText (Korg::patchIntact (*p) ? de ("Prüfsumme stimmt") : de ("Prüfsumme stimmt NICHT"), juce::dontSendNotification); }),
+                                  button ("Exportieren …", [this, selectedPatch]
+                                  {
+                                      auto p = selectedPatch(); if (! p) return;
+                                      chooser = std::make_unique<juce::FileChooser> (de ("Patch exportieren"), juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (p->file.getFileName()), "*.klpatch");
+                                      auto src = p->file;
+                                      chooser->launchAsync (juce::FileBrowserComponent::saveMode, [src] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) src.copyFileTo (fc.getResult().withFileExtension ("klpatch")); });
+                                  }),
+                                  button ("Importieren …", [this] { chooseFile (de ("Patch importieren"), "*.klpatch", [this] (juce::File f) { Korg::Patch p; auto e = Korg::importPatch (f, &p); patchStatus.setText (e.isEmpty() ? de ("Importiert: ") + p.id.substring (0, 8) : e, juce::dontSendNotification); refreshPatches(); }); }),
+                                  button ("Löschen …", [this, selectedPatch]
+                                  {
+                                      auto p = selectedPatch(); if (! p) return;
+                                      auto f = p->file;
+                                      confirm (de ("Patch löschen"), de ("Kommt in den Papierkorb."), [this, f] { f.moveToTrash() || f.deleteFile(); refreshPatches(); relayout(); });
+                                  }) }), 50);
+        Ui::caption (patchStatus, 12.0f);
+        l.addCustom (&patchStatus, 40);
+        factCard ("Patch-Details", {}, patchFacts, tabPatches);
+    }
+    void refreshPatches()
+    {
+        juce::StringArray a, b;
+        for (auto& p : Korg::listPatches())
+        {
+            auto* pr = Korg::profile (p.device);
+            a.add ((p.description.isNotEmpty() ? p.description : de ("Ohne Beschreibung")) + "  (" + p.id.substring (0, 8) + ")");
+            b.add ((pr ? pr->name : p.device) + Korg::u8 ("  ·  ") + p.created.formatted ("%d.%m.%Y %H:%M"));
+        }
+        patchList.setRows (a, b);
+        refreshPatchInfo();
+    }
+    void refreshPatchInfo()
+    {
+        auto ps = Korg::listPatches(); int r = patchList.selected();
+        if (r < 0 || r >= (int) ps.size()) { patchFacts.setItems ({ { {}, de ("Patch in der Liste wählen."), {}, {}, Korg::Status::unknown, false } }); return; }
+        auto& p = ps[(size_t) r];
+        auto* pr = Korg::profile (p.device);
+        patchFacts.setItems ({
+            { "Patch-ID", p.id, {}, {}, Korg::Status::unknown, false },
+            { de ("Zielgerät / Firmware"), (pr ? pr->name : p.device) + Korg::u8 ("  ·  ") + (p.firmware.isNotEmpty() ? p.firmware : de ("keine Angabe")), {}, {}, Korg::Status::unknown, false },
+            { "Beschreibung / Autor", p.description + Korg::u8 ("  ·  ") + p.author, {}, {}, Korg::Status::unknown, false },
+            { de ("Kategorie / Ressourcen"), p.category + de ("  ·  Theme + Pixel-Design (eingebettet)"), {}, {}, Korg::Status::unknown, false },
+            { de ("Kompatibilität"), p.compatibility(), {}, {}, Korg::Status::unsupported },
+            { de ("Integrität"), Korg::patchIntact (p) ? de ("SHA-256 stimmt: ") + p.sha256.substring (0, 16) + Korg::u8 ("…") : de ("Prüfsumme stimmt NICHT"), {}, {}, Korg::patchIntact (p) ? Korg::Status::verifiedOfficial : Korg::Status::unsupported },
+            { de ("Verifizierung"), p.verification(), {}, {}, Korg::Status::unknown },
+            { de ("Umkehrbarkeit"), p.reversibility(), {}, {}, Korg::Status::verifiedOfficial, false } });
+    }
+
+    // ================================================ Look/Design speichern (Projekt oder Ablage)
+    juce::File lookFolder() const { return project.valid() ? project.folder : Korg::root().getChildFile ("Scratch"); }
+    void saveLook()
+    {
+        if (! lookLoaded) return;
+        auto o = std::make_unique<juce::DynamicObject>();
+        o->setProperty ("theme", theme.toJson()); o->setProperty ("themeName", themeName); o->setProperty ("label", deviceLabel);
+        Korg::writeAtomic (lookFolder().getChildFile ("themes").getChildFile ("look.json"), juce::JSON::toString (juce::var (o.release())));
+        saveDesignNow();
+    }
+    void saveDesignSoon() { saveDesignNow(); }
+    void saveDesignNow() { if (lookLoaded) Korg::writeAtomic (lookFolder().getChildFile ("graphics").getChildFile ("design.kldesign"), design.toJson()); }
+    void loadLook()
+    {
+        lookLoaded = false;
+        auto v = juce::JSON::parse (lookFolder().getChildFile ("themes").getChildFile ("look.json").loadFileAsString());
+        Korg::LabTheme t;
+        if (Korg::LabTheme::fromJson (v["theme"].toString(), t)) { theme = t; themeName = v["themeName"].toString(); }
+        else { theme = Korg::originalTheme (device().id); themeName = juce::String::fromUTF8 ("Classic Electribe"); }
+        deviceLabel = v["label"].toString().substring (0, 40);
+        labelEdit.setText (deviceLabel, juce::dontSendNotification);
+        Korg::Design d;
+        auto df = lookFolder().getChildFile ("graphics").getChildFile ("design.kldesign");
+        if (df.getSize() < 32 * 1024 * 1024 && Korg::Design::fromJson (df.loadFileAsString(), d)) design = d;
+        else
+        {
+            design = Korg::Design();
+            design.text (0, 6, 18, "OSTLERTEKKER", 15.0f, 1, true);
+            design.rect (0, 0, 0, design.width - 1, design.height - 1, 1, false);
+        }
+        history = {}; canvas.frame = 0;
+        lookLoaded = true;
+    }
+
+    struct PlayTimer : juce::Timer
+    {
+        KorgLabPage* owner = nullptr;
+        double last = 0;
+        void timerCallback() override
+        {
+            auto now = juce::Time::getMillisecondCounterHiRes();
+            int ms = last > 0 ? (int) (now - last) : 33; last = now;
+            if (owner) owner->advancePlayback (ms);
+        }
+    };
+
     void refreshAll()
     {
-        refreshOverview(); refreshDevice(); refreshFirmware(); refreshInstall(); refreshBackup(); refreshDocs(); refreshProjects();
+        refreshOverview(); refreshDevice(); refreshFirmware(); refreshInstall(); refreshBackup(); refreshDocs(); refreshProjects(); refreshLook(); refreshPixel(); refreshPatches();
         archiveStatus.setText (lastMessage, juce::dontSendNotification);
         repaint();
     }
@@ -744,7 +1213,7 @@ private:
         Korg::writeAtomic (Korg::root().getChildFile ("lab_state.json"), juce::JSON::toString (juce::var (o.release())));
     }
 
-    NanoUi::SegmentBar tabs { juce::StringArray { juce::String::fromUTF8 ("Übersicht"), juce::String::fromUTF8 ("Gerät"), "Firmware", "Analyse", "Installation", "Sicherung", "Doku", "Projekte" } };
+    NanoUi::SegmentBar tabs { juce::StringArray { juce::String::fromUTF8 ("Übersicht"), juce::String::fromUTF8 ("Gerät"), "Firmware", "Analyse", "Installation", "Sicherung", "Doku", "Projekte", "Look", "Pixel-Studio", "Patches" } };
     juce::ComboBox deviceBox;
     std::map<Ui::Card*, int> cardTab;
     std::vector<std::pair<Ui::Card*, KorgUi::FactList*>> factCards;
@@ -766,4 +1235,24 @@ private:
     juce::String compareInfo, lastMessage;
     juce::int64 hexOffset = 0;
     static constexpr juce::int64 hexPage = 4096;
+    // Look / Pixel / Patches
+    Korg::Design design;
+    Korg::History history;
+    Korg::LabTheme theme = Korg::originalTheme ("esx1_sm");
+    juce::String themeName { juce::String::fromUTF8 ("Classic Electribe") }, deviceLabel;
+    bool showOriginal = false, lookLoaded = false;
+    int playMs = 0, canvasPlay = 0;
+    PlayTimer player;
+    KorgUi::DevicePreview preview;
+    KorgUi::PixelCanvas canvas;
+    KorgUi::PaletteBar paletteBar;
+    KorgUi::FrameStrip strip;
+    NanoUi::SegmentBar toolBar { juce::StringArray { "Stift", "Radierer", juce::String::fromUTF8 ("Füllen"), "Linie", "Rechteck", juce::String::fromUTF8 ("Fläche"), "Text" } };
+    juce::ComboBox sizeBox, paletteBox, fitBox;
+    juce::ToggleButton ditherToggle, loopToggle, onionToggle;
+    juce::Slider durSlider;
+    juce::TextEditor labelEdit, patchDesc, patchAuthor;
+    juce::Label lookStatus, pixelStatus, patchStatus;
+    KorgUi::FactList lookFacts, patchFacts;
+    KorgUi::SimpleList themeList, patchList;
 };
