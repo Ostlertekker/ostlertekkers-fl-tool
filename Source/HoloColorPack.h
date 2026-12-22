@@ -108,7 +108,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         // Detailkarte
-        g.setColour (juce::Colour (0xff2c2c2e)); g.fillRoundedRectangle (detail.toFloat(), 12.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (detail.toFloat().reduced (0.5f), 12.0f, 1.0f);
         if (sel >= 0)
         {
             const auto& d = Holo::library()[(size_t) sel];

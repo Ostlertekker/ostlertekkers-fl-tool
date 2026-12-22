@@ -129,12 +129,9 @@ namespace Ui
         void paint (juce::Graphics& g) override
         {
             // Gruppe wie in den macOS-Einstellungen / iOS "inset grouped"
+            // flach auf dem schwarzen Hintergrund: keine Flaeche, kein Rahmen - nur feine Trennlinien
             auto r = getLocalBounds().toFloat();
-            g.setColour (Theme::panel);
-            g.fillRoundedRectangle (r, 12.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.055f));
-            g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
-            g.setColour (Theme::line.withAlpha (0.8f));
+            g.setColour (juce::Colours::white.withAlpha (0.07f));
             bool first = true;
             for (auto* row : rows)
             {

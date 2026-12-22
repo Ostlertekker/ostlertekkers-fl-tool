@@ -109,8 +109,8 @@ namespace KorgUi
         int getNumRows() override { return a.size(); }
         void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel) override
         {
-            if (sel) { g.setColour (Theme::control); g.fillRoundedRectangle (2.0f, 1.0f, (float) w - 4, (float) h - 2, 6.0f); }
-            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.0f));
+            if (sel) { g.setColour (Theme::red); g.fillRoundedRectangle (0.0f, (float) h * 0.5f - 7.0f, 3.0f, 14.0f, 1.5f); }
+            g.setColour (sel ? juce::Colours::white : Theme::chrome.withAlpha (0.85f)); g.setFont (juce::FontOptions (13.0f, sel ? juce::Font::bold : juce::Font::plain));
             g.drawText (a[row], 10, 0, w / 2, h, juce::Justification::centredLeft, true);
             g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.5f));
             g.drawText (b[row], w / 2, 0, w / 2 - 10, h, juce::Justification::centredRight, true);
@@ -332,8 +332,7 @@ namespace KorgUi
             {
                 auto r = t.removeFromTop (30);
                 auto pill = r.reduced (0, 3).toFloat();
-                g.setColour (hoverAction == i ? Theme::control.brighter (0.12f) : Theme::control);
-                g.fillRoundedRectangle (pill, 8.0f);
+                if (hoverAction == i) { g.setColour (juce::Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (pill.reduced (0.5f), 8.0f, 1.0f); }
                 g.setColour (Theme::ok); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
                 g.drawText (juce::String::fromUTF8 ("✓"), pill.removeFromLeft (28), juce::Justification::centred);
                 g.setColour (Theme::chrome); g.setFont (juce::FontOptions (12.5f));

@@ -30,25 +30,15 @@ namespace NanoUi
         }
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat();
-            g.setColour (Theme::control.darker (0.25f));
-            g.fillRoundedRectangle (r, 9.0f);
             for (int i = 0; i < items.size(); ++i)
             {
                 auto sr = segment (i);
-                if (i == selected)
+                if (i == selected)                          // flach: nur eine feine Linie unter dem gewaehlten Reiter
                 {
-                    g.setColour (juce::Colours::black.withAlpha (0.3f));
-                    g.fillRoundedRectangle (sr.translated (0.0f, 1.0f), 7.0f);
-                    g.setColour (juce::Colour (0xff5a5a5e));
-                    g.fillRoundedRectangle (sr, 7.0f);
+                    g.setColour (Theme::red);
+                    g.fillRoundedRectangle (sr.getCentreX() - 14.0f, sr.getBottom() - 3.0f, 28.0f, 2.5f, 1.25f);
                 }
-                else if (i == hover)
-                {
-                    g.setColour (juce::Colours::white.withAlpha (0.05f));
-                    g.fillRoundedRectangle (sr, 7.0f);
-                }
-                g.setColour (i == selected ? Theme::chrome : Theme::dim);
+                g.setColour (i == selected ? Theme::chrome : i == hover ? Theme::chrome.withAlpha (0.8f) : Theme::dim);
                 g.setFont (juce::FontOptions (13.0f, i == selected ? juce::Font::bold : juce::Font::plain));
                 g.drawFittedText (Lang::tr (items[i]), sr.toNearestInt().reduced (6, 0), juce::Justification::centred, 1, 0.85f);
             }

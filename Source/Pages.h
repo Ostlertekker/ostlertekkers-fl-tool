@@ -546,7 +546,7 @@ class UpdatesPage : public Ui::Page, private juce::ChangeListener
 {
 public:
     UpdatesPage (AppSettings& s, Updater& u, std::function<void()> installNow)
-        : Ui::Page ("Updates", de ("Neue Versionen kommen über GitHub. Das FL Tool prüft bei jedem Start.")),
+        : Ui::Page ("Updates", de ("Das FL Tool prüft bei jedem Start, ob es eine neue Version gibt.")),
           settings (s), updater (u), onInstall (std::move (installNow))
     {
         auto& ver = form.section ("Version");
@@ -565,7 +565,7 @@ public:
         check.setButtonText ("Nach Updates suchen");
         install.setButtonText ("Update installieren");
         install.getProperties().set ("hot", true);
-        act.add ("Nach Updates suchen", "Fragt GitHub nach einer neueren Version.", &check, 200);
+        act.add ("Nach Updates suchen", {}, &check, 200);
         installRow = act.add ("Update installieren", de ("Lädt das Update herunter, prüft es und installiert es. "
                                                          "Das FL Tool wird dafür kurz geschlossen und startet danach neu."), &install, 200);
 
@@ -898,21 +898,14 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (selected)                                           // durchsichtiger Glas-Balken statt vollem Pink
+            if (selected)                                           // kein Balken: nur kleine pinke Markierung links
             {
-                g.setColour (juce::Colours::white.withAlpha (0.11f));
-                g.fillRoundedRectangle (r, 8.0f);
-                g.setColour (juce::Colours::white.withAlpha (0.07f));
-                g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
-            }
-            else if (over || down)
-            {
-                g.setColour (juce::Colours::white.withAlpha (down ? 0.08f : 0.045f));
-                g.fillRoundedRectangle (r, 8.0f);
+                g.setColour (Theme::red);
+                g.fillRoundedRectangle (r.getX(), r.getCentreY() - 8.0f, 3.0f, 16.0f, 1.5f);
             }
             auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (20.0f).withSizeKeepingCentre (20.0f, 20.0f);
             Theme::drawSymbol (g, symbol, icon, tile);
-            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (0.88f));
+            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (over || down ? 0.9f : 0.62f));
             juce::Font font (juce::FontOptions (13.5f, selected ? juce::Font::bold : juce::Font::plain));
             g.setFont (font);
             auto text = Lang::tr (getButtonText());

@@ -227,7 +227,7 @@ open "$APP"
         if (status != 200)
         {
             juce::Logger::writeToLog ("Update: GitHub antwortet mit Status " + juce::String (status));
-            post ([this, now, status] { lastCheck = now; setState (State::error, de ("GitHub ist gerade nicht erreichbar (Fehler ")
+            post ([this, now, status] { lastCheck = now; setState (State::error, de ("Der Update-Server ist gerade nicht erreichbar (Fehler ")
                                                                                 + juce::String (status) + ")."); });
             return;
         }

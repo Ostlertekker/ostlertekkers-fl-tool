@@ -7,8 +7,8 @@ namespace Theme
 {
     // Dunkles macOS/iOS-Farbschema mit einer Akzentfarbe (Pink aus dem Logo)
     const juce::Colour bg      { 0xff000000 };     // Fensterhintergrund: pures Schwarz (wie iOS/macOS "True Black")
-    const juce::Colour sidebar { 0xff0c0c0d };     // Seitenleiste (fast schwarz)
-    const juce::Colour panel   { 0xff1c1c1e };     // Gruppen auf Schwarz (secondarySystemGroupedBackground)
+    const juce::Colour sidebar { 0xff000000 };     // Seitenleiste: schwarz, nur feine Trennlinie
+    const juce::Colour panel   { 0xff000000 };     // Gruppen verschmelzen mit dem Hintergrund (keine grauen Kaesten)
     const juce::Colour control { 0xff3a3a3c };     // Buttons, Felder (tertiaryFill)
     const juce::Colour line    { 0xff3d3d40 };     // Trennlinien (separator)
     const juce::Colour chrome  { 0xfff5f5f7 };     // Haupttext (label)
@@ -167,11 +167,11 @@ namespace Theme
             setColour (juce::ComboBox::outlineColourId, line);
             setColour (juce::ComboBox::textColourId, chrome);
             setColour (juce::ComboBox::arrowColourId, dim);
-            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff2c2c2e));
+            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff121214));
             setColour (juce::PopupMenu::highlightedBackgroundColourId, red);
             setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
             setColour (juce::PopupMenu::textColourId, chrome);
-            setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff1f1f21));
+            setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
             setColour (juce::TextEditor::outlineColourId, line);
             setColour (juce::TextEditor::focusedOutlineColourId, red);
             setColour (juce::TextEditor::textColourId, chrome);
@@ -190,7 +190,7 @@ namespace Theme
             setColour (juce::TooltipWindow::backgroundColourId, juce::Colour (0xff2c2c31));
             setColour (juce::TooltipWindow::textColourId, chrome);
             setColour (juce::TooltipWindow::outlineColourId, line);
-            setColour (juce::AlertWindow::backgroundColourId, panel);
+            setColour (juce::AlertWindow::backgroundColourId, juce::Colour (0xff121214));
             setColour (juce::AlertWindow::textColourId, chrome);
         }
 
@@ -207,7 +207,14 @@ namespace Theme
             auto r = b.getLocalBounds().toFloat().reduced (0.5f);
             bool primary = b.getProperties()["hot"];
             float radius = primary ? juce::jmin (12.0f, r.getHeight() * 0.3f) : 7.0f;
-            auto fill = primary ? red : juce::Colour (0xff48484b);
+            if (! primary)                                  // flach: nur feiner Rand, kein grauer Balken
+            {
+                float a = ! b.isEnabled() ? 0.08f : down ? 0.5f : over ? 0.38f : 0.22f;
+                g.setColour (juce::Colours::white.withAlpha (a));
+                g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+                return;
+            }
+            auto fill = red;
             if (over) fill = fill.brighter (0.1f);
             if (down) fill = fill.darker (0.15f);
             if (! b.isEnabled()) fill = fill.withMultipliedAlpha (0.4f);
@@ -256,12 +263,7 @@ namespace Theme
         void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
         {
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-            auto fill = juce::Colour (0xff48484b).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.5f);
-            g.setColour (juce::Colours::black.withAlpha (0.25f));
-            g.fillRoundedRectangle (r.translated (0.0f, 1.0f), 7.0f);
-            g.setColour (fill);
-            g.fillRoundedRectangle (r, 7.0f);
-            g.setColour (box.hasKeyboardFocus (true) ? red.withAlpha (0.8f) : juce::Colours::white.withAlpha (0.08f));
+            g.setColour (box.hasKeyboardFocus (true) ? red.withAlpha (0.8f) : juce::Colours::white.withAlpha (box.isEnabled() ? 0.22f : 0.08f));
             g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, box.hasKeyboardFocus (true) ? 1.5f : 1.0f);
             // Akzent-Quadrat mit Doppelpfeil rechts
             auto tile = juce::Rectangle<float> (r.getRight() - (float) h + 4.0f, r.getY() + 4.0f, (float) h - 8.0f, (float) h - 8.0f);
@@ -359,7 +361,7 @@ namespace Theme
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.75f);
             bool focus = e.hasKeyboardFocus (true) && ! e.isReadOnly();
             auto outline = e.findColour (focus ? juce::TextEditor::focusedOutlineColourId : juce::TextEditor::outlineColourId);
-            g.setColour (focus ? outline.withAlpha (0.9f) : juce::Colours::white.withAlpha (0.1f));
+            g.setColour (focus ? outline.withAlpha (0.9f) : juce::Colours::white.withAlpha (0.2f));
             g.drawRoundedRectangle (r, 7.0f, focus ? 2.0f : 1.0f);
             if (! focus && outline != line && outline.getRed() > 200)     // roter Rahmen (ungueltiger Link)
             {

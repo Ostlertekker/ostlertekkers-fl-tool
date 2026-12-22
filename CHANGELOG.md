@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.54 – Flacher Look ohne graue Flächen
+- **Alles verschmilzt mit dem Schwarz:** keine grauen Kästen mehr hinter den Einstellungen, nur feine Trennlinien.
+- **Seitenleiste ohne Balken:** der gewählte Punkt ist weiß und fett mit kleiner pinker Markierung links, die anderen gedimmt.
+- **Knöpfe und Auswahlfelder** ohne graue Fläche, nur mit feinem Rand; Hauptknöpfe (z. B. „FL Studio starten“) bleiben pink.
+- **Reiter** ohne graue Leiste – unter dem gewählten Reiter eine feine pinke Linie (z. B. im KORG Custom Lab, nanoKONTROL2).
+- Theme-Galerie, Holo-Farben, Listen, Menüs und Fenster ebenfalls flach auf Schwarz.
+- **Updates:** Sätze mit „GitHub“ entfernt – unter „Nach Updates suchen“ steht nichts mehr, die Fehlermeldung heißt jetzt
+  „Der Update-Server ist gerade nicht erreichbar“.
+
 ## 2.0.53 – Supporter-Liste, pures Schwarz, weiße Abzeichen
 - **Supporter-Liste** unter Updates → Supporter → „Anzeigen“: die Discord-Namen aller, die den Kick Builder gekauft haben
   und genannt werden möchten, als Kapseln; wer anonym bleiben will, zählt als „+ N weitere Supporter“. Die Liste kommt live

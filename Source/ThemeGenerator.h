@@ -101,11 +101,10 @@ namespace ThemeGen
             {
                 auto r = cardRect (i).toFloat();
                 auto img = r.withTrimmedBottom (26).reduced (1);
-                g.setColour (juce::Colour (0xff2c2c2e));
-                g.fillRoundedRectangle (r, 12.0f);
+                juce::ignoreUnused (r);                     // Karte ohne graue Flaeche: nur Vorschaubild + Name
                 {
                     juce::Graphics::ScopedSaveState ss (g);
-                    juce::Path clip; clip.addRoundedRectangle (img.getX(), img.getY(), img.getWidth(), img.getHeight(), 11.0f, 11.0f, true, true, false, false);
+                    juce::Path clip; clip.addRoundedRectangle (img, 11.0f);
                     g.reduceClipRegion (clip);
                     const auto& pic = (i == hover && live.isValid()) ? live : thumbs[(size_t) i];
                     if (pic.isValid())
