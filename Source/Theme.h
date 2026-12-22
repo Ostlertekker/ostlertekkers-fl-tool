@@ -6,9 +6,9 @@
 namespace Theme
 {
     // Dunkles macOS/iOS-Farbschema mit einer Akzentfarbe (Pink aus dem Logo)
-    const juce::Colour bg      { 0xff1c1c1e };     // Fensterhintergrund (systemBackground)
-    const juce::Colour sidebar { 0xff242426 };     // Seitenleiste
-    const juce::Colour panel   { 0xff2c2c2e };     // Gruppen (secondarySystemBackground)
+    const juce::Colour bg      { 0xff000000 };     // Fensterhintergrund: pures Schwarz (wie iOS/macOS "True Black")
+    const juce::Colour sidebar { 0xff0c0c0d };     // Seitenleiste (fast schwarz)
+    const juce::Colour panel   { 0xff1c1c1e };     // Gruppen auf Schwarz (secondarySystemGroupedBackground)
     const juce::Colour control { 0xff3a3a3c };     // Buttons, Felder (tertiaryFill)
     const juce::Colour line    { 0xff3d3d40 };     // Trennlinien (separator)
     const juce::Colour chrome  { 0xfff5f5f7 };     // Haupttext (label)

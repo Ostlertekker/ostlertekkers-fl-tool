@@ -12,7 +12,11 @@
 // Ein Konto = eine Person = EIN Hauptgeraet. Anmeldung von einem anderen Geraet -> {error:"new_device", ticket}
 // ohne Sitzung. Erst mit dem Wiederherstellungscode wird gewechselt: altes Geraet + alle Sitzungen widerrufen.
 // Jede Sitzung ist an ihr Geraet gebunden (Header X-Device); kopierte Sitzungen funktionieren woanders nicht.
-//   GET  /api/license/status     (Authorization: Session <token>) -> {ok, username, products, proof}
+//   GET  /api/license/status     (Authorization: Session <token>) -> {ok, username, products, proof, supporter}
+//   POST /api/account/supporter  {name, visible} (Session, nur mit Kick Builder) -> {ok, supporter}   Opt-in Supporter-Liste
+//   GET  /api/supporters         oeffentlich: {ok, supporters:[{name, since}], others}
+//   GET  /api/admin/supporters   Liste mit Benutzernamen
+//   POST /api/admin/supporters/hide {username, hidden}
 //   POST /api/license/redeem     {key} (Authorization: Session)  -> {ok, products, proof} | {ok:false, error}
 // Nur Admin (Authorization: Bearer <ADMIN_PASSWORD>):
 //   GET  /api/admin/licenses             Liste
@@ -163,7 +167,68 @@ async function statusFor(env, user) {
   const t = now();
   const proof = await signProof(env, { v: 1, u: user.id, n: user.username, d: user.device,
                                        p: products, iat: t, exp: t + PROOF_DAYS * 86400 });
-  return { ok: true, username: user.username, products, proof, configured: !!env.LICENSE_PRIVATE_KEY };
+  return { ok: true, username: user.username, products, proof, configured: !!env.LICENSE_PRIVATE_KEY,
+           supporter: await supporterOf(env, user.id) };
+}
+
+// ------------------------------------------------------------------ Supporter-Liste (Opt-in)
+const SUPPORT_PRODUCT = "kickbuilder";
+async function supporterOf(env, userId) {
+  const s = await env.DB.prepare("SELECT name, visible, hidden_by_admin FROM supporters WHERE user_id = ?").bind(userId).first();
+  return s ? { name: s.name, visible: !!s.visible, hidden: !!s.hidden_by_admin } : null;
+}
+// Discord-Name: 2-32 Zeichen, Buchstaben (auch Umlaute), Ziffern, Leerzeichen, . _ - #; keine Links/Erwaehnungen
+function cleanSupporterName(v) {
+  const n = String(v || "").normalize("NFC").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, "").replace(/\s+/g, " ").trim();
+  if (n.length < 2 || n.length > 32) return null;
+  if (!/^[\p{L}\p{N} ._\-#]+$/u.test(n)) return null;
+  if (/https?|www\.|discord\.gg|@everyone|@here/i.test(n)) return null;
+  return n;
+}
+async function setSupporter(request, env, user) {
+  if (await tooMany(env, "sup:" + user.id, 20, 3600)) return fail("rate_limited", 429);
+  if (!(await productsOf(env, user.id)).includes(SUPPORT_PRODUCT)) return fail("not_owner", 403);
+  const body = (await readJson(request)) || {};
+  const visible = body.visible === true;
+  if (!visible) {
+    await env.DB.prepare("DELETE FROM supporters WHERE user_id = ?").bind(user.id).run();     // austragen = Name weg
+    await audit(env, null, "user:" + user.id, "SUPPORTER_OFF", null);
+    return reply({ ok: true, supporter: null });
+  }
+  const name = cleanSupporterName(body.name);
+  if (!name) return fail("bad_name");
+  await env.DB.prepare(`INSERT INTO supporters (user_id, name, visible, hidden_by_admin, updated_at) VALUES (?, ?, 1, 0, ?)
+                        ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, visible = 1, updated_at = excluded.updated_at`)
+    .bind(user.id, name, now()).run();
+  await audit(env, null, "user:" + user.id, "SUPPORTER_ON", { name });
+  return reply({ ok: true, supporter: await supporterOf(env, user.id) });
+}
+// Oeffentliche Liste: nur Kaeufer mit aktiver Lizenz, die zugestimmt haben; Rest nur als Anzahl
+export async function publicSupporters(env) {
+  const t = now();
+  const active = `FROM user_entitlements e JOIN licenses l ON l.id = e.license_id
+                  WHERE e.product_id = ? AND e.status = 'ACTIVE' AND l.status = 'REDEEMED' AND (l.expires_at IS NULL OR l.expires_at > ?)`;
+  const list = (await env.DB.prepare(`SELECT s.name, e.granted_at AS since FROM supporters s
+                  JOIN user_entitlements e ON e.user_id = s.user_id JOIN licenses l ON l.id = e.license_id
+                  WHERE e.product_id = ? AND e.status = 'ACTIVE' AND l.status = 'REDEEMED' AND (l.expires_at IS NULL OR l.expires_at > ?)
+                    AND s.visible = 1 AND s.hidden_by_admin = 0
+                  ORDER BY e.granted_at ASC LIMIT 2000`).bind(SUPPORT_PRODUCT, t).all()).results;
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n " + active).bind(SUPPORT_PRODUCT, t).first();
+  const n = total ? total.n : 0;
+  return { ok: true, supporters: list.map(r => ({ name: r.name, since: r.since })), others: Math.max(0, n - list.length), updated: t };
+}
+async function adminSupporters(env) {
+  return (await env.DB.prepare(`SELECT u.username, s.name, s.visible, s.hidden_by_admin, s.updated_at FROM supporters s
+                                JOIN users u ON u.id = s.user_id ORDER BY s.updated_at DESC LIMIT 2000`).all()).results;
+}
+async function adminHideSupporter(request, env) {
+  const body = (await readJson(request)) || {};
+  const username = String(body.username || "").trim().toLowerCase();
+  const user = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
+  if (!user) return fail("user_not_found", 404);
+  await env.DB.prepare("UPDATE supporters SET hidden_by_admin = ? WHERE user_id = ?").bind(body.hidden ? 1 : 0, user.id).run();
+  await audit(env, null, "admin", body.hidden ? "SUPPORTER_HIDE" : "SUPPORTER_SHOW", { username });
+  return reply({ ok: true });
 }
 
 // ------------------------------------------------------------------ Geraete und Sicherheits-Signale
@@ -551,6 +616,7 @@ async function adminDeleteUser(request, env) {
     env.DB.prepare("DELETE FROM recovery_codes WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM security_events WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM user_entitlements WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM supporters WHERE user_id = ?").bind(id),
     env.DB.prepare(`UPDATE licenses SET status = CASE WHEN status = 'CREATED' THEN 'CREATED' ELSE 'REVOKED' END,
                     revoked_at = CASE WHEN status = 'CREATED' THEN revoked_at ELSE ? END, user_id = NULL,
                     admin_note = TRIM(COALESCE(admin_note, '') || ' (Konto ' || ? || ' gelöscht)') WHERE user_id = ?`).bind(t, user.username, id),
@@ -596,6 +662,11 @@ export async function handleLicense(request, env, path, isAdmin) {
     await audit(env, null, "user:" + user.id, "RECOVERY_CODE", null);
     return reply({ ok: true, recoveryCode: await issueRecovery(env, user.id) });
   }
+  if (path === "/api/account/supporter" && post) {
+    const { user, error } = await sessionUser(request, env);
+    if (!user) return fail(error, 401);
+    return setSupporter(request, env, user);
+  }
   if (path === "/api/account/logout" && post) {
     const { user } = await sessionUser(request, env);
     if (user) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.tokenHash).run();
@@ -620,6 +691,8 @@ export async function handleLicense(request, env, path, isAdmin) {
       if (m[2] === "delete") return adminDeleteLicense(env, id);
       return adminAssign(request, env, id);
     }
+    if (path === "/api/admin/supporters" && request.method === "GET") return reply({ ok: true, supporters: await adminSupporters(env) });
+    if (path === "/api/admin/supporters/hide" && post) return adminHideSupporter(request, env);
     if (path === "/api/admin/users" && request.method === "GET") return reply({ ok: true, users: await adminUsers(env) });
     if (path === "/api/admin/users/delete" && post) return adminDeleteUser(request, env);
     if (path === "/api/admin/users/reset" && post) return adminResetCode(request, env);

@@ -348,5 +348,52 @@ class LicenseServer(unittest.TestCase):
         self.assertEqual(st, 200, x)
         self.assertEqual(call("POST", "/api/admin/users/delete", {"username": "gibtesnicht99"}, admin=True)[0], 404)
 
+    # ------------------------------------------------------------ Supporter-Liste (Opt-in)
+    def test_40_supporter_opt_in_only(self):
+        name, tok = account("s")
+        st, x = call("POST", "/api/account/supporter", {"name": "Tekkno", "visible": True}, session=tok)
+        self.assertEqual(st, 403, "ohne Kick Builder kein Eintrag"); self.assertEqual(x["error"], "not_owner")
+        r = new_key(note="GEHEIME NOTIZ discord: privat#1"); call("POST", "/api/license/redeem", {"key": r["key"], "device": "dev-a"}, session=tok)
+        st, pub = call("GET", "/api/supporters")
+        self.assertEqual(st, 200)
+        self.assertFalse(any("GEHEIME" in s["name"] or s["name"] == name for s in pub["supporters"]), "ohne Zustimmung nie in der Liste, Admin-Notiz nie oeffentlich")
+        self.assertGreaterEqual(pub["others"], 1, "zaehlt als weiterer Supporter")
+        st, x = call("POST", "/api/account/supporter", {"name": "  OSTLER  Fan_99 ", "visible": True}, session=tok)
+        self.assertEqual(st, 200, x); self.assertEqual(x["supporter"]["name"], "OSTLER Fan_99")
+        st, pub = call("GET", "/api/supporters")
+        self.assertIn("OSTLER Fan_99", [s["name"] for s in pub["supporters"]], "sofort nach dem Eintragen sichtbar")
+        st, stt = call("GET", "/api/license/status", session=tok)
+        self.assertEqual(stt["supporter"]["name"], "OSTLER Fan_99")
+        for bad in ["x", "a" * 33, "https://evil", "@everyone", "<script>", "discord.gg/abc"]:
+            self.assertEqual(call("POST", "/api/account/supporter", {"name": bad, "visible": True}, session=tok)[1].get("error"), "bad_name", bad)
+        self.assertEqual(call("POST", "/api/account/supporter", {"name": "Jürgen Ölmann", "visible": True}, session=tok)[0], 200, "Umlaute erlaubt")
+        # austragen -> weg
+        st, x = call("POST", "/api/account/supporter", {"visible": False}, session=tok)
+        self.assertEqual(st, 200); self.assertIsNone(x["supporter"])
+        st, pub = call("GET", "/api/supporters")
+        self.assertNotIn("Jürgen Ölmann", [s["name"] for s in pub["supporters"]])
+
+    def test_41_supporter_admin_hide_and_revoke(self):
+        name, tok = account("s")
+        r = new_key(); call("POST", "/api/license/redeem", {"key": r["key"], "device": "dev-a"}, session=tok)
+        nm = "Hide" + uuid.uuid4().hex[:6]
+        call("POST", "/api/account/supporter", {"name": nm, "visible": True}, session=tok)
+        self.assertIn(nm, [s["name"] for s in call("GET", "/api/supporters")[1]["supporters"]])
+        self.assertEqual(call("POST", "/api/admin/supporters/hide", {"username": name, "hidden": True})[0], 401, "nur Admin")
+        st, x = call("POST", "/api/admin/supporters/hide", {"username": name, "hidden": True}, admin=True)
+        self.assertEqual(st, 200, x)
+        self.assertNotIn(nm, [s["name"] for s in call("GET", "/api/supporters")[1]["supporters"]], "ausgeblendet")
+        st, lst = call("GET", "/api/admin/supporters", admin=True)
+        self.assertTrue(any(s["username"] == name and s["hidden_by_admin"] == 1 for s in lst["supporters"]))
+        call("POST", "/api/admin/supporters/hide", {"username": name, "hidden": False}, admin=True)
+        self.assertIn(nm, [s["name"] for s in call("GET", "/api/supporters")[1]["supporters"]])
+        # gesperrte Lizenz -> nicht mehr in der Liste
+        call("POST", f"/api/admin/licenses/{r['id']}/revoke", {"reason": "test"}, admin=True)
+        self.assertNotIn(nm, [s["name"] for s in call("GET", "/api/supporters")[1]["supporters"]], "nur aktive Kaeufer")
+        # Konto loeschen -> Eintrag weg
+        call("POST", "/api/admin/users/delete", {"username": name}, admin=True)
+        st, lst = call("GET", "/api/admin/supporters", admin=True)
+        self.assertFalse(any(s["username"] == name for s in lst["supporters"]))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

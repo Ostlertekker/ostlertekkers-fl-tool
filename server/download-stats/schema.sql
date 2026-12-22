@@ -156,3 +156,14 @@ CREATE TABLE IF NOT EXISTS session_seen (        -- grobe Netz-Wechsel je Sitzun
   changes      INTEGER NOT NULL DEFAULT 0,
   window_start INTEGER NOT NULL
 );
+
+-- ================================================================ Supporter-Liste (Kick Builder)
+-- Nur wer den Kick Builder besitzt UND selbst zustimmt, steht oeffentlich in der Liste (Opt-in im FL Tool).
+-- Die Admin-Notiz einer Lizenz wird NIE veroeffentlicht.
+CREATE TABLE IF NOT EXISTS supporters (
+  user_id         INTEGER PRIMARY KEY REFERENCES users (id),
+  name            TEXT    NOT NULL,            -- Discord-Name, vom Kaeufer selbst eingetragen
+  visible         INTEGER NOT NULL DEFAULT 1,  -- 1 = moechte genannt werden
+  hidden_by_admin INTEGER NOT NULL DEFAULT 0,  -- 1 = von dir ausgeblendet (z. B. unpassender Name)
+  updated_at      INTEGER NOT NULL
+);

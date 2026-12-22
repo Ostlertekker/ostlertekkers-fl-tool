@@ -203,7 +203,36 @@ namespace License
         if (code == "device_replaced")  return de ("Dein Konto wurde auf einen anderen Rechner übertragen. Dieser Rechner ist abgemeldet.");
         if (code == "device_mismatch")  return de ("Diese Anmeldung gehört zu einem anderen Rechner. Bitte hier neu anmelden.");
         if (code == "code_expired")     return de ("Dieser Reset-Code ist abgelaufen. Bitte OSTLERTEKKER um einen neuen.");
+        if (code == "bad_name")         return de ("Name: 2–32 Zeichen – Buchstaben, Ziffern, Leerzeichen, Punkt, Strich, Unterstrich oder #. Keine Links.");
+        if (code == "not_owner")        return de ("In die Supporter-Liste kann sich nur eintragen, wer den Kick Builder gekauft hat.");
         return de ("Unerwarteter Fehler (") + code + "). " + de ("Bitte später nochmal versuchen.");
+    }
+
+    // ---------------------------------------------------------------- Oeffentliche Supporter-Liste
+    struct Supporters
+    {
+        bool ok = false;                     // false = Server nicht erreichbar
+        juce::StringArray names;             // in Kauf-Reihenfolge (aelteste zuerst)
+        int others = 0;                      // Kaeufer, die nicht genannt werden wollen
+        static Supporters parse (const Answer& a)
+        {
+            Supporters r;
+            if (! a.ok()) return r;
+            r.ok = true;
+            if (auto* arr = a.json["supporters"].getArray())
+                for (auto& x : *arr) if (auto n = x["name"].toString().trim(); n.isNotEmpty()) r.names.add (n.substring (0, 40));
+            r.others = juce::jmax (0, (int) a.json.getProperty ("others", 0));
+            return r;
+        }
+    };
+    // Im Hintergrund laden; done laeuft im Haupt-Thread
+    inline void fetchSupporters (std::function<void (Supporters)> done)
+    {
+        juce::Thread::launch ([done]
+        {
+            auto r = Supporters::parse (request ("/api/supporters", "GET", {}, {}));
+            juce::MessageManager::callAsync ([done, r] { done (r); });
+        });
     }
 
     // ---------------------------------------------------------------- Zustand fuer die Oberflaeche
@@ -338,6 +367,26 @@ namespace License
                  });
         }
 
+        // Supporter-Liste: freiwillig mit Discord-Namen eintragen (visible = true) oder austragen
+        bool supporterListed() const { return supporterName.isNotEmpty(); }
+        juce::String supporterName;          // leer = nicht in der Liste
+        bool supporterHidden = false;        // von OSTLERTEKKER ausgeblendet
+        void setSupporter (const juce::String& name, bool visible, std::function<void (juce::String)> done)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("name", name.trim());
+            o->setProperty ("visible", visible);
+            juce::var body (o.get());
+            run ([body, session = store.session] { return request ("/api/account/supporter", "POST", body, session); },
+                 [this, done] (const Answer& a)
+                 {
+                     if (a.status == 401) { forget(); done ("not_logged_in"); return; }
+                     if (! a.ok()) { done (a.error()); return; }
+                     takeSupporter (a.json["supporter"]);
+                     done ({});
+                 });
+        }
+
         void signOut()
         {
             auto session = store.session;
@@ -363,11 +412,18 @@ namespace License
             store.username = a.json.getProperty ("username", store.username).toString();
             store.latestSeen = juce::jmax (store.latestSeen, juce::Time::currentTimeMillis() / 1000);
             store.save();
+            if (a.json.hasProperty ("supporter")) takeSupporter (a.json["supporter"]);
             sendChangeMessage();
+        }
+        void takeSupporter (const juce::var& s)
+        {
+            supporterName = s.isObject() ? s["name"].toString() : juce::String();
+            supporterHidden = s.isObject() && (bool) s.getProperty ("hidden", false);
         }
 
         void forget()
         {
+            supporterName.clear(); supporterHidden = false;
             store = {};
             store.save();
             sendChangeMessage();

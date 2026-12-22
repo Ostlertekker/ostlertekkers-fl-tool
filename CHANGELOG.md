@@ -2,6 +2,18 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.53 – Supporter-Liste, pures Schwarz, weiße Abzeichen
+- **Supporter-Liste** unter Updates → Supporter → „Anzeigen“: die Discord-Namen aller, die den Kick Builder gekauft haben
+  und genannt werden möchten, als Kapseln; wer anonym bleiben will, zählt als „+ N weitere Supporter“. Die Liste kommt live
+  vom Server – neue Käufer erscheinen sofort nach dem Eintragen, das offene Fenster lädt jede Minute neu.
+- **Freiwillig eintragen:** Nach dem Freischalten fragt das FL Tool einmal, ob du mit deinem Discord-Namen in die Liste
+  möchtest. Später unter Kick Builder → Konto → Supporter-Liste: eintragen, Namen ändern oder austragen.
+  Notizen aus dem Lizenz-Dashboard werden nie veröffentlicht; im Dashboard lassen sich unpassende Namen ausblenden.
+- **Hintergrund pures Schwarz** (wie „True Black“ bei Apple), Gruppen in dunklem Grau darauf, Seitenleiste fast schwarz mit
+  feiner Trennlinie.
+- **BETA/PAID-Abzeichen jetzt weiß** wie bei Apple und noch etwas kleiner; BETA leuchtet weiter sanft auf und ab.
+- Server: neue Tabelle `supporters` und Endpunkte (`/api/supporters`, `/api/account/supporter`, Admin-Ausblenden) mit Tests.
+
 ## 2.0.52 – BETA- und PAID-Abzeichen im KICK-PRO-Stil
 - Seitenleiste: „KORG Custom Lab“ trägt jetzt eine kleine runde **BETA**-Kapsel im Stil des KICK-PRO-Logos (Verlauf
   Lila → Weiß, extra fette Schrift), unten an der Schriftlinie direkt hinter dem Namen – wie die alten iPhone-Abzeichen.

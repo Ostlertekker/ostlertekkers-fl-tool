@@ -15,6 +15,7 @@
 #include "../../Source/Report.h"
 #include "../../Source/Lang.h"
 #include "../../Source/License.h"
+#include "../../Source/Supporters.h"
 #include "../../Source/FLTheme.h"
 #include "../../Source/ThemeGenerator.h"
 #include "../../Source/HoloColorPack.h"
@@ -330,6 +331,38 @@ struct LicenseTests : juce::UnitTest
             live.signOut();
             expect (! live.unlocked ("kickbuilder"), "nach Abmelden gesperrt");
             file.replaceWithText (backup);
+        }
+        beginTest ("Supporter-Liste: Antwort lesen, offline, Fenster");
+        {
+            License::Answer a; a.status = 200;
+            a.json = juce::JSON::parse (juce::String::fromUTF8 (R"({"ok":true,"supporters":[{"name":"Tekk Fan","since":1},{"name":"Jürgen Ö","since":2},{"name":"  ","since":3}],"others":4})"));
+            auto s = License::Supporters::parse (a);
+            expect (s.ok && s.names.size() == 2 && s.names[1] == juce::String::fromUTF8 ("Jürgen Ö") && s.others == 4, s.names.joinIntoString (","));
+            License::Answer off; auto o = License::Supporters::parse (off);
+            expect (! o.ok && o.names.isEmpty(), "offline = nicht ok, keine Namen");
+            expect (License::message ("bad_name").contains ("32") && License::message ("not_owner").contains ("Kick Builder"));
+            Supporters::Chips chips;
+            License::Supporters many; many.ok = true; many.others = 3;
+            for (int i = 0; i < 40; ++i) many.names.add ("Supporter " + juce::String (i));
+            chips.set (many);
+            int h = chips.heightFor (500);
+            expect (h > 200 && h < 2000, "Namen umbrechen in mehrere Zeilen: " + juce::String (h));
+            License::Manager m;
+            expect (! m.supporterListed());
+            {
+                Theme::LookAndFeel lnf; juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+                {
+                    Supporters::View v;
+                    License::Supporters demo; demo.ok = true; demo.others = 2;
+                    for (auto* n : { "BassBude69", "Tekk Fan", "Hardtekk Holger", "ravequeen", "Jürgen Ö", "KickJunkie", "BWK Crew", "nachtschicht.tekk" })
+                        demo.names.add (juce::String::fromUTF8 (n));
+                    v.showForTests (demo);
+                    auto img = v.createComponentSnapshot (v.getLocalBounds());
+                    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("supporter_liste.png"); f.deleteFile();
+                    juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
+                }
+                juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+            }
         }
     }
 };

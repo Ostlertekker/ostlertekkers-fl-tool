@@ -22,7 +22,7 @@ const TZ = "Europe/Berlin";
 const BOT_UA = /bot|crawler|spider|preview|discord|slack|telegram|whatsapp|facebookexternalhit|twitter|curl\/|wget|python-requests|headless/i;
 
 // ------------------------------------------------------------------ Hilfen
-import { handleLicense } from "./license.js";
+import { handleLicense, publicSupporters } from "./license.js";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
@@ -397,6 +397,9 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <button onclick="resetCode()">Reset-Code erstellen</button></div>
 <div id="rnew" class="note"></div>
 <details style="margin-top:10px"><summary class="note">Protokoll</summary><div id="laudit" class="note"></div></details></div>
+<div class="card" style="margin-top:12px"><h2>Supporter-Liste</h2>
+<p class="note">Käufer tragen sich im FL Tool selbst ein (freiwillig). Die Liste ist öffentlich unter <code>/api/supporters</code> und erscheint im FL Tool unter Updates. Unpassende Namen hier ausblenden.</p>
+<table id="stbl"></table></div>
 <div class="card" style="margin-top:12px"><h2>Sicherheit · Konten</h2>
 <div class="note">Jedes Konto ist an EIN Gerät gebunden. Computer verloren oder kaputt? Gerät freigeben – die nächste Anmeldung (egal wo) wird das neue Hauptgerät.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
@@ -458,6 +461,9 @@ async function unrevokeLic(id){if(!confirm('Sperre von Lizenz '+id+' aufheben? H
  const r=await api('/api/admin/licenses/'+id+'/unrevoke',{method:'POST'});if(!r.ok)alert('Fehler: '+(r.error==='already_owned'?'Das Konto hat das Produkt inzwischen über eine andere Lizenz':r.error));loadLic()}
 async function deleteLic(id){if(!confirm('Eintrag '+id+' endgültig löschen?'))return;
  const r=await api('/api/admin/licenses/'+id+'/delete',{method:'POST'});if(!r.ok)alert('Fehler: '+(r.error==='still_active'?'Aktive Lizenz – erst sperren':r.error));loadLic()}
+async function loadSup(){try{const r=await api('/api/admin/supporters');const S=r.supporters||[];
+ document.getElementById('stbl').innerHTML=S.length?'<tr><th>Name</th><th>Konto</th><th>Stand</th><th></th></tr>'+S.map(x=>'<tr><td>'+escL(x.name)+(x.hidden_by_admin?' <span class="note">(ausgeblendet)</span>':'')+'</td><td>'+escL(x.username)+'</td><td>'+dL(x.updated_at)+'</td><td><button data-u="'+escL(x.username)+'" data-h="'+(x.hidden_by_admin?'0':'1')+'" onclick="hideSup(this)">'+(x.hidden_by_admin?'Einblenden':'Ausblenden')+'</button></td></tr>').join(''):'<tr><td class="note">Noch niemand eingetragen.</td></tr>'}catch(e){}}
+async function hideSup(b){await api('/api/admin/supporters/hide',{method:'POST',body:JSON.stringify({username:b.dataset.u,hidden:b.dataset.h==='1'})});loadSup()}
 async function loadUsers(){try{const r=await api('/api/admin/users');let U=r.users||[];
  const old=document.getElementById('uold').checked,lim=Date.now()/1000-90*86400;
  const last=u=>Math.max(u.last_seen||0,u.last_event||0,u.created_at||0);
@@ -469,7 +475,7 @@ async function deleteUser(username){if(!confirm('Konto „'+username+'“ endgü
  const r=await api('/api/admin/users/delete',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadUsers();loadLic();loadSec()}
 async function assignLic(id){const username=prompt('Benutzername des Kontos:');if(!username)return;
  const r=await api('/api/admin/licenses/'+id+'/assign',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadLic()}
-async function load(){loadLic();loadSec();loadUsers();
+async function load(){loadLic();loadSec();loadUsers();loadSup();
  let s;try{s=await api('/api/stats')}catch(e){if(e===401){sessionStorage.removeItem('pw');location.reload()}return}
  const T=s.totals;
  document.getElementById('cards').innerHTML=card('Downloads gesamt',T.all)+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))
@@ -511,6 +517,9 @@ export default {
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
+      if (path === "/api/supporters" && request.method === "GET")       // oeffentliche Supporter-Liste (nur Opt-in), 60 s Cache
+        return new Response(JSON.stringify(await publicSupporters(env)), { headers: { "content-type": "application/json; charset=utf-8",
+                                                                                        "cache-control": "public, max-age=60", "access-control-allow-origin": "*" } });
       if (path.startsWith("/api/account/") || path.startsWith("/api/license/") || path.startsWith("/api/admin/")) {
         const r = await handleLicense(request, env, path, isAdmin);
         if (r) return r;

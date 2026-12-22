@@ -101,7 +101,7 @@ namespace ThemeGen
             {
                 auto r = cardRect (i).toFloat();
                 auto img = r.withTrimmedBottom (26).reduced (1);
-                g.setColour (juce::Colour (0xff1c1c1e));
+                g.setColour (juce::Colour (0xff2c2c2e));
                 g.fillRoundedRectangle (r, 12.0f);
                 {
                     juce::Graphics::ScopedSaveState ss (g);

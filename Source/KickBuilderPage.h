@@ -393,6 +393,7 @@ public:
         accountRow = acc.add (de ("Nicht angemeldet"), de ("Mit einem Konto bleibt deine Lizenz nach Neuinstallation und auf weiteren Rechnern erhalten."),
                               &accountButtons, 300);
         checkRow = acc.add (de ("Lizenz prüfen"), {}, &checkBtn, 170);
+        supporterRow = acc.add (de ("Supporter-Liste"), {}, &supporterBtn, 170);
         recoveryRow = acc.add (de ("Wiederherstellungscode"),
                                de ("Damit setzt du dein Passwort zurück, falls du es vergisst. Ein neuer Code ersetzt den alten."),
                                &recoveryBtn, 170);
@@ -421,6 +422,7 @@ public:
                 KickUi::open (safe.getComponent(), safe->manager, KickUi::Dialog::Mode::showCode, {}, code);
             });
         };
+        supporterBtn.onClick = [this] { editSupporter(); };
         checkBtn.setButtonText (de ("Erneut prüfen"));
         checkBtn.onClick = [this] { manager.refresh(); };
         for (auto* b : { &loginBtn, &createBtn, &logoutBtn }) accountButtons.addChildComponent (b);
@@ -478,6 +480,23 @@ public:
         else if (in) state = de ("Für dieses Konto ist noch keine Lizenz aktiv.");
         checkRow->setVisible (in);
         recoveryRow->setVisible (in);
+        // Supporter-Liste: nur fuer Kaeufer, freiwillig
+        supporterRow->setVisible (in && on);
+        supporterBtn.setButtonText (manager.supporterListed() ? de ("Ändern …") : de ("Eintragen …"));
+        supporterRow->setDescription (manager.supporterListed()
+            ? (manager.supporterHidden ? de ("Eingetragen als „") + manager.supporterName + de ("“ – von OSTLERTEKKER ausgeblendet.")
+                                       : de ("Du stehst als „") + manager.supporterName + de ("“ in der Liste (Updates → Supporter). Danke!"))
+            : de ("Freiwillig: Zeig deinen Discord-Namen in der Supporter-Liste im FL Tool."));
+        supporterBtn.setEnabled (! manager.busy);
+        // Nach dem Freischalten einmal fragen, ob man in die Liste moechte
+        if (on && ! wasUnlocked && initialised && in && ! manager.supporterListed() && ! askedFlag().existsAsFile())
+        {
+            askedFlag().create();
+            juce::Component::SafePointer<KickBuilderPage> safe (this);
+            juce::Timer::callAfterDelay (600, [safe] { if (safe != nullptr) safe->editSupporter (true); });
+        }
+        wasUnlocked = on;
+        initialised = true;
         checkRow->setDescription (state);
         checkBtn.setEnabled (! manager.busy);
         if (onStateChanged) onStateChanged();
@@ -505,12 +524,42 @@ private:
         KickUi::open (this, manager, KickUi::Dialog::Mode::activate);
     }
 
+    static juce::File askedFlag() { return License::storeFile().getSiblingFile ("supporter_gefragt"); }
+    // Discord-Namen fuer die Supporter-Liste eintragen, aendern oder austragen
+    void editSupporter (bool afterPurchase = false)
+    {
+        auto* w = new juce::AlertWindow (afterPurchase ? de ("Danke für deinen Kauf!") : de ("Supporter-Liste"),
+                                         de ("Möchtest du mit deinem Discord-Namen in der Supporter-Liste im FL Tool stehen? ")
+                                         + de ("Die Liste kann jeder sehen. Du kannst dich jederzeit wieder austragen."),
+                                         juce::MessageBoxIconType::NoIcon, this);
+        w->addTextEditor ("name", manager.supporterName, de ("Discord-Name"));
+        w->addButton (manager.supporterListed() ? de ("Speichern") : de ("Eintragen"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+        if (manager.supporterListed()) w->addButton (de ("Austragen"), 2);
+        w->addButton (afterPurchase ? de ("Nein, danke") : de ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<KickBuilderPage> safe (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
+        {
+            if (safe == nullptr || r == 0) return;
+            auto name = w->getTextEditorContents ("name").trim();
+            if (r == 1 && name.isEmpty()) { safe->supporterRow->setDescription (License::message ("bad_name")); safe->relayout(); return; }
+            safe->manager.setSupporter (name, r == 1, [safe] (juce::String error)
+            {
+                if (safe == nullptr) return;
+                safe->refresh();
+                if (error.isNotEmpty()) { safe->supporterRow->setDescription (License::message (error)); safe->relayout(); }
+            });
+        }), true);
+    }
+
     void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh(); }
     void timerCallback() override { manager.refresh(); }
 
     License::Manager& manager;
     Ui::Card* unlockCard = nullptr;
     Ui::Card* doneCard = nullptr;
+    Ui::Row* supporterRow = nullptr;
+    juce::TextButton supporterBtn;
+    bool wasUnlocked = false, initialised = false;
     Ui::Row *activateRow = nullptr, *buyRow = nullptr, *setupRow = nullptr, *doneRow = nullptr, *accountRow = nullptr, *checkRow = nullptr, *recoveryRow = nullptr;
     KickUi::Benefits benefits;
     juce::TextButton activateBtn, buyBtn, loginBtn, createBtn, logoutBtn, checkBtn, recoveryBtn;

@@ -130,3 +130,22 @@ API (alle Antworten JSON):
 - Offline-Nutzung bis zu 3 Tage; wer die Uhr weit zurückstellt, wird erkannt und muss online prüfen.
 - Der eigentliche Kick Builder ist noch nicht gebaut – freigeschaltete Käufer sehen „Freigeschaltet“ und
   bekommen ihn mit einem späteren Update.
+
+## Supporter-Liste
+
+Im FL Tool gibt es unter **Updates → Supporter** eine Liste mit den Discord-Namen der Käufer des Kick Builders.
+
+- **Freiwillig (Opt-in):** Nur wer den Kick Builder besitzt **und** sich selbst einträgt, steht drin. Nach dem
+  Freischalten fragt das FL Tool einmal nach; später geht es unter **Kick Builder → Konto → Supporter-Liste**
+  (eintragen, Namen ändern, austragen).
+- **Die Notiz einer Lizenz im Dashboard wird nie veröffentlicht.**
+- **Automatisch aktuell:** Die Liste kommt live vom Server (`/api/supporters`). Wer sich einträgt, erscheint sofort;
+  im geöffneten Fenster lädt sie jede Minute neu. Gesperrte Lizenzen und gelöschte Konten fallen automatisch heraus.
+  Käufer, die nicht genannt werden wollen, zählen als „+ N weitere Supporter“.
+- **Kontrolle:** Im Dashboard unter **Supporter-Liste** kannst du unpassende Namen ausblenden und wieder einblenden.
+- Namen: 2–32 Zeichen, Buchstaben (auch Umlaute), Ziffern, Leerzeichen, `. _ - #`, keine Links oder `@everyone`.
+
+Server einmal aktualisieren (legt die Tabelle `supporters` an) – im Terminal auf dem Mac:
+```
+cd /tmp && rm -rf otfl-server && git clone --depth 1 https://github.com/Ostlertekker/ostlertekkers-fl-tool otfl-server && bash otfl-server/server/download-stats/deploy.sh
+```

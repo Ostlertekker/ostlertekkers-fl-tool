@@ -13,6 +13,7 @@
 #include "NanoPage.h"
 #include "ThemePage.h"
 #include "Updater.h"
+#include "Supporters.h"
 #include "KickHost.h"
 #include "KorgLabPage.h"
 
@@ -573,6 +574,11 @@ public:
         notesCard->addCustom (&notes, 60);
         notesRow = dynamic_cast<Ui::Row*> (notes.getParentComponent());
 
+        auto& sup = form.section ("Supporter");
+        supporterBtn.setButtonText (de ("Anzeigen"));
+        supporterRow = sup.add (de ("Supporter-Liste"), de ("Alle, die den Kick Builder gekauft haben und genannt werden möchten."), &supporterBtn, 140);
+        supporterBtn.onClick = [this] { Supporters::show (this); };
+
         auto& log = form.section ("Hilfe");
         reportBtn.setButtonText (de ("Melden …"));
         log.add ("Problem melden", de ("Schickt deine Beschreibung und das Protokoll direkt an OSTLERTEKKER."), &reportBtn, 140);
@@ -597,8 +603,26 @@ public:
 
     ~UpdatesPage() override { updater.removeChangeListener (this); }
 
+    // Anzahl der Supporter fuer die Zeile holen (hoechstens jede Minute)
+    void refreshSupporters()
+    {
+        auto t = juce::Time::getMillisecondCounter();
+        if (lastSupporterFetch != 0 && t - lastSupporterFetch < 60000) return;
+        lastSupporterFetch = t;
+        juce::Component::SafePointer<UpdatesPage> safe (this);
+        License::fetchSupporters ([safe] (License::Supporters s)
+        {
+            if (safe == nullptr || ! s.ok) return;
+            int n = s.names.size() + s.others;
+            safe->supporterRow->setDescription (n == 0 ? de ("Noch niemand eingetragen – sei der Erste!")
+                                                : juce::String (n) + de (" Supporter – danke! Klick auf „Anzeigen“ für alle Namen."));
+            safe->relayout();
+        });
+    }
+
     void refresh()
     {
+        refreshSupporters();
         using S = Updater::State;
         auto st = updater.getState();
         auto& r = updater.getRelease();
@@ -656,8 +680,9 @@ private:
     std::function<void()> onInstall;
     juce::Label installed, latest, state, checked, notes;
     juce::ProgressBar bar { updater.progressRef() };
-    juce::TextButton check, install, logBtn, reportBtn;
-    Ui::Row *progressRow = nullptr, *installRow = nullptr, *notesRow = nullptr;
+    juce::TextButton check, install, logBtn, reportBtn, supporterBtn;
+    Ui::Row *progressRow = nullptr, *installRow = nullptr, *notesRow = nullptr, *supporterRow = nullptr;
+    juce::uint32 lastSupporterFetch = 0;
     Ui::Card* notesCard = nullptr;
 };
 
@@ -783,7 +808,7 @@ public:
         juce::ColourGradient grad (Theme::sidebar.brighter (0.03f), 0.0f, 0.0f, Theme::sidebar.darker (0.06f), 0.0f, (float) getHeight(), false);
         g.setGradientFill (grad);
         g.fillRect (side);
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.setColour (juce::Colours::white.withAlpha (0.08f));          // feine Trennlinie auf Schwarz
         g.fillRect (side.getRight() - 1, 0, 1, getHeight());
         g.setColour (Theme::dim);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
@@ -894,24 +919,23 @@ private:
             {
                 float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 5.0f;
                 // kleine runde Kapsel unten an der Schriftlinie (wie die alten iPhone-Abzeichen)
-                juce::Font bf (juce::FontOptions (7.0f, juce::Font::bold).withStyle ("Black"));
+                juce::Font bf (juce::FontOptions (6.3f, juce::Font::bold).withStyle ("Black"));
                 bf.setExtraKerningFactor (0.1f);
-                float h = 10.0f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 8.0f;
+                float h = 8.5f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 6.5f;
                 float baseline = r.getCentreY() + font.getAscent() * 0.5f - font.getDescent() * 0.15f;
                 auto badgeR = juce::Rectangle<float> (x, baseline - h + 1.0f, w, h);
                 if (badgeR.getRight() > r.getRight() - 4.0f) badgeR.setX (r.getRight() - 4.0f - w);
-                const juce::Colour violet (0xffbf5af2);
+                const juce::Colour glowCol = juce::Colours::white;      // weiss wie bei Apple
                 if (pulsing)                                    // weicher Schein, der auf- und abschwillt
                 {
                     float a = glow();
                     for (int i = 4; i >= 1; --i)
                     {
-                        g.setColour (violet.withAlpha (0.10f * a * (5 - i) / 4.0f + 0.02f * a));
+                        g.setColour (glowCol.withAlpha (0.09f * a * (5 - i) / 4.0f + 0.02f * a));
                         g.fillRoundedRectangle (badgeR.expanded ((float) i * 1.3f), h * 0.5f + (float) i);
                     }
                 }
-                auto top = pulsing ? violet.interpolatedWith (juce::Colour (0xffe9c8ff), glow() * 0.6f) : violet;
-                g.setGradientFill (juce::ColourGradient (top, badgeR.getTopLeft(), juce::Colours::white, badgeR.getBottomRight(), false));
+                g.setColour (juce::Colours::white.withAlpha (pulsing ? 0.82f + 0.18f * glow() : 0.95f));
                 g.fillRoundedRectangle (badgeR, h * 0.5f);
                 g.setColour (juce::Colour (0xff0b0d10));
                 g.setFont (bf);
