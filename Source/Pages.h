@@ -711,6 +711,7 @@ public:
         }
         start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
         addAndMakeVisible (discord);
+        addAndMakeVisible (fullscreen);
         addAndMakeVisible (glitchLogo);
         kick.onStateChanged = [this]
         {
@@ -841,8 +842,22 @@ public:
         for (auto* p : pages) p->setBounds (r);
         auto sideAll = getLocalBounds().removeFromLeft (sidebarWidth);
         glitchLogo.setBounds (sideAll.reduced (22, 0).withHeight (60).withY (24));
+        fullscreen.setBounds (sideAll.getRight() - 46, getHeight() - 40, 28, 28);
         discord.setBounds (sideAll.removeFromBottom (92).removeFromTop (44).reduced (14, 4));
     }
+
+    // F11 (alle Systeme) bzw. Ctrl+Cmd+F (Mac) schaltet Vollbild um
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        bool macCombo = k.getKeyCode() == 'F' && k.getModifiers().isCommandDown() && k.getModifiers().isCtrlDown();
+        if (k.getKeyCode() == juce::KeyPress::F11Key || macCombo)
+        {
+            FullscreenButton::toggle (*this);
+            return true;
+        }
+        return false;
+    }
+    void parentSizeChanged() override { fullscreen.repaint(); }
 
 private:
     // Knopf zum BWK-Discord (oeffnet die Einladung im Browser / in der Discord-App)
@@ -876,6 +891,49 @@ private:
         }
     };
     DiscordButton discord;
+    // Vollbild an/aus (Mac: echtes macOS-Vollbild, Windows: ganzer Bildschirm). Kuerzel: F11, Mac auch Ctrl+Cmd+F
+    struct FullscreenButton : juce::Button
+    {
+        FullscreenButton() : juce::Button ("Vollbild")
+        {
+            setTooltip (Lang::tr ("Vollbild an/aus (F11)"));
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            onClick = [this] { toggle (*this); };
+        }
+        static juce::ResizableWindow* windowOf (juce::Component& c)
+        {
+            if (auto* w = c.findParentComponentOfClass<juce::ResizableWindow>()) return w;
+            return dynamic_cast<juce::ResizableWindow*> (c.getTopLevelComponent());
+        }
+        static bool isOn (juce::Component& c) { auto* w = windowOf (c); return w != nullptr && w->isFullScreen(); }
+        static void toggle (juce::Component& c)
+        {
+            if (auto* w = windowOf (c)) w->setFullScreen (! w->isFullScreen());
+        }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (juce::Colours::white.withAlpha (down ? 0.5f : over ? 0.38f : 0.22f));
+            g.drawRoundedRectangle (r, 6.0f, 1.0f);
+            // Pfeile nach aussen (Vollbild an) bzw. nach innen (Vollbild aus)
+            bool on = isOn (*this);
+            auto ic = r.reduced (r.getWidth() * 0.28f);
+            float k = ic.getWidth() * 0.36f;
+            juce::Path p;
+            auto corner = [&] (juce::Point<float> c, float dx, float dy)
+            {
+                if (on) { c = c + juce::Point<float> (dx * k, dy * k); dx = -dx; dy = -dy; }
+                p.startNewSubPath (c.x + dx * k, c.y); p.lineTo (c); p.lineTo (c.x, c.y + dy * k);
+            };
+            corner (ic.getTopLeft(), 1, 1);
+            corner (ic.getTopRight(), -1, 1);
+            corner (ic.getBottomLeft(), 1, -1);
+            corner (ic.getBottomRight(), -1, -1);
+            g.setColour (Theme::chrome.withAlpha (over || down ? 0.95f : 0.7f));
+            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    };
+    FullscreenButton fullscreen;
     GlitchLogo glitchLogo;
 
 
@@ -912,13 +970,12 @@ private:
             g.drawText (text, r.withTrimmedLeft (37), juce::Justification::centredLeft);
             if (tag.isNotEmpty())                               // z. B. "PAID" oder "BETA"
             {
-                float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 5.0f;
-                // kleine runde Kapsel unten an der Schriftlinie (wie die alten iPhone-Abzeichen)
-                juce::Font bf (juce::FontOptions (6.3f, juce::Font::bold).withStyle ("Black"));
-                bf.setExtraKerningFactor (0.1f);
-                float h = 8.5f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 6.5f;
-                float baseline = r.getCentreY() + font.getAscent() * 0.5f - font.getDescent() * 0.15f;
-                auto badgeR = juce::Rectangle<float> (x, baseline - h + 1.0f, w, h);
+                float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 7.0f;
+                // runde Kapsel neben dem Text, gut lesbar (wie die iPhone-Abzeichen)
+                juce::Font bf (juce::FontOptions (9.0f, juce::Font::bold).withStyle ("Black"));
+                bf.setExtraKerningFactor (0.08f);
+                float h = 14.0f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 11.0f;
+                auto badgeR = juce::Rectangle<float> (x, r.getCentreY() - h * 0.5f + 0.5f, w, h);
                 if (badgeR.getRight() > r.getRight() - 4.0f) badgeR.setX (r.getRight() - 4.0f - w);
                 const juce::Colour glowCol = juce::Colours::white;      // weiss wie bei Apple
                 if (pulsing)                                    // weicher Schein, der auf- und abschwillt

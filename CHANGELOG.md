@@ -2,6 +2,17 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.55 – Vollbild, größere Abzeichen, eigener Boot-Name für die ESX-1
+- **Passt sich jedem Bildschirm an:** Das FL Tool öffnet sich passend zur Bildschirmgröße, und die ganze Oberfläche wächst
+  beim Vergrößern des Fensters gleichmäßig mit – auf großen Bildschirmen ist alles größer statt winzig.
+- **Vollbild:** neuer Knopf unten in der Seitenleiste, dazu F11 (Mac auch Ctrl+Cmd+F) und der grüne Knopf am Mac.
+- **BETA, PAID und PRO** sind wieder größer und gut lesbar.
+- **KORG Custom Lab → Boot-Name (ESX-1, SmartMedia):** Statt „ELECTRIBE SX“ läuft beim Einschalten dein eigener Name
+  durchs Display (bis 12 Zeichen). Das Lab nimmt die KORG-Firmware 1.02 (ZIP oder ESX0102N.BSS), ändert nur diesen Text,
+  setzt die Prüfsumme wie vom Gerät verlangt, prüft das Ergebnis gegen und legt alle drei Update-Dateien in einen Ordner
+  oder direkt auf die Karte. Mit Vorschau und Anleitung nach der offiziellen KORG-Update-Anleitung.
+  Auf einer echten ESX-1 noch nicht ausprobiert. Andere Geräte folgen, sobald ihr Aufbau geprüft ist.
+
 ## 2.0.54 – Flacher Look ohne graue Flächen
 - **Alles verschmilzt mit dem Schwarz:** keine grauen Kästen mehr hinter den Einstellungen, nur feine Trennlinien.
 - **Seitenleiste ohne Balken:** der gewählte Punkt ist weiß und fett mit kleiner pinker Markierung links, die anderen gedimmt.

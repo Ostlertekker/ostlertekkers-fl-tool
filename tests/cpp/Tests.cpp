@@ -21,6 +21,7 @@
 #include "../../Source/HoloColorPack.h"
 #include "../../Source/StartSound.h"
 #include "../../Source/NanoPage.h"
+#include "../../Source/ScaledHost.h"
 #include "LicenseFixtures.h"
 
 struct VersionTests : juce::UnitTest
@@ -1142,7 +1143,8 @@ struct KorgLabTests : juce::UnitTest
             expect (page.device().id == "esx1_sm" && page.installPrepAllowed());
             for (int t : { (int) KorgLabPage::tabFirmware, (int) KorgLabPage::tabInstall, (int) KorgLabPage::tabBackup, (int) KorgLabPage::tabAnalysis, (int) KorgLabPage::tabHelp })
                 expect (page.tabAvailable (t), "ESX-1 kann alles: " + KorgLabPage::tabName (t));
-            expect (page.actionLabels().size() == 5);
+            expect (page.actionLabels().size() == 6);
+            expect (page.tabAvailable (KorgLabPage::tabBoot), "ESX-1 SM: Boot-Name");
             // Geraete ohne belegten Download/Ablauf: diese Reiter gibt es dort gar nicht
             for (int i : { 1, 2, 3 })
             {
@@ -1150,6 +1152,7 @@ struct KorgLabTests : juce::UnitTest
                 expect (! page.tabAvailable (KorgLabPage::tabFirmware) && ! page.tabAvailable (KorgLabPage::tabInstall) && ! page.tabAvailable (KorgLabPage::tabAnalysis),
                         page.device().id + ": nur was geht");
                 expect (page.tabAvailable (KorgLabPage::tabBackup) && page.tabAvailable (KorgLabPage::tabHelp));
+                expect (! page.tabAvailable (KorgLabPage::tabBoot), page.device().id + ": Boot-Name nur wo geprueft");
                 for (auto& a : page.actionLabels()) expect (! a.containsIgnoreCase ("Firmware"), page.device().id + ": keine Firmware-Aktion");
                 page.showTab (KorgLabPage::tabFirmware);
                 expect (page.currentTab() != KorgLabPage::tabFirmware, "gesperrter Reiter springt auf einen erlaubten");
@@ -1208,6 +1211,186 @@ struct KorgLabTests : juce::UnitTest
 static KorgLabTests korgLabTests;
 
 
+
+// ================================================================== KORG Boot-Name + Skalierung
+struct BootNameTests : juce::UnitTest
+{
+    BootNameTests() : juce::UnitTest ("KORG Boot-Name + Skalierung", "OTFL") {}
+    // kuenstliche ESX-1-Systemdatei: 2 MB, Kennung KORG/BSS, Lauftext an einer Stelle, Pruefsumme 0
+    static juce::MemoryBlock fakeBss (size_t off = 0x5b598)
+    {
+        juce::MemoryBlock m (Korg::BootName::fileSize, true);
+        auto* p = static_cast<juce::uint8*> (m.getData());
+        juce::Random r (7);
+        for (size_t i = 0x20; i < m.getSize(); ++i) p[i] = (juce::uint8) (r.nextInt (256) & 0x9f);   // nie druckbar: keine Zufallstreffer
+        std::memcpy (p, "KORG\0\0\0\x71" "BSS 01020000", 20);
+        auto fr = Korg::BootName::framesFor ("ELECTRIBE SX");
+        for (int k = 0; k < 17; ++k) { std::memcpy (p + off + (size_t) k * 8, fr[k].toRawUTF8(), 6); p[off + (size_t) k * 8 + 6] = p[off + (size_t) k * 8 + 7] = 0; }
+        Korg::BootName::fixChecksum (m);
+        return m;
+    }
+    void runTest() override
+    {
+        beginTest ("Bilder des Lauftexts wie in der KORG-Firmware");
+        {
+            auto fr = Korg::BootName::framesFor ("ELECTRIBE SX");
+            const char* korg[] = { "     E", "    EL", "   ELE", "  ELEC", " ELECT", "ELECTR", "LECTRI", "ECTRIB", "CTRIBE", "TRIBE ", "RIBE S", "IBE SX", "BE SX ", "E SX  ", " SX  E", "SX  EL", "X  ELE" };
+            expectEquals (fr.size(), 17);
+            for (int k = 0; k < 17; ++k) expectEquals (fr[k], juce::String (korg[k]));
+        }
+        beginTest ("Name pruefen");
+        {
+            expect (Korg::BootName::checkName ("OSTLERTEKKER").isEmpty());
+            expect (Korg::BootName::checkName ("BWK CREW 666").isEmpty());
+            expect (Korg::BootName::checkName ("").isNotEmpty());
+            expect (Korg::BootName::checkName ("DREIZEHNZEICH").isNotEmpty(), "13 Zeichen");
+            expect (Korg::BootName::checkName ("A\\B").isNotEmpty() && Korg::BootName::checkName ("A~B").isNotEmpty() && Korg::BootName::checkName (juce::String::fromUTF8 ("ÄRGER")).isNotEmpty());
+        }
+        beginTest ("Datei erkennen, Namen setzen, nur Text + letztes Wort geaendert, Pruefsumme 0");
+        {
+            auto m = fakeBss();
+            auto info = Korg::BootName::inspect (m, "ESX0102N.BSS");
+            expect (info.ok(), info.error);
+            expectEquals (info.current, juce::String ("ELECTRIBE SX"));
+            expectEquals ((int) info.offset, 0x5b598);
+            expect (! info.original && info.fileName == "ESX0102N.BSS" && info.device == "esx1_sm");
+            juce::String err;
+            auto out = Korg::BootName::apply (m, "OSTLERTEKKER", err, "ESX0102N.BSS");
+            expect (err.isEmpty(), err);
+            expectEquals ((int) out.getSize(), Korg::BootName::fileSize);
+            expect (Korg::BootName::wordSum (out) == 0);
+            auto again = Korg::BootName::inspect (out);
+            expect (again.ok() && again.current == "OSTLERTEKKER", again.current + again.error);
+            auto* a = static_cast<const juce::uint8*> (m.getData()); auto* b = static_cast<const juce::uint8*> (out.getData());
+            int changedOutside = 0;
+            for (size_t i = 0; i < out.getSize() - 4; ++i) if (a[i] != b[i] && (i < 0x5b598 || i >= 0x5b598 + 17 * 8)) ++changedOutside;
+            expectEquals (changedOutside, 0);
+            // kurzer Name: mit Leerzeichen aufgefuellt, wieder lesbar
+            auto out2 = Korg::BootName::apply (out, "BWK", err);
+            expect (err.isEmpty() && Korg::BootName::inspect (out2).current == "BWK");
+            // zurueck zum Original-Text ergibt wieder exakt die Ausgangsdatei
+            auto back = Korg::BootName::apply (out2, "ELECTRIBE SX", err);
+            expect (err.isEmpty() && back == m, "zurueck = Original");
+        }
+        beginTest ("Falsche Dateien werden nicht angefasst");
+        {
+            juce::String err;
+            auto m = fakeBss();
+            auto broken = m; static_cast<juce::uint8*> (broken.getData())[1000] ^= 1;
+            expect (! Korg::BootName::inspect (broken).ok(), "Pruefsumme kaputt");
+            expect (Korg::BootName::apply (broken, "TEST", err).getSize() == 0 && err.isNotEmpty());
+            juce::MemoryBlock small (1000, true);
+            expect (! Korg::BootName::inspect (small).ok());
+            expect (! Korg::BootName::inspect (m, "EMX0102N.BSS").ok(), "EMX-1 noch nicht");
+            // Lauftext doppelt: lieber nichts tun
+            auto twice = fakeBss();
+            auto fr = Korg::BootName::framesFor ("ELECTRIBE SX");
+            auto* p = static_cast<juce::uint8*> (twice.getData());
+            for (int k = 0; k < 17; ++k) { std::memcpy (p + 0x100000 + (size_t) k * 8, fr[k].toRawUTF8(), 6); p[0x100000 + (size_t) k * 8 + 6] = p[0x100000 + (size_t) k * 8 + 7] = 0; }
+            Korg::BootName::fixChecksum (twice);
+            expect (! Korg::BootName::inspect (twice).ok(), "doppelt");
+            expect (Korg::BootName::apply (m, "BAD\\NAME", err).getSize() == 0);
+        }
+        beginTest ("Echte KORG-Datei (wenn vorhanden: OTFL_ESX_BSS)");
+        {
+            auto path = juce::SystemStats::getEnvironmentVariable ("OTFL_ESX_BSS", {});
+            if (path.isNotEmpty() && juce::File (path).existsAsFile())
+            {
+                juce::String err;
+                auto m = Korg::BootName::load (juce::File (path), err);
+                auto info = Korg::BootName::inspect (m);
+                expect (info.ok() && info.original && info.current == "ELECTRIBE SX", info.error + " / " + info.label);
+                auto out = Korg::BootName::apply (m, "OSTLERTEKKER", err);
+                expect (err.isEmpty() && Korg::BootName::wordSum (out) == 0 && Korg::BootName::inspect (out).current == "OSTLERTEKKER", err);
+                logMessage ("echte Datei: " + info.label + ", Lauftext bei 0x" + juce::String::toHexString ((juce::int64) info.offset));
+                auto outF = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ESX0102N_OSTLERTEKKER.BSS");
+                outF.replaceWithData (out.getData(), out.getSize());
+            }
+            else logMessage ("keine echte Datei angegeben - uebersprungen");
+        }
+        beginTest ("Lab-Seite: Reiter Boot-Name, Datei laden, Vorschau, Dateien schreiben");
+        {
+            Theme::LookAndFeel lnf;
+            juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+            auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("otfl_boot_test");
+            tmp.deleteRecursively(); tmp.createDirectory();
+            Korg::rootOverride() = tmp.getChildFile ("lab");
+            {
+                KorgLabPage page;
+                page.setSize (1100, 1100);
+                page.setDevice (0);
+                page.showTab (KorgLabPage::tabBoot);
+                expectEquals (page.currentTab(), (int) KorgLabPage::tabBoot);
+                auto bss = tmp.getChildFile ("ESX0102N.BSS");
+                auto m = fakeBss(); bss.replaceWithData (m.getData(), m.getSize());
+                // ZIP wie von KORG: BFS, BSS, BDS
+                auto zipF = tmp.getChildFile ("ESX_V102.zip");
+                {
+                    juce::ZipFile::Builder zb;
+                    auto bfs = tmp.getChildFile ("ESX0101F.BFS"); bfs.replaceWithText ("BFS-DATEN");
+                    auto bds = tmp.getChildFile ("ESX0102D.BDS"); bds.replaceWithText ("BDS-DATEN");
+                    zb.addFile (bfs, 9, "ESX_V102/ESX0101F.BFS"); zb.addFile (bss, 9, "ESX_V102/ESX0102N.BSS"); zb.addFile (bds, 9, "ESX_V102/ESX0102D.BDS");
+                    juce::FileOutputStream o (zipF); zb.writeToStream (o, nullptr);
+                }
+                expect (page.loadBootFile (zipF).isEmpty());
+                page.setBootName ("OSTLERTEKKER");
+                expect (page.bootStatusText().startsWith ("Bereit"), page.bootStatusText());
+                auto card = tmp.getChildFile ("karte"); card.createDirectory();
+                expect (page.writeBootFiles (card).isEmpty(), page.bootStatusText());
+                juce::String err;
+                auto written = Korg::BootName::load (card.getChildFile ("ESX0102N.BSS"), err);
+                expect (Korg::BootName::inspect (written).current == "OSTLERTEKKER");
+                expect (card.getChildFile ("ESX0101F.BFS").loadFileAsString() == "BFS-DATEN" && card.getChildFile ("ESX0102D.BDS").loadFileAsString() == "BDS-DATEN");
+                expect (page.bootStatusText().contains ("ESX0102N.BSS"));
+                // falsche Datei: klare Meldung
+                expect (page.loadBootFile (tmp.getChildFile ("ESX0101F.BFS")).isNotEmpty());
+                expect (page.loadBootFile (bss).isEmpty());
+                page.setBootName ("BWK CREW");
+                // Display-Animation wie in der Firmware: Schritt 2 leer, dann Bilder 0..16, danach Kreis
+                expect (page.lcdSnapshot (0).isValid() && page.lcdFrame().isEmpty(), "beim Einschalten leer");
+                page.lcdSnapshot (3); expectEquals (page.lcdFrame(), juce::String ("     B"));
+                page.lcdSnapshot (2 + 6); expectEquals (page.lcdFrame(), juce::String ("BWK CR"));
+                page.lcdSnapshot (2 + 20); expectEquals (page.lcdFrame(), juce::String ("BWK CR"));       // Kreis beginnt wieder bei Bild 5
+                {
+                    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("lcd_frames"); dir.deleteRecursively(); dir.createDirectory();
+                    page.setBootName ("OSTLERTEKKER");
+                    for (int t = 0; t < 2 + 20 + 14; ++t)
+                    {
+                        auto im = page.lcdSnapshot (t);
+                        juce::FileOutputStream o (dir.getChildFile (juce::String (t).paddedLeft ('0', 3) + ".png")); juce::PNGImageFormat().writeImageToStream (im, o);
+                    }
+                    page.setBootName ("BWK CREW");
+                    page.lcdSnapshot (2 + 8);
+                }
+                juce::Image img = page.createComponentSnapshot (page.getLocalBounds());
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("korglab_bootname.png");
+                shot.deleteFile(); juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o);
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+            Korg::rootOverride() = juce::File();
+            tmp.deleteRecursively();
+        }
+        beginTest ("Oberflaeche passt sich der Fenstergroesse an");
+        {
+            expectWithinAbsoluteError (ScaledHost::scaleFor (1180, 780), 1.0f, 0.001f);
+            expectWithinAbsoluteError (ScaledHost::scaleFor (2360, 1560), 2.0f, 0.001f);
+            expectWithinAbsoluteError (ScaledHost::scaleFor (1920, 780), 1.0f, 0.001f);          // Hoehe begrenzt
+            expectWithinAbsoluteError (ScaledHost::scaleFor (6000, 4000), ScaledHost::maxScale, 0.001f);
+            expectWithinAbsoluteError (ScaledHost::scaleFor (600, 400), ScaledHost::minScale, 0.001f);
+            juce::Component inner;
+            ScaledHost host (inner);
+            for (auto [w, h] : { std::pair<int,int> { 1512, 945 }, { 2560, 1440 }, { 1920, 1080 }, { 1000, 640 } })
+            {
+                host.setSize (w, h);
+                float s = host.currentScale();
+                // Inhalt bekommt mindestens die Entwurfsgroesse und fuellt das Fenster komplett
+                expect (inner.getWidth() >= 1180 - 1 && inner.getHeight() >= 780 - 1 || s <= ScaledHost::minScale + 0.001f, juce::String (w) + "x" + juce::String (h));
+                expect (std::abs ((float) inner.getWidth() * s - (float) w) < s + 1.0f && std::abs ((float) inner.getHeight() * s - (float) h) < s + 1.0f, "fuellt Fenster");
+            }
+        }
+    }
+};
+static BootNameTests bootNameTests;
 
 // ================================================================== NANO Audio-reaktiv
 struct NanoAudioTests : juce::UnitTest

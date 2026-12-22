@@ -16,6 +16,7 @@ namespace Lang
         {
             static const char* pairs[][2] = {
                 { "Intro: ", "Intro: " },
+                { "Vollbild an/aus (F11)", "Full screen on/off (F11)" },
                 { "Laufschrift: \"", "Ticker: \"" },
                 { ": keine LED   ·   Funktion unten einstellen", ": no LED   ·   set the function below" },
                 { "   ·   Taste am Gerät anklicken, um sie einzustellen", "   ·   click a button on the device to set it up" },

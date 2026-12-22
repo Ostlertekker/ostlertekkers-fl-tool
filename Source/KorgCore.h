@@ -851,4 +851,193 @@ namespace Korg
         juce::String msg;
         ArchiveItem item;
     };
+
+    // ------------------------------------------------------------------ Boot-Name (ESX-1)
+    // Beim Einschalten laeuft auf der ESX-1 der Text "ELECTRIBE SX" als Lauflicht durch. Die Firmware (.BSS) speichert ihn
+    // als 17 fertige Bilder zu je 6 Zeichen (jedes 8 Bytes, mit Nullen aufgefuellt). Hier werden nur diese Textbytes ersetzt,
+    // kein Programmcode. Danach wird die Pruefsumme so gesetzt, wie es das Update im Geraet verlangt:
+    // Summe aller 32-Bit-Woerter (Big Endian) der ganzen Datei = 0; ausgeglichen wird im letzten Wort (Fuellbereich).
+    // Aufbau gemessen an KORG 1.02 (SmartMedia) und 01.03.01 (SD), Quelle: Newtribe-SX (tools/sh3/bsspack.py, firmware/sm/README.md).
+    namespace BootName
+    {
+        constexpr int fileSize = 0x200000, frames = 17, frameBytes = 8, width = 6, maxLen = 12;
+
+        struct Known { const char* sha256; const char* label; const char* device; const char* fileName; };
+        inline const Known* known (const juce::String& sha)
+        {
+            static const Known k[] = {
+                { "68fab1b99c27bfdcf10edca3c3d6511032ab9025bd209ab4b34d1e56424b5326", "KORG ESX-1 Firmware 1.02 (SmartMedia), Original", "esx1_sm", "ESX0102N.BSS" },
+                { "729d6cdfdfb28c8f958ddd0f1a4f3c55bc24df4d0f9a5d1e1cced4562ec97a88", "KORG ESX-1 Firmware 01.03.01 (SD), Original", "esx1_sd", "ESX0103N.BSS" } };
+            for (auto& x : k) if (sha == x.sha256) return &x;
+            return nullptr;
+        }
+
+        inline juce::uint32 be32 (const juce::uint8* p) { return ((juce::uint32) p[0] << 24) | ((juce::uint32) p[1] << 16) | ((juce::uint32) p[2] << 8) | p[3]; }
+        inline juce::uint32 wordSum (const juce::MemoryBlock& m)
+        {
+            auto* p = static_cast<const juce::uint8*> (m.getData());
+            juce::uint32 s = 0;
+            for (size_t i = 0; i + 4 <= m.getSize(); i += 4) s += be32 (p + i);
+            return s;
+        }
+        inline void fixChecksum (juce::MemoryBlock& m)
+        {
+            auto* p = static_cast<juce::uint8*> (m.getData());
+            auto last = m.getSize() - 4;
+            for (int i = 0; i < 4; ++i) p[last + (size_t) i] = 0;
+            juce::uint32 v = (juce::uint32) (0u - wordSum (m));
+            p[last] = (juce::uint8) (v >> 24); p[last + 1] = (juce::uint8) (v >> 16); p[last + 2] = (juce::uint8) (v >> 8); p[last + 3] = (juce::uint8) v;
+        }
+
+        // Die 17 Bilder aus einem 14-Zeichen-Kreis (Name auf 12 aufgefuellt + 2 Leerzeichen), mit 5 Leerzeichen Vorlauf
+        inline juce::StringArray framesFor (const juce::String& text12)
+        {
+            auto c = text12.paddedRight (' ', maxLen).substring (0, maxLen) + "  ";
+            auto l = juce::String ("     ") + c + c.substring (0, 3);
+            juce::StringArray r;
+            for (int k = 0; k < frames; ++k) r.add (l.substring (k, k + width));
+            return r;
+        }
+
+        // Nur Zeichen, die das Display der ESX-1 sicher wie am Computer zeigt (HD44780, ohne \ und ~)
+        inline bool allowedChar (juce::juce_wchar c)
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || juce::String (" -_.!?#&+*/:=()'").containsChar (c);
+        }
+        // leer = in Ordnung, sonst Grund
+        inline juce::String checkName (const juce::String& name)
+        {
+            if (name.trim().isEmpty()) return u8 ("Bitte einen Namen eingeben");
+            if (name.length() > maxLen) return u8 ("Höchstens 12 Zeichen – das Display ist klein");
+            for (auto c : name) if (! allowedChar (c)) return u8 ("Das Zeichen „") + juce::String::charToString (c) + u8 ("“ kann das Display nicht zeigen. Erlaubt: A–Z, a–z, 0–9, Leerzeichen und - _ . ! ? # & + * / : = ( ) '");
+            return {};
+        }
+
+        struct Info
+        {
+            juce::String error;            // leer = Datei passt
+            juce::String current;          // aktueller Lauftext, z. B. "ELECTRIBE SX"
+            juce::String label;            // z. B. Original 1.02 oder geaenderte Firmware
+            juce::String device;           // esx1_sm / esx1_sd (leer wenn unbekannt)
+            juce::String fileName;         // Name, den das Geraet erwartet
+            juce::String sha256;
+            size_t offset = 0;             // Beginn des ersten Bildes
+            bool original = false;
+            bool ok() const { return error.isEmpty(); }
+        };
+
+        inline bool frameAt (const juce::uint8* p, juce::String& out)
+        {
+            for (int i = 0; i < width; ++i) if (p[i] < 0x20 || p[i] > 0x7d) return false;
+            if (p[6] != 0 || p[7] != 0) return false;
+            out = juce::String (reinterpret_cast<const char*> (p), (size_t) width);
+            return true;
+        }
+
+        inline Info inspect (const juce::MemoryBlock& m, const juce::String& nameHint = {})
+        {
+            Info info;
+            auto* p = static_cast<const juce::uint8*> (m.getData());
+            if (m.getSize() != (size_t) fileSize) { info.error = u8 ("Das ist keine ESX-1-Systemdatei (.BSS, genau 2 MB)."); return info; }
+            if (std::memcmp (p, "KORG", 4) != 0 || std::memcmp (p + 8, "BSS ", 4) != 0) { info.error = u8 ("Das ist keine ESX-1-Systemdatei (Kennung KORG/BSS fehlt)."); return info; }
+            if (nameHint.startsWithIgnoreCase ("EMX")) { info.error = u8 ("Für die EMX-1 ist der Boot-Name noch nicht geprüft."); return info; }
+            if (wordSum (m) != 0) { info.error = u8 ("Die Prüfsumme der Datei stimmt nicht – die Datei ist beschädigt. Bitte die Original-Datei von KORG verwenden."); return info; }
+            {
+                juce::SHA256 h (m.getData(), m.getSize());
+                info.sha256 = h.toHexString().toLowerCase();
+            }
+            int found = 0;
+            const size_t span = (size_t) (frames * frameBytes);
+            for (size_t off = 0x20; off + span <= m.getSize(); off += 4)
+            {
+                juce::String f0;
+                if (p[off] != ' ' || ! frameAt (p + off, f0) || ! f0.startsWith ("     ")) continue;
+                juce::StringArray fr;
+                bool good = true;
+                for (int k = 0; k < frames && good; ++k) { juce::String f; good = frameAt (p + off + (size_t) (k * frameBytes), f); fr.add (f); }
+                if (! good) continue;
+                auto c = fr[5] + fr[11] + fr[13].substring (4);          // 14-Zeichen-Kreis zurueckgewinnen
+                if (c.length() != 14 || ! c.endsWith ("  ")) continue;
+                if (framesFor (c.substring (0, maxLen)) != fr) continue;
+                ++found;
+                info.offset = off;
+                info.current = c.substring (0, maxLen).trimEnd();
+            }
+            if (found != 1)
+            {
+                info.error = found == 0 ? u8 ("Den Lauftext beim Start finde ich in dieser Datei nicht. Unterstützt: ESX-1 Firmware 1.02 (SmartMedia) und 01.03.01 (SD).")
+                                        : u8 ("Der Lauftext kommt mehrfach vor – die Datei wird zur Sicherheit nicht verändert.");
+                return info;
+            }
+            if (auto* k = known (info.sha256)) { info.original = true; info.label = u8 (k->label); info.device = k->device; info.fileName = k->fileName; }
+            else
+            {
+                info.label = u8 ("Geänderte ESX-1-Firmware (z. B. schon mit eigenem Namen)");
+                auto ver = juce::String (reinterpret_cast<const char*> (p + 12), 4);
+                info.fileName = "ESX" + ver + "N.BSS";
+                info.device = (be32 (p + 4) == 0xF1) ? "esx1_sd" : "esx1_sm";
+            }
+            return info;
+        }
+
+        // Neue Datei mit eigenem Lauftext. Leer zurueck + Grund, wenn etwas nicht passt.
+        inline juce::MemoryBlock apply (const juce::MemoryBlock& original, const juce::String& name, juce::String& error, const juce::String& nameHint = {})
+        {
+            error = checkName (name);
+            if (error.isNotEmpty()) return {};
+            auto info = inspect (original, nameHint);
+            if (! info.ok()) { error = info.error; return {}; }
+            juce::MemoryBlock out (original);
+            auto* p = static_cast<juce::uint8*> (out.getData());
+            auto fr = framesFor (name.trim());
+            for (int k = 0; k < frames; ++k)
+            {
+                auto* f = p + info.offset + (size_t) (k * frameBytes);
+                auto t = fr[k].toRawUTF8();
+                for (int i = 0; i < width; ++i) f[i] = (juce::uint8) t[i];
+                f[6] = f[7] = 0;
+            }
+            fixChecksum (out);
+            // Gegenprobe: liest sich die neue Datei wieder, und hat sich ausser Text und letztem Wort nichts geaendert?
+            auto check = inspect (out, nameHint);
+            const auto* a = static_cast<const juce::uint8*> (original.getData());
+            size_t textEnd = info.offset + (size_t) (frames * frameBytes), lastWord = out.getSize() - 4;
+            bool onlyText = true;
+            for (size_t i = 0; i < out.getSize() && onlyText; ++i)
+                if (a[i] != p[i] && ! (i >= info.offset && i < textEnd) && i < lastWord) onlyText = false;
+            if (! check.ok() || check.current != name.trim() || wordSum (out) != 0 || ! onlyText)
+            { error = u8 ("Gegenprobe fehlgeschlagen – es wurde nichts gespeichert."); return {}; }
+            return out;
+        }
+
+        // Datei lesen: .BSS direkt oder aus der KORG-ZIP (z. B. ESX_V102.zip) die ESX....N.BSS herausholen
+        inline juce::MemoryBlock load (const juce::File& f, juce::String& error, juce::String* innerName = nullptr)
+        {
+            error.clear();
+            if (f.getSize() > 64 * 1024 * 1024) { error = u8 ("Datei ist zu groß"); return {}; }
+            juce::MemoryBlock m;
+            if (! f.loadFileAsData (m)) { error = u8 ("Datei kann nicht gelesen werden"); return {}; }
+            if (innerName) *innerName = f.getFileName();
+            if (m.getSize() >= 4 && std::memcmp (m.getData(), "PK\x03\x04", 4) == 0)
+            {
+                juce::ZipFile zip (f);
+                for (int i = 0; i < zip.getNumEntries(); ++i)
+                {
+                    auto* e = zip.getEntry (i);
+                    auto n = e->filename.fromLastOccurrenceOf ("/", false, false);
+                    if (n.startsWithIgnoreCase ("ESX") && n.endsWithIgnoreCase ("N.BSS") && e->uncompressedSize == fileSize)
+                    {
+                        std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
+                        juce::MemoryBlock inner;
+                        if (in == nullptr || in->readIntoMemoryBlock (inner, fileSize) != (size_t) fileSize) { error = u8 ("Datei im ZIP kann nicht gelesen werden"); return {}; }
+                        if (innerName) *innerName = n;
+                        return inner;
+                    }
+                }
+                error = u8 ("In diesem ZIP ist keine ESX-1-Systemdatei (ESX....N.BSS).");
+                return {};
+            }
+            return m;
+        }
+    }
 }

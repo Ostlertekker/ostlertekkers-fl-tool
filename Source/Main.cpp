@@ -8,6 +8,7 @@
 #include "Overlay.h"
 #include "Pages.h"
 #include "LocalServer.h"
+#include "ScaledHost.h"
 
 class FLToolApplication : public juce::JUCEApplication
 {
@@ -96,16 +97,28 @@ private:
     {
     public:
         MainWindow (juce::Component* content)
-            : DocumentWindow ("OstlerTekkers FL Tool", Theme::bg, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+            : DocumentWindow ("OstlerTekkers FL Tool", Theme::bg, DocumentWindow::allButtons),
+              main (content), host (*content)
         {
-            setUsingNativeTitleBar (true);
-            setContentOwned (content, true);
+            setUsingNativeTitleBar (true);                  // Mac: gruener Knopf = Vollbild, Windows: Maximieren
+            setContentNonOwned (&host, true);
             setResizable (true, false);
-            setResizeLimits (980, 660, 4000, 3000);         // kleiner geht nicht, damit nichts ueberlappt
-            centreWithSize (getWidth(), getHeight());
+            setResizeLimits (900, 600, 8000, 5000);         // die Oberflaeche skaliert mit, siehe ScaledHost
+            setBounds (ScaledHost::initialBounds());
             setVisible (true);
         }
+        ~MainWindow() override { clearContentComponent(); }
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+        // Vollbild-Kuerzel auch, wenn gerade nichts im Fenster den Fokus hat
+        bool keyPressed (const juce::KeyPress& k) override
+        {
+            bool macCombo = k.getKeyCode() == 'F' && k.getModifiers().isCommandDown() && k.getModifiers().isCtrlDown();
+            if (k.getKeyCode() == juce::KeyPress::F11Key || macCombo) { setFullScreen (! isFullScreen()); return true; }
+            return DocumentWindow::keyPressed (k);
+        }
+    private:
+        std::unique_ptr<juce::Component> main;              // MainComponent, gehoert dem Fenster
+        ScaledHost host;
     };
 
     void showSettings()

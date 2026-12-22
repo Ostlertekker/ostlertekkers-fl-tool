@@ -130,3 +130,8 @@ Creative Commons Namensnennung 2.0 (CC BY 2.0, https://creativecommons.org/licen
 
 KORG, ELECTRIBE und die Modellnamen sind Marken der KORG Inc. Das FL Tool ist ein unabhängiges
 Programm und steht in keiner Verbindung zu KORG.
+
+## KORG Custom Lab – Boot-Name (ESX-1)
+Der Aufbau der ESX-1-Systemdatei (Kennung, Prüfsumme, Lage des Start-Lauftexts) wurde aus der Dokumentation des
+Community-Projekts Newtribe-SX (github.com/vxdy/NewTribe-SX, GPL-2.0) übernommen und an der KORG-Datei 1.02 nachgeprüft.
+Es wurde kein Code aus Newtribe-SX übernommen. KORG und Electribe sind Marken der KORG Inc.
