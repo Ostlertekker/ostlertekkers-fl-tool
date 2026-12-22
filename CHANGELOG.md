@@ -2,6 +2,23 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.50 – KORG Custom Lab neu: echte Geräte, einfach wie bei Apple
+- **Echte Fotos statt Schema-Zeichnungen:** ESX-1, EMX-1, electribe und electribe sampler als richtige Fotos (frei lizenziert
+  von Wikimedia Commons, Urheber werden im Tool und in THIRD_PARTY_NOTICES.md genannt). Die SD-Versionen zeigen das Foto der
+  SmartMedia-Version (außen gleich) – das steht direkt unter dem Foto. Für den electribe sampler gibt es kein freies Foto: Er zeigt
+  das electribe-Foto (gleiches Gehäuse) in Schwarz nachgefärbt, auch das steht dabei.
+- **Eigenes Foto:** Mit „Eigenes Foto …“ kannst du ein Bild von deinem eigenen Gerät einsetzen; „Original-Foto“ stellt es zurück.
+- **Neuer, einfacher Aufbau:** oben alle Geräte als Fotoleiste zum Anklicken, darunter das große Foto, „Das kannst du hier machen“
+  und nur die Reiter, die bei diesem Gerät wirklich funktionieren: Firmware laden, Update-Anleitung, Sichern, Datei prüfen, Hilfe.
+  - ESX-1, electribe, electribe sampler: alles.
+  - ESX-1 SD, EMX-1, EMX-1 SD: Sichern und Hilfe (für sie gibt es bei KORG keine Firmware zum Laden).
+- **Entfernt, weil es auf keinem Gerät funktioniert:** Look, Pixel-Studio und Patches (waren nur Vorschauen – auf keine Electribe
+  übertragbar), Projekte, Status-Plaketten, „Erweiterte Infos“ und alles Unbelegte.
+- Firmware laden: ein Knopf „Laden“, danach steht gleich da, ob die Datei geprüft ist und zu deinem Gerät passt.
+- Datei prüfen erklärt das Ergebnis in einem Satz (z. B. „Offizielle KORG-Firmware 1.02 für ESX-1“) und warnt, wenn die Datei zu
+  einem anderen Gerät gehört. Prüfsumme, Hex-Ansicht und Vergleich gibt es weiter unter „Technische Details zeigen“.
+- Update-Anleitung mit Abhaken (wird gespeichert), Sichern mit einem Knopf „Karte sichern …“.
+
 ## 2.0.49 – KICK PRO: Export Center, Reality Check, A/B, Variationen, größere Bibliothek
 - **Export Center** (Knopf „Export“ oben in KICK PRO): zwei Modi – *Finished* (mit FX-Kette, normalisiert, Limiter) und
   *ESX Ready* (trocken, −3 dB Platz für ESX-Effekte/Röhre, 44,1 kHz / 16 Bit / Mono + smpl-Chunk). Format, Rate, Mono,

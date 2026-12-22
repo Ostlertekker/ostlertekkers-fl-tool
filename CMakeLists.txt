@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.49")
+set(APP_VERSION "2.0.50")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -55,7 +55,11 @@ juce_add_binary_data(FLToolData SOURCES
     Resources/korg/korg_emx1_sd.json
     Resources/korg/korg_electribe2.json
     Resources/korg/korg_electribe2_sampler.json
-    Resources/korg/korg_firmware.json)
+    Resources/korg/korg_firmware.json
+    Resources/korg/photos/device_esx1.jpg
+    Resources/korg/photos/device_emx1.jpg
+    Resources/korg/photos/device_e2.jpg
+    Resources/korg/photos/device_es2.jpg)
 
 juce_generate_juce_header(OstlerTekkersFLTool)
 target_sources(OstlerTekkersFLTool PRIVATE Source/Main.cpp)

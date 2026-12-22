@@ -114,3 +114,19 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## Gerätefotos im KORG Custom Lab (Resources/korg/photos)
+
+Die Fotos stammen von Wikimedia Commons und stehen unter der Lizenz
+Creative Commons Namensnennung 2.0 (CC BY 2.0, https://creativecommons.org/licenses/by/2.0/).
+Änderungen: zugeschnitten und verkleinert; beim electribe sampler zusätzlich nachgefärbt.
+
+| Datei | Gerät | Urheber | Quelle |
+|---|---|---|---|
+| device_esx1.jpg | KORG Electribe SX (ESX-1) | Annie Roi | https://commons.wikimedia.org/wiki/File:Korg_Electribe_SX_(ESX-1).jpg |
+| device_emx1.jpg | KORG Electribe MX (EMX-1) | Kirby Urner | https://commons.wikimedia.org/wiki/File:Korg_Electribe_MX.jpg |
+| device_e2.jpg | KORG electribe (2014) | Pete Brown | https://commons.wikimedia.org/wiki/File:Korg_Electribe_EMX2_Music_Production_Station_%2B_ESX2_Sampler_Music_Production_Station,_along_with_Taktile_USB_Controller_Keyboard_-_2015_NAMM_Show.jpg |
+| device_es2.jpg | electribe sampler (aus dem electribe-Foto, nachgefärbt) | Pete Brown | wie oben |
+
+KORG, ELECTRIBE und die Modellnamen sind Marken der KORG Inc. Das FL Tool ist ein unabhängiges
+Programm und steht in keiner Verbindung zu KORG.
