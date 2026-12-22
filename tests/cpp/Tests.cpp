@@ -1623,9 +1623,9 @@ struct KorgDownloadTests : juce::UnitTest
                 page.showTab (KorgLabPage::tabFirmware);
                 auto& row = page.firmwareRow (0);
                 expect (row.fw.version == "1.02" && row.dl.isVisible() && row.getParentComponent()->isVisible());
-                row.dl.triggerClick();
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-                for (int i = 0; i < 200 && page.anyDownloadRunning(); ++i) juce::Thread::sleep (50);
+                row.dl.onClick();                                    // direkt (triggerClick waere asynchron)
+                expect (page.anyDownloadRunning() || page.getLastMessage().isNotEmpty(), "Download gestartet");
+                for (int i = 0; i < 400 && page.anyDownloadRunning(); ++i) juce::Thread::sleep (50);
                 page.pumpDownloads();
                 expect (row.downloaded, row.status);
                 expect (page.currentTab() == KorgLabPage::tabAnalysis && page.reportText().contains ("1.02"), "sofort analysiert: " + page.reportText().substring (0, 400));
