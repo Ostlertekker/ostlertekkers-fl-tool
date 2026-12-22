@@ -12,6 +12,7 @@ Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → 
 - **Hintergrund pures Schwarz** (wie „True Black“ bei Apple), Gruppen in dunklem Grau darauf, Seitenleiste fast schwarz mit
   feiner Trennlinie.
 - **BETA/PAID-Abzeichen jetzt weiß** wie bei Apple und noch etwas kleiner; BETA leuchtet weiter sanft auf und ab.
+- **Seitenleiste:** Der gewählte Menüpunkt ist jetzt ein durchsichtiger Glas-Balken statt vollem Pink – einheitlich und moderner.
 - Server: neue Tabelle `supporters` und Endpunkte (`/api/supporters`, `/api/account/supporter`, Admin-Ausblenden) mit Tests.
 
 ## 2.0.52 – BETA- und PAID-Abzeichen im KICK-PRO-Stil

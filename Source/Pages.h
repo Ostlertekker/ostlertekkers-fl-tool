@@ -898,14 +898,16 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (selected)
+            if (selected)                                           // durchsichtiger Glas-Balken statt vollem Pink
             {
-                g.setColour (Theme::red);
+                g.setColour (juce::Colours::white.withAlpha (0.11f));
                 g.fillRoundedRectangle (r, 8.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.07f));
+                g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
             }
             else if (over || down)
             {
-                g.setColour (juce::Colours::white.withAlpha (down ? 0.1f : 0.06f));
+                g.setColour (juce::Colours::white.withAlpha (down ? 0.08f : 0.045f));
                 g.fillRoundedRectangle (r, 8.0f);
             }
             auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (20.0f).withSizeKeepingCentre (20.0f, 20.0f);
@@ -944,7 +946,7 @@ private:
             if (badge)
             {
                 auto dot = juce::Rectangle<float> (r.getRight() - 22, r.getCentreY() - 5, 10, 10);
-                g.setColour (selected ? juce::Colours::white : Theme::red);
+                g.setColour (Theme::red);
                 g.fillEllipse (dot);
             }
         }
