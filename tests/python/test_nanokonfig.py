@@ -55,6 +55,55 @@ class NanoKonfigTests(unittest.TestCase):
                 lit = m.seq_mask(c["steps"], c["rate"], c["length"], c["loop"], k * 0.0625 + 0.01)
                 self.assertEqual(sum(1 << i for i in range(30) if lit[i]), want)
 
+    def test_audio_matches_reference(self):
+        """Audio-reaktiv: Skript rechnet exakt wie die Referenz (gegen die auch das FL Tool geprueft wird)"""
+        import json
+        m = self.load(None)
+        with open(os.path.join(HERE, "..", "data", "audio_masks.json")) as f:
+            data = json.load(f)
+        self.assertEqual(len(data["cases"]), 18)
+        lit_any = set()
+        for c in data["cases"]:
+            st = m.AudioState()
+            for k, s in enumerate(data["signal"]):
+                lit = m.audio_update(st, c["mode"], c["gain"], s["level"], s["bands"], s["dt"])
+                got = sum(1 << i for i in range(30) if lit[i])
+                self.assertEqual(got, c["masks"][k], "%s %s Schritt %d" % (c["mode"], c["gain"], k))
+                if got: lit_any.add(c["mode"])
+        self.assertEqual(lit_any, set(m.AUDIO_MODES), "jeder Modus leuchtet irgendwann")
+
+    def test_audio_chase_reads_mixer(self):
+        """CHASE=AUDIO liest den Pegel aus dem Mixer und blitzt bei einem Schlag"""
+        m = self.load([("CHASE", "AUDIO"), ("AUDIO_MODE", "KICK"), ("AUDIO_TRACK", "3"), ("AUDIO_GAIN", "1")])
+        self.assertEqual(m.CHASE, "AUDIO"); self.assertEqual(m.AUDIO_TRACK, 3)
+        import mixer
+        peaks = {3: 0.0}
+        mixer.getTrackPeaks = lambda t, mode=0: peaks.get(t, 0.0)
+        c = m.make_chase()
+        for _ in range(10): c.levels(0.016, 0.04)
+        peaks[3] = 0.9
+        lv = c.levels(0.016, 0.04)
+        self.assertEqual(sum(1 for v in lv.values() if v > 0), 16, "Kick Flash: S und M leuchten")
+
+    def test_fader_functions(self):
+        """FN_FADER/FN_KNOB: Fader stellt Mixer-Lautstaerke ein, LINK laesst FL machen, Unsinn wird verworfen"""
+        m = self.load([("FN_FADER", "MXVOL:1,LINK,LINK,LINK,LINK,LINK,LINK,MXVOL:0"), ("FN_KNOB", "MXPAN:1,CHVOL:2,LINK,LINK,LINK,LINK,LINK,LINK")])
+        self.assertEqual(m.FN_FADER[0], "MXVOL:1")
+        import mixer, channels
+        got = {}
+        mixer.setTrackVolume = lambda t, v, *a: got.__setitem__(("vol", t), v)
+        mixer.setTrackPan = lambda t, v, *a: got.__setitem__(("pan", t), v)
+        channels.channelCount = lambda *a: 8
+        channels.setChannelVolume = lambda c, v, *a: got.__setitem__(("ch", c), v)
+        e = E(0xB1, 72, 127); m.OnMidiMsg(e)
+        self.assertTrue(e.handled); self.assertAlmostEqual(got[("vol", 1)], 1.0)
+        e = E(0xB1, 74, 0); m.OnMidiMsg(e); self.assertAlmostEqual(got[("vol", 0)], 0.0)
+        e = E(0xB1, 16, 0); m.OnMidiMsg(e); self.assertAlmostEqual(got[("pan", 1)], -1.0)
+        e = E(0xB1, 17, 127); m.OnMidiMsg(e); self.assertAlmostEqual(got[("ch", 1)], 1.0)
+        e = E(0xB1, 73, 50); m.OnMidiMsg(e); self.assertFalse(e.handled, "LINK bleibt bei FL")
+        m2 = self.load([("FN_FADER", "MXVOL:1,XX,LINK,LINK,LINK,LINK,LINK,LINK")])
+        self.assertEqual(m2.FN_FADER, ["LINK"] * 8, "ungueltige Liste wird ignoriert")
+
     def test_seq_follows_song_position(self):
         """CHASE=SEQ: beim Spielen zaehlt die echte Song-Position, nicht die eigene Uhr"""
         steps = ["0" * 30] * 16

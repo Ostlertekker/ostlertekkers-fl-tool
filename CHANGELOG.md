@@ -2,6 +2,24 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.47 – Nano Control Center: Audio-reaktiv + MIDI-Manager
+- **Audio-reaktiv** (neuer Reiter „Audio“, Lauflicht „Audio-reaktiv“): Kick Flash, Bass Pulse, Drop Mode, Rave Strobe,
+  Full Spectrum, Beat Sync; Empfindlichkeit einstellbar.
+  - In FL liest das Skript den Pegel direkt aus dem Mixer (Master oder Insert; Spektrum = Inserts 1–8) – ohne Zusatz-Software.
+  - Ohne FL: beliebiger Audio-Eingang des Rechners mit Pegelanzeige und 8 Frequenzbändern (FFT). Für Systemton BlackHole (Mac)
+    oder Stereomix / VB-Cable (Windows) als Eingang wählen. Der Mac fragt einmal nach der Mikrofon-Erlaubnis.
+  - Tool und Skript rechnen exakt gleich (Referenzdatei mit 18 Fällen × 900 Schritten, in C++ und Python geprüft).
+- **MIDI-Manager** (neuer Reiter „MIDI“):
+  - 6 Profile: Hardtekk Mixer, Kick Design, Bass Control, FX Control, Mastering, Live Performance (Licht bleibt unverändert).
+  - Fader und Drehregler neu: Mixer-Lautstärke/-Panorama (Insert oder Master) und Kanal-Lautstärke/-Panorama direkt aus dem
+    Skript – oder wie bisher „Link to controller“.
+  - MIDI Learn: Regler an der nano bewegen wählt ihn aus. MIDI-Monitor zeigt jede Nachricht mit Namen (z. B. „Fader 3“).
+  - Diagnose: Gerät angeschlossen, Skript installiert/aktuell, Konfiguration geschrieben, FL läuft, aktives Profil.
+- Nicht enthalten: direkte Systemton-Aufnahme per ScreenCaptureKit (Mac) bzw. WASAPI-Loopback (Windows) – dafür den
+  Umweg über BlackHole / Stereomix nutzen.
+- Getestet (automatisch): Referenz-Gleichheit Tool/Skript, FFT-Bänder, Fader-Funktionen im Skript, Profile, Lernen,
+  Monitor, Seiten. Nicht mit echter nano und FL getestet.
+
 ## 2.0.46 – KORG CUSTOM LAB: Look, Pixel-Studio, Patches (Stufe 3 + 4)
 - **Look (Visual Customizer):** eigene schematische Vorschau je Modell (ESX-1/EMX-1 mit SmartMedia, SD-Varianten mit SD-Schacht,
   electribe/electribe sampler mit Touchpad und 2×8 Pads). Klick auf Gehäuse, Bedienfeld, Display, LEDs, Regler oder Beschriftung

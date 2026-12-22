@@ -120,6 +120,11 @@ SEQ_RATE = 0.25             # Schlaege pro Schritt
 SEQ_LEN = 16                # 1..16
 SEQ_LOOP = True
 
+# Audio-reaktiv (CHASE = "AUDIO"): LEDs folgen dem Pegel im Mixer
+AUDIO_MODE = "KICK"         # KICK BASS DROP RAVE SPECTRUM BEAT
+AUDIO_TRACK = 0             # 0 = Master, sonst Insert-Nummer (SPECTRUM nutzt Inserts 1-8)
+AUDIO_GAIN = 1.0            # 0.25..4
+
 # Gleichmaessige Bewegung: Das Geraet wird staendig kurz angefragt und dient so als
 # schneller Taktgeber. False = nur die etwa 20 Aufrufe pro Sekunde von FL.
 # (Helligkeitsstufen gehen nicht, schnelles Schalten flackert auf der Hardware.)
@@ -135,6 +140,8 @@ AUTO_SETUP = True
 FN_SOLO = ["LINK"] * 8
 FN_MUTE = ["LINK"] * 8
 FN_REC = ["LINK"] * 8
+FN_FADER = ["LINK"] * 8     # Fader: LINK, MXVOL:n, MXPAN:n, CHVOL:n, CHPAN:n
+FN_KNOB = ["LINK"] * 8      # Drehregler: wie Fader
 FN_CYCLE = FN_REW = FN_FF = FN_STOP = FN_PLAY = FN_RECORD = "LINK"
 FN_TRACK_L = FN_TRACK_R = FN_SET = FN_MARKER_L = FN_MARKER_R = "LINK"
 PATTERN_MODE = False        # True: TRACK <  > springen zum vorherigen / naechsten Pattern
@@ -151,12 +158,15 @@ BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_
              "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
                "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4), "INTRO_SECONDS": (1, 30),
-               "OUTRO_SECONDS": (1, 30), "STUDIO_RATE": (0.0625, 8), "SEQ_RATE": (0.0625, 8), "SEQ_LEN": (1, 16)}
+               "OUTRO_SECONDS": (1, 30), "STUDIO_RATE": (0.0625, 8), "SEQ_RATE": (0.0625, 8), "SEQ_LEN": (1, 16),
+               "AUDIO_TRACK": (0, 125), "AUDIO_GAIN": (0.25, 4)}
 INTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TEXT")
 OUTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TV")
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
 PREVIEW = ""                # vom FL Tool: "INTRO:<n>" / "OUTRO:<n>" = Lichtshow jetzt einmal zeigen
 FN_LIST_KEYS = ("FN_SOLO", "FN_MUTE", "FN_REC")
+CC_LIST_KEYS = ("FN_FADER", "FN_KNOB")
+AUDIO_MODES = ("KICK", "BASS", "DROP", "RAVE", "SPECTRUM", "BEAT")
 STUDIO_EFFECTS = ("RUN", "REVERSE", "RANDOM", "ALL", "ALT", "CHASE", "HEART", "STROBE", "WAVE", "CUSTOM")
 STUDIO_DIRS = ("LR", "RL", "PING", "OUT")
 FN_KEYS = ("FN_CYCLE", "FN_REW", "FN_FF", "FN_STOP", "FN_PLAY", "FN_RECORD",
@@ -195,6 +205,17 @@ def valid_mode(value):
     return mode.upper() in MODES and len(value) <= 12
 
 
+def valid_cc_fn(value):
+    kind, _, number = value.upper().partition(":")
+    if not number:
+        return kind == "LINK"
+    if kind in ("CHVOL", "CHPAN"):
+        return number.isdigit() and 1 <= int(number) <= 999
+    if kind in ("MXVOL", "MXPAN"):
+        return number.isdigit() and 0 <= int(number) <= 125
+    return False
+
+
 def valid_fn(value):
     kind, _, number = value.upper().partition(":")
     if not number:
@@ -226,6 +247,10 @@ def apply_config(text, target):
             parts = [p.strip() for p in value.split(",")]
             if len(parts) == 8 and all(valid_mode(p) for p in parts):
                 target[key] = parts
+        elif key in CC_LIST_KEYS:
+            parts = [p.strip().upper() for p in value.split(",")]
+            if len(parts) == 8 and all(valid_cc_fn(p) for p in parts):
+                target[key] = parts
         elif key in FN_LIST_KEYS:
             parts = [p.strip().upper() for p in value.split(",")]
             if len(parts) == 8 and all(valid_fn(p) for p in parts):
@@ -244,7 +269,9 @@ def apply_config(text, target):
             low, high = NUMBER_KEYS[key]
             number = min(max(number, low), high)
             target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
-                                                 "GAMING_BEATS", "EYE_SECONDS", "SEQ_LEN") else number
+                                                 "GAMING_BEATS", "EYE_SECONDS", "SEQ_LEN", "AUDIO_TRACK") else number
+        elif key == "AUDIO_MODE" and value.upper() in AUDIO_MODES:
+            target[key] = value.upper()
         elif key == "STUDIO_FX" and value.upper() in STUDIO_EFFECTS:
             target[key] = value.upper()
         elif key == "STUDIO_DIR" and value.upper() in STUDIO_DIRS:
@@ -265,7 +292,7 @@ def apply_config(text, target):
             target[key] = value.upper()
         elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
             target[key] = value.upper()
-        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", ""):
+        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", ""):
             target[key] = value.upper()
         elif key in TEXT_KEYS:
             target[key] = value[:40]
@@ -803,9 +830,109 @@ class Sequencer:
         return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
 
 
+# ---------------------------------------------------------------- Audio-reaktiv
+# Dieselbe Rechnung wie Nano::Audio::update im FL Tool (tests/data/audio_masks.json prueft beide).
+class AudioState:
+    def __init__(self):
+        self.t = 0.0
+        self.avg = 0.0
+        self.last = -1e9
+        self.quiet = 0.0
+        self.drop_until = -1e9
+        self.step = 0
+
+
+def audio_update(st, mode, gain, level, bands, dt):
+    """Ein Schritt: level 0..1, bands 8 Werte 0..1, dt in ms -> 30 LEDs (Liste bool)"""
+    lv = min(1.0, max(0.0, level * gain))
+    st.t += dt
+    alpha = min(1.0, dt / 200.0)
+    onset = lv > 0.08 and lv > st.avg * 1.35 + 0.03 and st.t - st.last >= 110.0
+    st.avg += (lv - st.avg) * alpha
+    if onset:
+        st.last = st.t
+        st.step += 1
+    if lv < 0.15:
+        st.quiet += dt
+    else:
+        if st.quiet >= 1500.0 and onset:
+            st.drop_until = st.t + 2000.0
+        st.quiet = 0.0
+    since = st.t - st.last
+    out = [False] * 30
+
+    def vu(only_r):
+        n = int(math.floor(lv * 8.0 + 0.5))
+        for c in range(min(8, n)):
+            out[16 + c] = True
+            if not only_r and lv > 0.4:
+                out[8 + c] = True
+            if not only_r and lv > 0.7:
+                out[c] = True
+
+    if mode == "KICK":
+        if since < 90.0:
+            out[0:16] = [True] * 16
+        elif since < 160.0:
+            out[0:8] = [True] * 8
+    elif mode == "BASS":
+        vu(False)
+    elif mode == "DROP":
+        if st.t < st.drop_until:
+            if int(math.floor((st.drop_until - st.t) / 80.0)) % 2 == 0:
+                out = [True] * 30
+        else:
+            vu(True)
+    elif mode == "RAVE":
+        if since < 150.0 and int(math.floor(since / 50.0)) % 2 == 0:
+            out = [True] * 30
+    elif mode == "SPECTRUM":
+        for c in range(8):
+            h = min(1.0, max(0.0, bands[c] * gain))
+            if h > 0.1:
+                out[16 + c] = True
+            if h > 0.35:
+                out[8 + c] = True
+            if h > 0.6:
+                out[c] = True
+    else:
+        if st.step > 0:
+            c = (st.step - 1) % 8
+            out[c] = out[8 + c] = out[16 + c] = True
+        if since < 100.0:
+            out[28] = True
+    return out
+
+
+def track_peak(track):
+    peak = fl_try(lambda: mixer.getTrackPeaks(track, midi.PEAK_LR),
+                  lambda: mixer.getTrackPeaks(track, 2),
+                  lambda: mixer.getTrackPeaks(track, 0))
+    return 0.0 if peak is None else max(0.0, min(1.0, float(peak)))
+
+
+class AudioChase:
+    """CHASE = "AUDIO": LEDs reagieren auf den Pegel im Mixer (Master/Insert, Spektrum = Inserts 1-8)"""
+    cut = 0.5
+
+    def __init__(self, seconds=None):
+        self.state = AudioState()
+        self.time = 0.0
+        self.limit = seconds
+        self.done = False
+
+    def levels(self, seconds, beats):
+        self.time += seconds
+        if self.limit is not None:
+            self.done = self.time >= self.limit
+        bands = [track_peak(i + 1) for i in range(8)] if AUDIO_MODE == "SPECTRUM" else [0.0] * 8
+        lit = audio_update(self.state, AUDIO_MODE, AUDIO_GAIN, track_peak(AUDIO_TRACK), bands, seconds * 1000.0)
+        return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
+
+
 def make_chase():
     return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column, "STUDIO": Studio,
-            "SEQ": Sequencer}.get(CHASE, lambda: None)()
+            "SEQ": Sequencer, "AUDIO": AudioChase}.get(CHASE, lambda: None)()
 
 
 class Intro:
@@ -1708,7 +1835,46 @@ def run_function(code):
 functions = build_functions()
 
 
+def run_cc_function(code, value):
+    """Fader/Drehregler (0..127) auf Mixer- oder Kanal-Lautstaerke/-Panorama"""
+    kind, _, number = code.partition(":")
+    if not number.isdigit():
+        return False
+    n = int(number)
+    v = value / 127.0
+    if kind == "MXVOL":
+        fl_try(lambda: mixer.setTrackVolume(n, v * 1.0))
+    elif kind == "MXPAN":
+        fl_try(lambda: mixer.setTrackPan(n, v * 2.0 - 1.0))
+    elif kind == "CHVOL" and n - 1 < channels.channelCount(True):
+        fl_try(lambda: channels.setChannelVolume(n - 1, v, True), lambda: channels.setChannelVolume(n - 1, v))
+    elif kind == "CHPAN" and n - 1 < channels.channelCount(True):
+        fl_try(lambda: channels.setChannelPan(n - 1, v * 2.0 - 1.0, True), lambda: channels.setChannelPan(n - 1, v * 2.0 - 1.0))
+    else:
+        return False
+    return True
+
+
+def cc_function(event):
+    """Code fuer einen Fader/Drehregler oder None (= normal an FL / Link to controller)"""
+    if event.status != 0xB0 | (GROUP_CH - 1):
+        return None
+    for codes, ccs in ((FN_FADER, FADER_CC), (FN_KNOB, KNOB_CC)):
+        if event.data1 in ccs:
+            code = codes[ccs.index(event.data1)]
+            return None if code == "LINK" else code
+    return None
+
+
 def OnMidiMsg(event):
+    cc_code = cc_function(event)
+    if cc_code is not None:
+        try:
+            run_cc_function(cc_code, event.data2)
+        except Exception as error:
+            print("OstlerTekkers NanoKonfig: Regler %s ging nicht (%s)" % (cc_code, error))
+        event.handled = True
+        return
     global intro
     code = functions.get((event.status, event.data1), "LINK")
     if code != "LINK":

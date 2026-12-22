@@ -1322,3 +1322,159 @@ struct KorgDesignTests : juce::UnitTest
     }
 };
 static KorgDesignTests korgDesignTests;
+
+// ================================================================== NANO Audio-reaktiv
+struct NanoAudioTests : juce::UnitTest
+{
+    NanoAudioTests() : juce::UnitTest ("NANO Audio-reaktiv", "OTFL") {}
+    void runTest() override
+    {
+        beginTest ("Audio rechnet exakt wie das FL-Skript (Referenzdatei)");
+        {
+            auto f = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("data/audio_masks.json");
+            expect (f.existsAsFile());
+            auto all = juce::JSON::parse (f.loadFileAsString());
+            auto* sig = all["signal"].getArray();
+            auto* cases = all["cases"].getArray();
+            expect (sig != nullptr && cases != nullptr && cases->size() == 18);
+            int wrong = 0, checked = 0;
+            for (auto& c : *cases)
+            {
+                Nano::Audio::State st;
+                auto* masks = c["masks"].getArray();
+                for (int k = 0; k < sig->size(); ++k, ++checked)
+                {
+                    auto s = (*sig)[k];
+                    auto bandsVar = s["bands"];
+                    double b[8]; for (int i = 0; i < 8; ++i) b[i] = (double) bandsVar[i];
+                    auto m = Nano::Audio::update (st, c["mode"].toString(), (double) c["gain"], (double) s["level"], b, (double) s["dt"]);
+                    if (m != (Nano::Studio::Mask) (juce::int64) (*masks)[k]) ++wrong;
+                }
+            }
+            expect (checked >= 18 * 900);
+            expectEquals (wrong, 0);
+        }
+        beginTest ("Audio-Eingang: Pegel und Frequenzbaender");
+        {
+            Nano::Audio::Input in;
+            const double sr = 48000; std::vector<float> buf (4096);
+            for (int i = 0; i < 4096; ++i) buf[(size_t) i] = 0.5f * (float) std::sin (2 * juce::MathConstants<double>::pi * 80.0 * i / sr);
+            const float* ch[1] = { buf.data() };
+            for (int r = 0; r < 4; ++r) in.feed (ch, 1, 4096, sr);
+            expect (std::abs (in.getLevel() - 0.5f) < 0.05f, "Pegel = Spitze");
+            double b[8]; in.getBands (b);
+            int best = 0; for (int i = 1; i < 8; ++i) if (b[i] > b[best]) best = i;
+            expectEquals (best, 1, "80 Hz liegt im Band 60-120 Hz");
+            expect (b[1] > 0.3 && b[6] < 0.05);
+        }
+       #if ! JUCE_WINDOWS
+        beginTest ("Seite: Audio-Reiter, Verwenden, Skript-Konfiguration, Vorschau");
+        {
+            auto home = juce::File::createTempFile ("audiohome"); home.createDirectory();
+            auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+            setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+            {
+                AppSettings app;
+                NanoPage page (app);
+                page.setSize (1100, 1400);
+                page.showTab (NanoPage::tabAudio);
+                expectEquals (page.currentTab(), (int) NanoPage::tabAudio);
+                page.setAudioUse (true, true);
+                expect (app.nano.chase == "AUDIO" && app.nano.chaseWhenPlaying);
+                auto lines = app.nano.lines().joinIntoString ("\n");
+                expect (lines.contains ("CHASE=AUDIO") && lines.contains ("AUDIO_MODE=KICK") && lines.contains ("AUDIO_TRACK=0"));
+                double z[8] = {};
+                for (int i = 0; i < 20; ++i) page.audioStep (0.0, z, 16);
+                expect (page.audioMask() == 0);
+                page.audioStep (0.9, z, 16);
+                expectEquals ((int) page.audioMask(), 0xFFFF, "Kick Flash bei einem Schlag");
+                Nano::Settings back; back.loadLines (app.nano.lines());
+                expect (back.chase == "AUDIO" && back.audioMode == "KICK");
+                expect (Nano::Presets::checkValue ("AUDIO_MODE", "RAVE").isEmpty() && Nano::Presets::checkValue ("AUDIO_MODE", "XX").isNotEmpty());
+                page.setAudioUse (false, false);
+                expect (app.nano.chase == "GAMING");
+                auto img = page.createComponentSnapshot (page.getLocalBounds());
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("nano_audio.png"); shot.deleteFile();
+                { juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o); }
+            }
+            setenv ("HOME", oldHome.toRawUTF8(), 1);
+            home.deleteRecursively();
+        }
+       #endif
+    }
+};
+static NanoAudioTests nanoAudioTests;
+
+// ================================================================== NANO MIDI-Manager
+struct NanoMidiTests : juce::UnitTest
+{
+    NanoMidiTests() : juce::UnitTest ("NANO MIDI-Manager", "OTFL") {}
+    void runTest() override
+    {
+        beginTest ("Bedienelemente erkennen");
+        {
+            using namespace Nano::Midi;
+            expect (controlFor (2, 72).name == "Fader 1" && controlFor (2, 74).name == "Fader 8" && controlFor (2, 7).kind == 1);
+            expect (controlFor (2, 39).name == "S8" && controlFor (2, 55).index == 15 && controlFor (2, 109).index == 23);
+            expect (controlFor (16, 41).name == "PLAY" && controlFor (16, 62).index == 34);
+            expect (controlFor (1, 72).name.isEmpty());
+            expect (describe (juce::MidiMessage::controllerEvent (2, 73, 100)).contains ("Fader 2"));
+        }
+        beginTest ("Profile: gueltig, eindeutig, Licht bleibt");
+        {
+            using namespace Nano::Midi;
+            expectEquals ((int) profiles().size(), 6);
+            for (int i = 0; i < 6; ++i)
+            {
+                Nano::Settings s; s.chase = "AUDIO"; s.solo.set (0, "B");
+                applyProfile (s, i);
+                expectEquals (matchingProfile (s), i);
+                expect (s.chase == "AUDIO" && s.solo[0] == "B", "Licht bleibt");
+                for (auto* a : { &s.fnFader, &s.fnKnob }) for (auto& f : *a) expect (Nano::Settings::validCcFunction (f), f);
+                for (auto& l : s.lines())
+                {
+                    auto k = l.upToFirstOccurrenceOf ("=", false, false), v = l.fromFirstOccurrenceOf ("=", false, false);
+                    expect (Nano::Presets::checkValue (k, v).isEmpty(), l);
+                }
+            }
+            Nano::Settings h; applyProfile (h, 0);
+            expect (h.fnFader[0] == "MXVOL:1" && h.fnKnob[7] == "MXPAN:8" && h.fnMute[2] == "MXMUTE:3");
+            Nano::Settings m; applyProfile (m, 4); expect (m.fnFader[7] == "MXVOL:0", "Mastering: Fader 8 = Master");
+            Nano::Settings back; back.loadLines (h.lines()); expect (back.fnFader == h.fnFader && back.fnKnob == h.fnKnob);
+            Nano::Settings bad; bad.loadLines ({ "FN_FADER=MXVOL:1,XX:3,LINK,LINK,LINK,LINK,LINK,MXVOL:999" });
+            expect (bad.fnFader[0] == "MXVOL:1" && bad.fnFader[1] == "LINK" && bad.fnFader[7] == "LINK", "ungueltige Werte -> LINK");
+        }
+       #if ! JUCE_WINDOWS
+        beginTest ("Seite: MIDI-Reiter, Profil, Lernen, Monitor, Diagnose");
+        {
+            auto home = juce::File::createTempFile ("midihome"); home.createDirectory();
+            auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+            setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+            {
+                AppSettings app;
+                NanoPage page (app);
+                page.setSize (1100, 1600);
+                page.showTab (NanoPage::tabMidi);
+                expectEquals (page.currentTab(), (int) NanoPage::tabMidi);
+                page.applyMidiProfile (0);
+                expect (app.nano.fnFader[0] == "MXVOL:1");
+                expect (page.ccSummaryText().contains (juce::String::fromUTF8 ("Mixer-Lautstärke Insert 1")));
+                page.setCcFunction (10, "CHPAN:5");
+                expect (app.nano.fnKnob[2] == "CHPAN:5");
+                page.setLearn (true);
+                page.midiMonitor().inject (juce::MidiMessage::controllerEvent (2, 4, 64));      // Fader 5
+                expectEquals (page.ccSelected(), 4, "Lernen waehlt Fader 5");
+                expect (page.midiMonitor().entries().size() == 1);
+                expect (page.diagnoseText().contains ("Skript") && page.diagnoseText().contains ("Hardtekk Mixer") == false);
+                expect (page.diagnoseText().contains ("Eigene Belegung"), "nach eigener Aenderung kein Profil mehr");
+                auto img = page.createComponentSnapshot (page.getLocalBounds());
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("nano_midi.png"); shot.deleteFile();
+                { juce::FileOutputStream o (shot); juce::PNGImageFormat().writeImageToStream (img, o); }
+            }
+            setenv ("HOME", oldHome.toRawUTF8(), 1);
+            home.deleteRecursively();
+        }
+       #endif
+    }
+};
+static NanoMidiTests nanoMidiTests;

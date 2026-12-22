@@ -9,6 +9,7 @@
 #include "NanoPresets.h"
 #include "NanoWidgets.h"
 #include "NanoSeqGrid.h"
+#include "NanoMidi.h"
 
 // nanoKONTROL2: Taste am Geraet anklicken, rechts daneben einstellen. Alles andere sind wenige,
 // klar benannte Optionen. Feinheiten liegen unter "Erweitert".
@@ -63,7 +64,7 @@ public:
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
-        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Lichtstudio (eigener Effekt)", "Aus", "Sequencer (16 Schritte)" }, 1);
+        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Lichtstudio (eigener Effekt)", "Aus", "Sequencer (16 Schritte)", "Audio-reaktiv" }, 1);
         show.add ("Lauflicht", "Wenn keine Taste aktiv ist.", &chase, 280);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
         show.add ("Licht beim FL-Start", {}, &intro, 44);
@@ -181,6 +182,8 @@ public:
         buildStudio();
         buildSequencer();
         buildPresets();
+        buildAudio();
+        buildMidi();
         // Bereiche den Reitern zuordnen
         cardTab[&hw] = tabOverview;
         cardTab[&key] = tabKeys; cardTab[&pat] = tabKeys; cardTab[&sync] = tabKeys;
@@ -193,7 +196,7 @@ public:
     }
 
     // ================================================================== Reiter
-    enum { tabOverview, tabKeys, tabShow, tabStudio, tabSeq, tabPresets };
+    enum { tabOverview, tabKeys, tabShow, tabStudio, tabSeq, tabPresets, tabAudio, tabMidi };
     void showTab (int t)
     {
         tabs.setSelected (t, false);
@@ -202,11 +205,14 @@ public:
         if (t == tabKeys) device.select (device.getSelected());
         else if (t == tabStudio) updateStudioDevice();
         else if (t == tabSeq) updateSeqDevice();
+        else if (t == tabAudio) updateAudioDevice();
         else device.showChase();
         if (t == tabOverview) refreshOverview();
         if (t == tabPresets) refreshPresetList();
         if (t == tabStudio) refreshStudio();
         if (t == tabSeq) refreshSeq();
+        if (t == tabAudio) refreshAudio();
+        if (t == tabMidi) refreshMidi();
         relayout();
     }
     int currentTab() const { return tabs.getSelected(); }
@@ -267,6 +273,7 @@ public:
         if (c == "LICHT") return de ("Lichtsäule");
         if (c == "STUDIO") return "Lichtstudio";
         if (c == "SEQ") return "Sequencer";
+        if (c == "AUDIO") return "Audio-reaktiv";
         return "Aus";
     }
 
@@ -859,6 +866,317 @@ public:
         }
     };
 
+
+    // ================================================================== Audio-reaktiv
+    void buildAudio()
+    {
+        auto& a = form.section ("Audio-reaktiv", de ("LEDs reagieren auf Musik. In FL: Pegel aus dem Mixer. Ohne FL: Audio-Eingang des Rechners."));
+        cardTab[&a] = tabAudio;
+        audioModeBar.onChange = [this] (int i) { settings.nano.audioMode = Nano::Audio::modes()[i]; audioState = {}; saveAll(); refreshAudio(); };
+        a.addCustom (&audioModeBar, 52);
+        Ui::caption (audioModeInfo, 12.0f);
+        audioModeInfo.setJustificationType (juce::Justification::topLeft);
+        a.addCustom (&audioModeInfo, 34);
+        audioGain.setRange (0.25, 4.0, 0.05); audioGain.setSkewFactorFromMidPoint (1.0);
+        audioGain.setSliderStyle (juce::Slider::LinearHorizontal); audioGain.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
+        audioGain.onValueChange = [this] { settings.nano.audioGain = audioGain.getValue(); };
+        audioGain.onDragEnd = [this] { saveAll(); };
+        audioGain.setSize (260, 28);
+        a.add ("Empfindlichkeit", de ("Höher = reagiert schon auf leise Musik"), &audioGain, 260);
+
+        auto& f = form.section ("In FL Studio", de ("Das Skript liest den Pegel direkt aus dem Mixer – taktgenau, ohne Kabel oder Zusatz-Software."));
+        cardTab[&f] = tabAudio;
+        audioTrack.addItem ("Master", 1);
+        for (int i = 1; i <= 32; ++i) audioTrack.addItem ("Insert " + juce::String (i), i + 1);
+        audioTrack.onChange = [this] { settings.nano.audioTrack = juce::jmax (0, audioTrack.getSelectedId() - 1); saveAll(); };
+        audioTrack.setSize (200, 28);
+        f.add ("Quelle", de ("„Full Spectrum“ nutzt in FL die Inserts 1–8 als 8 Spalten"), &audioTrack, 200);
+        audioUseStopped.onClick = audioUsePlaying.onClick = [this] { storeAudioUse(); };
+        f.add ("Bei Stop zeigen", {}, &audioUseStopped, 44);
+        f.add ("Beim Spielen zeigen", de ("Solange keine Taste aktiv ist"), &audioUsePlaying, 44);
+
+        auto& o = form.section ("Ohne FL (Audio-Eingang)", de ("Vorschau hier und – mit „Live auf der nano“ – auf dem Gerät, solange FL geschlossen ist."));
+        cardTab[&o] = tabAudio;
+        audioInputBox.onChange = [this]
+        {
+            settings.nano.audioInput = audioInputBox.getSelectedId() <= 1 ? juce::String() : audioInputBox.getText();
+            saveAll();
+            if (audioIn.isRunning()) startAudioInput();
+        };
+        audioInputBox.setSize (280, 28);
+        o.add ("Eingang", de ("Systemton: BlackHole (Mac) oder Stereomix / VB-Cable (Windows) wählen"), &audioInputBox, 280);
+        audioRunBtn.setButtonText (de ("Eingang starten"));
+        audioRunBtn.onClick = [this] { if (audioIn.isRunning()) stopAudioInput(); else startAudioInput(); };
+        o.add ("Audio", {}, &audioRunBtn, 160);
+        audioMeter.page = this;
+        o.addCustom (&audioMeter, 40);
+        Ui::caption (audioStatus, 12.0f);
+        o.addCustom (&audioStatus, 36);
+        audioClock.owner = this;
+        device.audioMask = [this] { return audioMaskNow; };
+    }
+    void refreshAudio()
+    {
+        auto& n = settings.nano;
+        audioModeBar.setSelected (juce::jmax (0, Nano::Audio::modes().indexOf (n.audioMode)), false);
+        const char* info[] = { "Kick Flash: bei jedem Schlag blitzen die oberen zwei Reihen.",
+                               "Bass Pulse: Pegelanzeige über alle 8 Spalten, laut = alle drei Reihen.",
+                               "Drop Mode: Pegel auf der unteren Reihe; nach einem leisen Break (1,5 s) und dem ersten Schlag 2 s Stroboskop.",
+                               "Rave Strobe: bei jedem Schlag kurzes Stroboskop über alle LEDs.",
+                               "Full Spectrum: 8 Frequenzbänder als 8 Spalten (in FL: Inserts 1–8).",
+                               "Beat Sync: eine Spalte wandert mit jedem Schlag weiter, PLAY blinkt im Takt." };
+        audioModeInfo.setText (de (info[juce::jlimit (0, 5, Nano::Audio::modes().indexOf (n.audioMode))]), juce::dontSendNotification);
+        audioGain.setValue (n.audioGain, juce::dontSendNotification);
+        audioTrack.setSelectedId (n.audioTrack + 1, juce::dontSendNotification);
+        bool isAudio = n.chase.equalsIgnoreCase ("AUDIO");
+        audioUseStopped.setToggleState (isAudio && n.chaseWhenStopped, juce::dontSendNotification);
+        audioUsePlaying.setToggleState (isAudio && n.chaseWhenPlaying, juce::dontSendNotification);
+        if (audioInputBox.getNumItems() == 0) refreshAudioInputs();
+        audioRunBtn.setButtonText (audioIn.isRunning() ? de ("Eingang stoppen") : de ("Eingang starten"));
+        if (! audioIn.isRunning() && audioStatus.getText().isEmpty())
+            audioStatus.setText (de ("Eingang aus. In FL braucht es keinen Eingang – dort misst das Skript selbst."), juce::dontSendNotification);
+    }
+    void refreshAudioInputs()
+    {
+        audioInputBox.clear (juce::dontSendNotification);
+        audioInputBox.addItem ("Standard-Eingang", 1);
+        int id = 2;
+        for (auto& nme : audioIn.deviceNames()) audioInputBox.addItem (nme, id++);
+        audioInputBox.setSelectedId (1, juce::dontSendNotification);
+        for (int i = 0; i < audioInputBox.getNumItems(); ++i)
+            if (audioInputBox.getItemText (i) == settings.nano.audioInput) audioInputBox.setSelectedItemIndex (i, juce::dontSendNotification);
+    }
+    void storeAudioUse()
+    {
+        if (loading) return;
+        auto& n = settings.nano;
+        bool st = audioUseStopped.getToggleState(), pl = audioUsePlaying.getToggleState();
+        if (st || pl) { n.chase = "AUDIO"; n.chaseWhenStopped = st; n.chaseWhenPlaying = pl; }
+        else if (n.chase.equalsIgnoreCase ("AUDIO")) { n.chase = "GAMING"; n.chaseWhenStopped = true; n.chaseWhenPlaying = false; }
+        saveAll(); refresh(); refreshAudio();
+    }
+    void setAudioUse (bool stopped, bool playing)
+    {
+        audioUseStopped.setToggleState (stopped, juce::dontSendNotification);
+        audioUsePlaying.setToggleState (playing, juce::dontSendNotification);
+        storeAudioUse();
+    }
+    void startAudioInput()
+    {
+        auto err = audioIn.start (settings.nano.audioInput);
+        audioStatus.setText (err.isEmpty() ? de ("Läuft: ") + audioIn.currentName() : de ("Eingang nicht startbar: ") + err, juce::dontSendNotification);
+        audioState = {};
+        audioLastTick = juce::Time::getMillisecondCounterHiRes();
+        if (audioIn.isRunning()) audioClock.startTimerHz (30);
+        updateAudioDevice(); refreshAudio();
+    }
+    void stopAudioInput()
+    {
+        audioClock.stopTimer(); audioIn.stop(); audioMaskNow = 0;
+        audioStatus.setText (de ("Eingang gestoppt."), juce::dontSendNotification);
+        updateAudioDevice(); refreshAudio();
+    }
+    // Ein Schritt der Audio-Auswertung (vom Timer oder aus Tests mit eigenen Werten)
+    void audioStep (double level, const double* bands, double dtMs)
+    {
+        audioLevel = level;
+        audioMaskNow = Nano::Audio::update (audioState, settings.nano.audioMode, settings.nano.audioGain, level, bands, dtMs);
+        audioMeter.repaint();
+        if (currentTab() == tabAudio || settings.nano.chase.equalsIgnoreCase ("AUDIO")) device.repaint();
+    }
+    void updateAudioDevice()
+    {
+        if (currentTab() == tabAudio) device.showExternal ([this] { return audioMaskNow; });
+    }
+    Nano::Studio::Mask audioMask() const { return audioMaskNow; }
+    bool audioRunning() const { return audioIn.isRunning(); }
+
+    struct AudioClock : juce::Timer
+    {
+        NanoPage* owner = nullptr;
+        void timerCallback() override
+        {
+            double now = juce::Time::getMillisecondCounterHiRes();
+            double b[8]; owner->audioIn.getBands (b);
+            owner->audioStep (owner->audioIn.getLevel(), b, now - owner->audioLastTick);
+            owner->audioLastTick = now;
+        }
+    };
+    struct AudioMeter : juce::Component
+    {
+        NanoPage* page = nullptr;
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (0, 6);
+            g.setColour (Theme::control.darker (0.3f)); g.fillRoundedRectangle (r, 6.0f);
+            double lv = juce::jlimit (0.0, 1.0, page->audioLevel * page->settings.nano.audioGain);
+            g.setColour (lv > 0.85 ? juce::Colour (0xffff453a) : lv > 0.5 ? juce::Colour (0xffff9f0a) : juce::Colour (0xff30d158));
+            g.fillRoundedRectangle (r.withWidth ((float) (r.getWidth() * lv)), 6.0f);
+            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (11.5f));
+            g.drawText (de ("Pegel"), r.reduced (8, 0), juce::Justification::centredLeft);
+        }
+    };
+
+
+    // ================================================================== MIDI-Manager
+    void buildMidi()
+    {
+        auto& p = form.section ("Profile", de ("Fertige Belegungen für Fader, Drehregler und Tasten. Licht und Lichtshow bleiben, wie sie sind."));
+        cardTab[&p] = tabMidi;
+        for (int i = 0; i < (int) Nano::Midi::profiles().size(); ++i)
+        {
+            auto* b = profileBtns.add (new juce::TextButton (de ("Anwenden")));
+            b->onClick = [this, i] { applyMidiProfile (i); };
+            auto& pr = Nano::Midi::profiles()[(size_t) i];
+            p.add (pr.name, de (pr.description), b, 120);
+        }
+        auto& m = form.section ("Fader & Drehregler", de ("Ohne „Link to controller“: das Skript stellt Lautstärke/Panorama direkt ein."));
+        cardTab[&m] = tabMidi;
+        for (int i = 0; i < 8; ++i) ccControlBox.addItem ("Fader " + juce::String (i + 1), i + 1);
+        for (int i = 0; i < 8; ++i) ccControlBox.addItem (de ("Drehregler ") + juce::String (i + 1), 9 + i);
+        ccControlBox.setSelectedId (1, juce::dontSendNotification);
+        ccControlBox.onChange = [this] { refreshMidi(); };
+        ccControlBox.setSize (200, 28);
+        m.add ("Bedienelement", de ("Oder „Lernen“ drücken und den Regler an der nano bewegen"), &ccControlBox, 200);
+        ccLearnBtn.setButtonText (de ("Lernen"));
+        ccLearnBtn.setClickingTogglesState (true);
+        ccLearnBtn.onClick = [this]
+        {
+            if (ccLearnBtn.getToggleState() && ! midiMon.isOpen()) openMidiMonitor();
+            midiStatus.setText (ccLearnBtn.getToggleState() ? de ("Lernen: bewege einen Fader oder Drehregler an der nano …") : juce::String(), juce::dontSendNotification);
+        };
+        m.add ("MIDI Learn", {}, &ccLearnBtn, 120);
+        ccFnBox.addItemList ({ "Link to controller (FL)", de ("Mixer-Lautstärke"), "Mixer-Panorama", de ("Kanal-Lautstärke"), "Kanal-Panorama" }, 1);
+        ccFnBox.onChange = [this] { storeCcFunction(); };
+        ccFnBox.setSize (220, 28);
+        m.add ("Funktion", {}, &ccFnBox, 220);
+        ccNumber.setRange (0, 125, 1); ccNumber.setSliderStyle (juce::Slider::IncDecButtons); ccNumber.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 60, 26);
+        ccNumber.onValueChange = [this] { storeCcFunction(); };
+        ccNumber.setSize (140, 28);
+        m.add ("Insert / Kanal", de ("Insert 0 = Master"), &ccNumber, 140);
+        Ui::caption (ccSummary, 11.5f);
+        ccSummary.setJustificationType (juce::Justification::topLeft);
+        m.addCustom (&ccSummary, 150);
+
+        auto& mo = form.section ("MIDI-Monitor", de ("Zeigt, was die nano sendet. Unter Windows nur, solange FL geschlossen ist."));
+        cardTab[&mo] = tabMidi;
+        midiInputBox.setSize (260, 28);
+        mo.add ("Eingang", {}, &midiInputBox, 260);
+        midiRunBtn.setButtonText (de ("Monitor starten"));
+        midiRunBtn.onClick = [this] { if (midiMon.isOpen()) { midiMon.close(); refreshMidi(); } else openMidiMonitor(); };
+        midiClearBtn.setButtonText (de ("Leeren"));
+        midiClearBtn.onClick = [this] { midiMon.clear(); refreshMidiLog(); };
+        mo.add ("Monitor", {}, &midiRunBtn, 160);
+        mo.add ({}, {}, &midiClearBtn, 160);
+        midiLog.setMultiLine (true); midiLog.setReadOnly (true);
+        midiLog.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain));
+        mo.addCustom (&midiLog, 180);
+        Ui::caption (midiStatus, 12.0f);
+        mo.addCustom (&midiStatus, 30);
+        midiMon.onMessages = [this] { refreshMidiLog(); };
+        midiMon.onMessage = [this] (const juce::MidiMessage& msg) { midiLearn (msg); };
+
+        auto& d = form.section ("Diagnose", de ("Prüft Gerät, Skript, Konfiguration und FL."));
+        cardTab[&d] = tabMidi;
+        Ui::caption (diagLabel, 12.5f);
+        diagLabel.setJustificationType (juce::Justification::topLeft);
+        d.addCustom (&diagLabel, 130);
+        diagBtn.setButtonText (de ("Neu prüfen"));
+        diagBtn.onClick = [this] { refreshDiagnose(); };
+        d.add ({}, {}, &diagBtn, 160);
+    }
+    void applyMidiProfile (int i)
+    {
+        Nano::Midi::applyProfile (settings.nano, i);
+        saveAll(); refresh(); refreshMidi();
+        midiStatus.setText (de ("Profil „") + Nano::Midi::profiles()[(size_t) i].name + de ("“ angewendet."), juce::dontSendNotification);
+    }
+    juce::StringArray& ccList (int id) { return id <= 8 ? settings.nano.fnFader : settings.nano.fnKnob; }
+    int ccIndex() const { int id = ccControlBox.getSelectedId(); return (id - 1) % 8; }
+    void storeCcFunction()
+    {
+        if (midiLoading) return;
+        const char* kinds[] = { "LINK", "MXVOL", "MXPAN", "CHVOL", "CHPAN" };
+        int k = juce::jlimit (0, 4, ccFnBox.getSelectedId() - 1);
+        int n = (int) ccNumber.getValue();
+        if (k >= 3) n = juce::jmax (1, n);
+        auto code = k == 0 ? juce::String ("LINK") : juce::String (kinds[k]) + ":" + juce::String (n);
+        ccList (ccControlBox.getSelectedId()).set (ccIndex(), code);
+        saveAll(); refreshMidi();
+    }
+    void setCcFunction (int control, const juce::String& code)      // control 0-7 Fader, 8-15 Regler
+    {
+        ccControlBox.setSelectedId (control + 1, juce::dontSendNotification);
+        (control < 8 ? settings.nano.fnFader : settings.nano.fnKnob).set (control % 8, code);
+        saveAll(); refreshMidi();
+    }
+    void midiLearn (const juce::MidiMessage& msg)
+    {
+        if (! ccLearnBtn.getToggleState() || ! msg.isController()) return;
+        auto c = Nano::Midi::controlFor (msg.getChannel(), msg.getControllerNumber());
+        if (c.kind != 0 && c.kind != 1) return;
+        ccControlBox.setSelectedId (c.kind * 8 + c.index + 1, juce::dontSendNotification);
+        ccLearnBtn.setToggleState (false, juce::dontSendNotification);
+        midiStatus.setText (de ("Gelernt: ") + c.name, juce::dontSendNotification);
+        refreshMidi();
+    }
+    void openMidiMonitor()
+    {
+        auto devs = Nano::Midi::Monitor::inputs();
+        int idx = midiInputBox.getSelectedItemIndex();
+        if (idx < 0 || idx >= devs.size()) idx = Nano::Midi::Monitor::nanoIndex (devs);
+        if (idx < 0) { midiStatus.setText (de ("Kein MIDI-Eingang gefunden."), juce::dontSendNotification); return; }
+        auto err = midiMon.open (devs[idx]);
+        midiStatus.setText (err.isEmpty() ? de ("Monitor läuft: ") + devs[idx].name : err, juce::dontSendNotification);
+        refreshMidi();
+    }
+    void refreshMidiLog()
+    {
+        juce::String t;
+        auto e = midiMon.entries();
+        for (size_t i = e.size() > 60 ? e.size() - 60 : 0; i < e.size(); ++i) t << Nano::Midi::describe (e[i].msg) << "\n";
+        midiLog.setText (t, false);
+        midiLog.moveCaretToEnd();
+    }
+    void refreshMidi()
+    {
+        midiLoading = true;
+        auto code = ccList (ccControlBox.getSelectedId())[ccIndex()];
+        auto kind = code.upToFirstOccurrenceOf (":", false, false);
+        int k = kind == "MXVOL" ? 2 : kind == "MXPAN" ? 3 : kind == "CHVOL" ? 4 : kind == "CHPAN" ? 5 : 1;
+        ccFnBox.setSelectedId (k, juce::dontSendNotification);
+        ccNumber.setValue (code.fromFirstOccurrenceOf (":", false, false).getIntValue(), juce::dontSendNotification);
+        ccNumber.setEnabled (k != 1);
+        juce::String sum;
+        for (int i = 0; i < 8; ++i)
+            sum << "Fader " << (i + 1) << ": " << Nano::Midi::ccFunctionLabel (settings.nano.fnFader[i]) << "      "
+                << de ("Drehregler ") << (i + 1) << ": " << Nano::Midi::ccFunctionLabel (settings.nano.fnKnob[i]) << "\n";
+        ccSummary.setText (sum, juce::dontSendNotification);
+        auto devs = Nano::Midi::Monitor::inputs();
+        auto sel = midiInputBox.getText();
+        midiInputBox.clear (juce::dontSendNotification);
+        for (int i = 0; i < devs.size(); ++i) midiInputBox.addItem (devs[i].name, i + 1);
+        int pick = -1;
+        for (int i = 0; i < devs.size(); ++i) if (devs[i].name == sel) pick = i;
+        if (pick < 0) pick = Nano::Midi::Monitor::nanoIndex (devs);
+        if (pick >= 0) midiInputBox.setSelectedItemIndex (pick, juce::dontSendNotification);
+        midiRunBtn.setButtonText (midiMon.isOpen() ? de ("Monitor stoppen") : de ("Monitor starten"));
+        midiLoading = false;
+        refreshDiagnose();
+    }
+    void refreshDiagnose()
+    {
+        juce::String t;
+        for (auto& c : Nano::Midi::diagnose (settings.nano))
+            t << (c.level == 0 ? juce::String::fromUTF8 ("✓  ") : c.level == 1 ? juce::String::fromUTF8 ("•  ") : juce::String::fromUTF8 ("✗  ")) << de (c.title) << ": " << c.detail << "\n";
+        diagLabel.setText (t, juce::dontSendNotification);
+    }
+    Nano::Midi::Monitor& midiMonitor() { return midiMon; }
+    juce::String ccSummaryText() const { return ccSummary.getText(); }
+    juce::String diagnoseText() const { return diagLabel.getText(); }
+    int ccSelected() const { return ccControlBox.getSelectedId() - 1; }
+    void setLearn (bool on) { ccLearnBtn.setToggleState (on, juce::dontSendNotification); }
+
     // ================================================================== Presets
     void buildPresets()
     {
@@ -1219,7 +1537,7 @@ private:
         loading = true;
         auto& n = settings.nano;
         auto c = n.chase.toUpperCase();
-        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : c == "SEQ" ? 6 : 5, juce::dontSendNotification);
+        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : c == "SEQ" ? 6 : c == "AUDIO" ? 7 : 5, juce::dontSendNotification);
         text.setText (n.text, false);
         introText.setText (n.introText, false);
         intro.setToggleState (n.intro, juce::dontSendNotification);
@@ -1288,8 +1606,8 @@ private:
     {
         if (loading) return;
         auto& n = settings.nano;
-        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ" };
-        n.chase = codes[juce::jlimit (0, 5, chase.getSelectedId() - 1)];
+        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ", "AUDIO" };
+        n.chase = codes[juce::jlimit (0, 6, chase.getSelectedId() - 1)];
         n.text = Nano::cleanText (text.getText());
         n.introText = Nano::cleanText (introText.getText());
         n.intro = intro.getToggleState();
@@ -1422,7 +1740,7 @@ private:
     bool loading = false;
 
     // ---------- NANO CONTROL CENTER
-    NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Sequencer", "Presets" } };
+    NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Sequencer", "Presets", "Audio", "MIDI" } };
     std::map<Ui::Card*, int> cardTab;
     // Uebersicht
     juce::TextButton scriptBtn, toShowBtn, toStudioBtn, toPresetsBtn;
@@ -1461,6 +1779,26 @@ private:
     std::vector<Nano::Seq::Entry> patternEntries;
     juce::File patternDir;
     SeqClock seqClock;
+    NanoUi::SegmentBar audioModeBar { { "Kick Flash", "Bass Pulse", "Drop", "Rave Strobe", "Spektrum", "Beat Sync" } };
+    juce::Label audioModeInfo, audioStatus;
+    juce::Slider audioGain;
+    juce::ComboBox audioTrack, audioInputBox;
+    juce::ToggleButton audioUseStopped, audioUsePlaying;
+    juce::TextButton audioRunBtn;
+    AudioMeter audioMeter;
+    AudioClock audioClock;
+    Nano::Audio::Input audioIn;
+    juce::OwnedArray<juce::TextButton> profileBtns;
+    juce::ComboBox ccControlBox, ccFnBox, midiInputBox;
+    juce::TextButton ccLearnBtn, midiRunBtn, midiClearBtn, diagBtn;
+    juce::Slider ccNumber;
+    juce::Label ccSummary, midiStatus, diagLabel;
+    juce::TextEditor midiLog;
+    Nano::Midi::Monitor midiMon;
+    bool midiLoading = false;
+    Nano::Audio::State audioState;
+    Nano::Studio::Mask audioMaskNow = 0;
+    double audioLevel = 0, audioLastTick = 0;
     SeqState seqState = SeqState::stopped;
     double seqPos = 0.0, seqLastTick = 0.0;
     NumberField seqBpm;

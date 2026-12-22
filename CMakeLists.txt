@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.46")
+set(APP_VERSION "2.0.47")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -35,6 +35,8 @@ juce_add_gui_app(OstlerTekkersFLTool
         <key>NSHumanReadableCopyright</key><string>Copyright 2026 OSTLERTEKKER</string>
     </dict></plist>"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"
+    MICROPHONE_PERMISSION_ENABLED TRUE   # macOS: Audio-Eingang fuer die audio-reaktiven nano-LEDs
+    MICROPHONE_PERMISSION_TEXT "Audio-Eingang (z. B. BlackHole) fuer die audio-reaktiven LEDs deines nanoKONTROL2."
     NEEDS_WEBVIEW2 TRUE)            # Windows: Web-Ansicht fuer Videos/GIFs/Links (WebView2)
 
 juce_add_binary_data(FLToolData SOURCES
@@ -92,6 +94,7 @@ target_link_libraries(OstlerTekkersFLTool PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_formats
     juce::juce_cryptography
+    juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
@@ -117,5 +120,5 @@ if(OTFL_BUILD_TESTS)
         JUCE_APPLICATION_VERSION_STRING="${APP_VERSION}")
     target_link_libraries(OstlerTekkersFLToolTests PRIVATE
         FLToolData juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_utils
-        juce::juce_audio_formats juce::juce_cryptography juce::juce_recommended_config_flags)
+        juce::juce_audio_formats juce::juce_cryptography juce::juce_dsp juce::juce_recommended_config_flags)
 endif()

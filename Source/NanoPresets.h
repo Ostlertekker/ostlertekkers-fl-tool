@@ -65,15 +65,18 @@ namespace Nano::Presets
         };
         if (key == "SOLO" || key == "MUTE" || key == "REC") return list8 (validMode);
         if (key == "FN_SOLO" || key == "FN_MUTE" || key == "FN_REC") return list8 (validFunction);
+        if (key == "FN_FADER" || key == "FN_KNOB") return list8 ([] (const juce::String& x) { return Settings::validCcFunction (x.toUpperCase()); });
         if (key.startsWith ("FN_")) return validFunction (v) ? juce::String() : key + ": unbekannte Funktion \"" + v + "\"";
         if (juce::StringArray { "CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD" }.contains (key)) return validMode (v) ? juce::String() : key + ": unbekannter Licht-Modus";
         if (juce::StringArray { "STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING", "SMOOTH", "AUTO_SETUP",
                                 "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP" }.contains (key))
             return v == "true" || v == "false" ? juce::String() : key + ": true oder false erwartet";
         if (juce::StringArray { "LED_EARLY_MS", "FADE_BEATS", "GAMING_BEATS", "EYE_SECONDS", "CHASE_BEATS", "INTRO_SECONDS",
-                                "OUTRO_SECONDS", "STUDIO_RATE", "SEQ_RATE", "SEQ_LEN" }.contains (key))
+                                "OUTRO_SECONDS", "STUDIO_RATE", "SEQ_RATE", "SEQ_LEN", "AUDIO_TRACK", "AUDIO_GAIN" }.contains (key))
             return v.trim().containsOnly ("0123456789.-") && v.isNotEmpty() ? juce::String() : key + ": Zahl erwartet";
-        if (key == "CHASE") return juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "" }.contains (v.toUpperCase()) ? juce::String() : "CHASE: unbekanntes Lauflicht";
+        if (key == "CHASE") return juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", "" }.contains (v.toUpperCase()) ? juce::String() : "CHASE: unbekanntes Lauflicht";
+        if (key == "AUDIO_MODE") return Audio::modes().contains (v.toUpperCase()) ? juce::String() : "AUDIO_MODE: unbekannt";
+        if (key == "AUDIO_INPUT") return v.length() <= 80 ? juce::String() : "AUDIO_INPUT: zu lang";
         if (key == "INTRO_MODE") return Settings::introModes().contains (v.toUpperCase()) ? juce::String() : "INTRO_MODE: unbekannt";
         if (key == "OUTRO_MODE") return Settings::outroModes().contains (v.toUpperCase()) ? juce::String() : "OUTRO_MODE: unbekannt";
         if (key == "STUDIO_FX") { for (auto& e : Studio::effects()) if (v.toUpperCase() == e.code) return {}; return "STUDIO_FX: unbekannter Effekt"; }

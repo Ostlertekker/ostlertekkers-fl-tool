@@ -91,6 +91,7 @@ public:
         if (c == "LICHT") return de ("Lauflicht: Lichtsäule");
         if (c == "STUDIO") return de ("Lauflicht: Lichtstudio");
         if (c == "SEQ") return de ("Lauflicht: Sequencer");
+        if (c == "AUDIO") return de ("Lauflicht: Audio-reaktiv");
         return "Lauflicht aus";
     }
 
@@ -532,6 +533,11 @@ public:
             auto m = Nano::Seq::mask (settings.seq, beats);
             for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
         }
+        else if (c == "AUDIO")
+        {
+            auto m = audioMask ? audioMask() : (Nano::Studio::Mask) 0;
+            for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
+        }
         else if (c == "STUDIO")
         {
             auto m = Nano::Studio::mask (settings.studio, beats);
@@ -574,6 +580,9 @@ public:
     double pressTime[35] { -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10 };
     const Nano::Studio::Scene* studioScene = nullptr;
     std::function<Nano::Studio::Mask()> externalMask;
+public:
+    std::function<Nano::Studio::Mask()> audioMask;      // CHASE = "AUDIO": liefert die Seite aus dem Audio-Eingang
+private:
     int studioFrame = -1;
     bool studioAnimate = true;
     double studioStart = 0.0;

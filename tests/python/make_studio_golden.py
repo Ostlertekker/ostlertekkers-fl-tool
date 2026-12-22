@@ -51,3 +51,31 @@ path = os.path.join(HERE, "..", "data", "seq_masks.json")
 with open(path, "w") as f:
     json.dump(seq, f, separators=(",", ":"))
 print(len(seq), "Sequencer-Faelle ->", path)
+
+# ---------------------------------------------------------------- Audio-reaktiv
+# Kuenstlicher "Song": Stille, Kicks, Bass, Break, Drop, Rauschen - feste Zufallsfolge
+rnd_a = random.Random(2026)
+signal = []
+for k in range(900):
+    t = k * 16.0
+    beat = (t % 470.0) < 60.0                       # ~128 BPM Kicks
+    if t < 1500: lv = 0.02
+    elif t < 5000: lv = 0.9 if beat else 0.25 + 0.05 * rnd_a.random()
+    elif t < 7200: lv = 0.05 * rnd_a.random()           # Break
+    elif t < 11000: lv = 1.0 if beat else 0.4 + 0.1 * rnd_a.random()   # Drop
+    else: lv = rnd_a.random() * 0.6
+    bands = [min(1.0, lv * (1.2 - 0.12 * b) * (0.6 + 0.4 * rnd_a.random())) for b in range(8)]
+    dt = 16.0 + (k % 3)                            # leicht schwankende Taktung wie in FL
+    signal.append({"level": round(lv, 6), "bands": [round(x, 6) for x in bands], "dt": dt})
+audio = []
+for mode in m.AUDIO_MODES:
+    for gain in (0.5, 1.0, 2.0):
+        st = m.AudioState()
+        masks = []
+        for s in signal:
+            lit = m.audio_update(st, mode, gain, s["level"], s["bands"], s["dt"])
+            masks.append(sum(1 << i for i in range(30) if lit[i]))
+        audio.append({"mode": mode, "gain": gain, "masks": masks})
+with open(os.path.join(HERE, "..", "data", "audio_masks.json"), "w") as f:
+    json.dump({"signal": signal, "cases": audio}, f, separators=(",", ":"))
+print(len(audio), "Audio-Faelle")

@@ -4,6 +4,7 @@
 #include <map>
 #include "NanoStudio.h"
 #include "NanoSequencer.h"
+#include "NanoAudio.h"
 
 // Einstellungen der OstlerTekkers NanoKonfig. Die Datei OstlerTekkers_NanoKonfig.cfg
 // wird mit derselben Pruefsumme geschrieben, die das FL-Skript prueft.
@@ -85,9 +86,14 @@ namespace Nano
         juce::String preview;                       // "INTRO:<n>" / "OUTRO:<n>" / "STUDIO:<n>": laufendes FL zeigt das Licht einmal
         Studio::Scene studio;                       // Lichtstudio (CHASE = "STUDIO")
         Seq::Pattern seq;                           // LED-Sequencer (CHASE = "SEQ")
+        juce::String audioMode = "KICK";            // Audio-reaktiv (CHASE = "AUDIO")
+        int audioTrack = 0;                         // 0 = Master
+        double audioGain = 1.0;
+        juce::String audioInput;                    // Eingang ohne FL (nur das Tool nutzt das)
 
         // Funktion jeder Taste: "LINK" = wie bisher ueber "Link to controller" in FL
         juce::StringArray fnSolo, fnMute, fnRec;
+        juce::StringArray fnFader, fnKnob;          // Fader/Drehregler: LINK, MXVOL:n, MXPAN:n, CHVOL:n, CHPAN:n
         juce::String fnOther[11];                   // CYCLE REW FF STOP PLAY RECORD TRACK< TRACK> SET MARKER< MARKER>
         bool patternMode = false;                   // TRACK < > = Pattern - / +
 
@@ -107,9 +113,21 @@ namespace Nano
             return &fnOther[juce::jlimit (0, 10, i - 24)];
         }
 
+        // Funktion eines Faders/Drehreglers pruefen (wie valid_cc_fn im Skript)
+        static bool validCcFunction (const juce::String& v)
+        {
+            auto code = v.upToFirstOccurrenceOf (":", false, false), num = v.fromFirstOccurrenceOf (":", false, false);
+            if (! v.containsChar (':')) return v == "LINK";
+            if (num.isEmpty() || ! num.containsOnly ("0123456789")) return false;
+            int n = num.getIntValue();
+            if (code == "CHVOL" || code == "CHPAN") return n >= 1 && n <= 999;
+            if (code == "MXVOL" || code == "MXPAN") return n >= 0 && n <= 125;
+            return false;
+        }
+
         Settings()
         {
-            for (int i = 0; i < 8; ++i) { solo.add ("S"); mute.add ("S"); rec.add ("S"); fnSolo.add ("LINK"); fnMute.add ("LINK"); fnRec.add ("LINK"); }
+            for (int i = 0; i < 8; ++i) { solo.add ("S"); mute.add ("S"); rec.add ("S"); fnSolo.add ("LINK"); fnMute.add ("LINK"); fnRec.add ("LINK"); fnFader.add ("LINK"); fnKnob.add ("LINK"); }
             for (auto& f : fnOther) f = "LINK";
             rec.set (7, "L");
         }
@@ -148,6 +166,8 @@ namespace Nano
             l.add ("SMOOTH=" + b (smooth));
             l.add ("AUTO_SETUP=" + b (autoSetup));
             l.add ("FN_SOLO=" + fnSolo.joinIntoString (","));
+            l.add ("FN_FADER=" + fnFader.joinIntoString (","));
+            l.add ("FN_KNOB=" + fnKnob.joinIntoString (","));
             l.add ("FN_MUTE=" + fnMute.joinIntoString (","));
             l.add ("FN_REC=" + fnRec.joinIntoString (","));
             for (int i = 0; i < 11; ++i) l.add (juce::String (otherKeys()[i]) + "=" + fnOther[i]);
@@ -166,6 +186,10 @@ namespace Nano
             l.add ("SEQ_RATE=" + juce::String (seq.rate, 4));
             l.add ("SEQ_LEN=" + juce::String (seq.length));
             l.add ("SEQ_LOOP=" + b (seq.loop));
+            l.add ("AUDIO_MODE=" + audioMode);
+            l.add ("AUDIO_TRACK=" + juce::String (audioTrack));
+            l.add ("AUDIO_GAIN=" + juce::String (audioGain, 2));
+            l.add ("AUDIO_INPUT=" + audioInput.retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ()-_.,:&+/").substring (0, 80));
             if (preview.isNotEmpty()) l.add ("PREVIEW=" + preview);
             return l;
         }
@@ -215,6 +239,8 @@ namespace Nano
                 else if (key == "SMOOTH") smooth = flag();
                 else if (key == "AUTO_SETUP") autoSetup = flag();
                 else if (key == "FN_SOLO") list (fnSolo);
+                else if (key == "FN_FADER") list (fnFader);
+                else if (key == "FN_KNOB") list (fnKnob);
                 else if (key == "FN_MUTE") list (fnMute);
                 else if (key == "FN_REC") list (fnRec);
                 else if (key == "PATTERN_MODE") patternMode = flag();
@@ -232,6 +258,10 @@ namespace Nano
                 else if (key == "SEQ_RATE") seq.rate = v.getDoubleValue();
                 else if (key == "SEQ_LEN") seq.length = v.getIntValue();
                 else if (key == "SEQ_LOOP") seq.loop = flag();
+                else if (key == "AUDIO_MODE") audioMode = v.toUpperCase();
+                else if (key == "AUDIO_TRACK") audioTrack = v.getIntValue();
+                else if (key == "AUDIO_GAIN") audioGain = v.getDoubleValue();
+                else if (key == "AUDIO_INPUT") audioInput = v.substring (0, 80);
                 else
                     for (int i = 0; i < 11; ++i)
                         if (key == otherKeys()[i]) fnOther[i] = v;
@@ -250,7 +280,11 @@ namespace Nano
             introText = introText.substring (0, 40);
             studio.clamp();
             seq.clamp();
-            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "" }.contains (chase.toUpperCase())) chase = "GAMING";
+            for (auto* a : { &fnFader, &fnKnob }) for (auto& f : *a) { f = f.trim().toUpperCase(); if (! validCcFunction (f)) f = "LINK"; }
+            if (! Audio::modes().contains (audioMode)) audioMode = "KICK";
+            audioTrack = juce::jlimit (0, 125, audioTrack);
+            audioGain = juce::jlimit (0.25, 4.0, audioGain);
+            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", "" }.contains (chase.toUpperCase())) chase = "GAMING";
         }
     };
 
