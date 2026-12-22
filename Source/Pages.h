@@ -892,11 +892,13 @@ private:
             g.drawText (text, r.withTrimmedLeft (37), juce::Justification::centredLeft);
             if (tag.isNotEmpty())                               // z. B. "PAID" oder "BETA"
             {
-                float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 4.0f;
-                juce::Font bf (juce::FontOptions (8.0f, juce::Font::bold).withStyle ("Black"));
-                bf.setExtraKerningFactor (0.08f);
-                float w = juce::GlyphArrangement::getStringWidth (bf, tag) + 6.0f, h = 11.0f;
-                auto badgeR = juce::Rectangle<float> (x, r.getCentreY() - 10.0f, w, h);
+                float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 5.0f;
+                // kleine runde Kapsel unten an der Schriftlinie (wie die alten iPhone-Abzeichen)
+                juce::Font bf (juce::FontOptions (7.0f, juce::Font::bold).withStyle ("Black"));
+                bf.setExtraKerningFactor (0.1f);
+                float h = 10.0f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 8.0f;
+                float baseline = r.getCentreY() + font.getAscent() * 0.5f - font.getDescent() * 0.15f;
+                auto badgeR = juce::Rectangle<float> (x, baseline - h + 1.0f, w, h);
                 if (badgeR.getRight() > r.getRight() - 4.0f) badgeR.setX (r.getRight() - 4.0f - w);
                 const juce::Colour violet (0xffbf5af2);
                 if (pulsing)                                    // weicher Schein, der auf- und abschwillt
@@ -905,12 +907,12 @@ private:
                     for (int i = 4; i >= 1; --i)
                     {
                         g.setColour (violet.withAlpha (0.10f * a * (5 - i) / 4.0f + 0.02f * a));
-                        g.fillRoundedRectangle (badgeR.expanded ((float) i * 1.3f), 3.0f + (float) i);
+                        g.fillRoundedRectangle (badgeR.expanded ((float) i * 1.3f), h * 0.5f + (float) i);
                     }
                 }
                 auto top = pulsing ? violet.interpolatedWith (juce::Colour (0xffe9c8ff), glow() * 0.6f) : violet;
                 g.setGradientFill (juce::ColourGradient (top, badgeR.getTopLeft(), juce::Colours::white, badgeR.getBottomRight(), false));
-                g.fillRoundedRectangle (badgeR, 3.0f);
+                g.fillRoundedRectangle (badgeR, h * 0.5f);
                 g.setColour (juce::Colour (0xff0b0d10));
                 g.setFont (bf);
                 g.drawText (tag, badgeR.translated (0.0f, 0.5f), juce::Justification::centred);
