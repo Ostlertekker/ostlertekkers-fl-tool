@@ -1625,10 +1625,12 @@ struct KorgDownloadTests : juce::UnitTest
                 expect (row.fw.version == "1.02" && row.dl.isVisible() && row.getParentComponent()->isVisible());
                 row.dl.onClick();                                    // direkt (triggerClick waere asynchron)
                 expect (page.anyDownloadRunning() || page.getLastMessage().isNotEmpty(), "Download gestartet");
-                for (int i = 0; i < 400 && page.anyDownloadRunning(); ++i) juce::Thread::sleep (50);
+                auto t0 = juce::Time::getMillisecondCounter();
+                for (int i = 0; i < 1800 && page.anyDownloadRunning(); ++i) juce::Thread::sleep (50);
                 page.pumpDownloads();
-                expect (row.downloaded, row.status);
-                expect (page.currentTab() == KorgLabPage::tabAnalysis && page.reportText().contains ("1.02"), "sofort analysiert: " + page.reportText().substring (0, 400));
+                logMessage ("    Download-Test: " + juce::String ((int) (juce::Time::getMillisecondCounter() - t0)) + " ms, Meldung: " + page.getLastMessage());
+                expect (row.downloaded, row.status + " / " + page.getLastMessage());
+                expect (page.currentTab() == KorgLabPage::tabAnalysis && page.reportText().contains ("1.02"), "sofort analysiert: " + page.getLastMessage() + " | " + page.reportText().substring (0, 400));
                 expect (page.zipNames().contains ("readme.txt") && page.zipPreviewOf (0).contains ("Anleitung"), "Inhalt im Tool");
                 page.showTab (KorgLabPage::tabFirmware);
                 row.keep.onClick();

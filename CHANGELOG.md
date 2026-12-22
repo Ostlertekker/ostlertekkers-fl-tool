@@ -2,6 +2,24 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.49 – KICK PRO: Export Center, Reality Check, A/B, Variationen, größere Bibliothek
+- **Export Center** (Knopf „Export“ oben in KICK PRO): zwei Modi – *Finished* (mit FX-Kette, normalisiert, Limiter) und
+  *ESX Ready* (trocken, −3 dB Platz für ESX-Effekte/Röhre, 44,1 kHz / 16 Bit / Mono + smpl-Chunk). Format, Rate, Mono,
+  Normalisieren, Ebenen, Umfang (aktuelle Kick, Variationen oder eine ganze Bibliotheks-Kategorie), Zielordner, Fortschritt,
+  Abbrechen. Jede geschriebene Datei wird danach wieder eingelesen und geprüft; das Ergebnis steht im Protokoll.
+- **Reality Check:** misst Länge, Ausklang, Spitze, True Peak (4× überabgetastet), Lautheit (LUFS), RMS, Crest-Faktor,
+  Gleichanteil, Grundton, Energie Sub/Mitten/Höhen und Stereo-Korrelation. Zeigt ehrlich: „Gültige WAV“ und „ESX-Format“ werden
+  geprüft – „Auf ESX-Hardware getestet: nein“, das kann nur dein Gerät zeigen.
+- **A/B-Vergleich lautstärke-angeglichen:** A merken, weiter schrauben, A und B im gleichen Pegel hören (die lautere Seite wird
+  abgesenkt), A übernehmen (rückgängig machbar).
+- **Variationen:** 5, 10 oder 20 Varianten der aktuellen Kick, Stärke leicht/mittel/stark, mit Seed (gleicher Seed = gleiche
+  Variationen), anhören, übernehmen, alle exportieren.
+- **Bibliothek:** Suche (Name oder Kategorie), Duplizieren (auch Werks-Presets), Umbenennen, Kategorie setzen, Import mit Prüfung
+  (kaputte Dateien werden abgelehnt, fehlende Samples gemeldet), Export. Fehlt beim Laden ein Sample, steht das in der Statuszeile.
+- **18 neue Werks-Presets** – jetzt mindestens zwei in jeder Kategorie: Dirty ESX, Hardtekk Punch, Industrial, Sub Heavy,
+  Extreme Distortion, Short Kicks, Long Tail, Rave, Oldschool, Hybrid Kicks, Experimental.
+- Test für den KORG-Direkt-Download auf dem CI wartet länger und meldet den Grund, falls er scheitert.
+
 ## 2.0.48 – KORG CUSTOM LAB: Firmware direkt im Tool laden
 - **DIREKT HERUNTERLADEN** im Firmware-Reiter: lädt die Firmware von der offiziellen KORG-Adresse (aus den KORG-Download-Seiten
   übernommen) ins Tool – mit Fortschrittsbalken, Abbrechen, Weiterleitungen, Prüfung (ZIP? Größe wie bei KORG angegeben?
