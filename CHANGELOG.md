@@ -2,6 +2,12 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.52 – BETA- und PAID-Abzeichen im KICK-PRO-Stil
+- Seitenleiste: „KORG Custom Lab“ trägt jetzt ein kleines **BETA**-Schild im Stil des KICK-PRO-Logos (hochgestellt, Verlauf
+  Lila → Weiß, extra fett), das sanft auf- und ableuchtet.
+- „Kick Builder“: das **PAID**-Schild im selben Stil, klein direkt hinter dem Namen statt als breite Pille am Rand. Nach dem
+  Freischalten verschwindet es wie bisher.
+
 ## 2.0.51 – Großer Fehler-Check vor Weihnachten
 Das ganze Tool wurde geprüft: strenger Compiler-Check, Speicherfehler-Prüfung (AddressSanitizer/UBSan) über alle Tests,
 KICK-PRO-Klangengine (2.319 Prüfungen) mit Speicherprüfung, alle Seiten als Bild kontrolliert, FL-Skript geprüft.

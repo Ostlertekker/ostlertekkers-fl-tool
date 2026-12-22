@@ -689,10 +689,10 @@ public:
         addAndMakeVisible (glitchLogo);
         kick.onStateChanged = [this]
         {
-            nav[kickPage]->tag = licenses.unlocked ("kickbuilder") ? juce::String() : juce::String ("PAID");
-            nav[kickPage]->repaint();
+            nav[kickPage]->setTag (licenses.unlocked ("kickbuilder") ? juce::String() : juce::String ("PAID"));
         };
         kick.onStateChanged();
+        nav[korgPage]->setTag ("BETA", true);              // KORG Custom Lab: Beta, leuchtet sanft auf und ab
         show (0);
         setSize (1180, 780);
         disableWheel (*this);
@@ -857,9 +857,19 @@ private:
 
     // Eintrag der Seitenleiste wie in den macOS-Systemeinstellungen: farbiges Symbol + Text,
     // Auswahl als gefuellte, abgerundete Zeile in der Akzentfarbe
-    struct NavButton : juce::Button
+    struct NavButton : juce::Button, private juce::Timer
     {
         NavButton (const juce::String& t, Theme::Symbol s, juce::Colour c) : juce::Button (t), symbol (s), tile (c) {}
+        ~NavButton() override { stopTimer(); }
+        // Abzeichen wie das PRO-Logo von KICK PRO (kleines hochgestelltes Schild, Verlauf Lila -> Weiss).
+        // pulse = sanft auf- und ableuchten (z. B. BETA)
+        void setTag (const juce::String& t, bool pulse = false)
+        {
+            tag = t; pulsing = pulse && t.isNotEmpty();
+            if (pulsing) startTimerHz (30); else stopTimer();
+            repaint();
+        }
+        float glow() const { return pulsing ? 0.5f + 0.5f * std::sin (phase) : 0.0f; }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
@@ -876,16 +886,34 @@ private:
             auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (20.0f).withSizeKeepingCentre (20.0f, 20.0f);
             Theme::drawSymbol (g, symbol, icon, tile);
             g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (0.88f));
-            g.setFont (juce::FontOptions (13.5f, selected ? juce::Font::bold : juce::Font::plain));
-            g.drawText (Lang::tr (getButtonText()), r.withTrimmedLeft (37), juce::Justification::centredLeft);
-            if (tag.isNotEmpty())                               // z. B. "PAID"
+            juce::Font font (juce::FontOptions (13.5f, selected ? juce::Font::bold : juce::Font::plain));
+            g.setFont (font);
+            auto text = Lang::tr (getButtonText());
+            g.drawText (text, r.withTrimmedLeft (37), juce::Justification::centredLeft);
+            if (tag.isNotEmpty())                               // z. B. "PAID" oder "BETA"
             {
-                auto pill = juce::Rectangle<float> (r.getRight() - 44, r.getCentreY() - 8, 36, 16);
-                g.setColour (selected ? juce::Colours::white.withAlpha (0.25f) : Theme::red.withAlpha (0.18f));
-                g.fillRoundedRectangle (pill, 8.0f);
-                g.setColour (selected ? juce::Colours::white : Theme::red.brighter (0.2f));
-                g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-                g.drawText (tag, pill, juce::Justification::centred);
+                float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 4.0f;
+                juce::Font bf (juce::FontOptions (8.0f, juce::Font::bold).withStyle ("Black"));
+                bf.setExtraKerningFactor (0.08f);
+                float w = juce::GlyphArrangement::getStringWidth (bf, tag) + 6.0f, h = 11.0f;
+                auto badgeR = juce::Rectangle<float> (x, r.getCentreY() - 10.0f, w, h);
+                if (badgeR.getRight() > r.getRight() - 4.0f) badgeR.setX (r.getRight() - 4.0f - w);
+                const juce::Colour violet (0xffbf5af2);
+                if (pulsing)                                    // weicher Schein, der auf- und abschwillt
+                {
+                    float a = glow();
+                    for (int i = 4; i >= 1; --i)
+                    {
+                        g.setColour (violet.withAlpha (0.10f * a * (5 - i) / 4.0f + 0.02f * a));
+                        g.fillRoundedRectangle (badgeR.expanded ((float) i * 1.3f), 3.0f + (float) i);
+                    }
+                }
+                auto top = pulsing ? violet.interpolatedWith (juce::Colour (0xffe9c8ff), glow() * 0.6f) : violet;
+                g.setGradientFill (juce::ColourGradient (top, badgeR.getTopLeft(), juce::Colours::white, badgeR.getBottomRight(), false));
+                g.fillRoundedRectangle (badgeR, 3.0f);
+                g.setColour (juce::Colour (0xff0b0d10));
+                g.setFont (bf);
+                g.drawText (tag, badgeR.translated (0.0f, 0.5f), juce::Justification::centred);
             }
             if (badge)
             {
@@ -894,9 +922,11 @@ private:
                 g.fillEllipse (dot);
             }
         }
+        void timerCallback() override { phase += 0.11f; if (phase > juce::MathConstants<float>::twoPi) phase -= juce::MathConstants<float>::twoPi; repaint(); }
         Theme::Symbol symbol;
         juce::Colour tile;
-        bool selected = false, badge = false;
+        bool selected = false, badge = false, pulsing = false;
+        float phase = 0.0f;
         juce::String tag;
     };
 
