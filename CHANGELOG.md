@@ -2,6 +2,20 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.58 – Kick Builder: FX rechts, Module als Fenster, Bibliothek mit Samples
+- **Kick Builder im Vollbild:** Ein Klick auf „Kick Builder“ schaltet auf Vollbild und blendet die linke Leiste aus.
+  Links bleibt eine schmale Leiste mit Menü-Knopf – damit kommt das Hauptmenü zurück.
+- **FX-Kette rechts neben OUT:** oben die Auswahl der Ketten-Presets (Werk + eigene, „Kette speichern …“, „Kette leeren“),
+  darunter die Kette. Ein Klick auf ein Modul öffnet es als verschiebbares Fenster über dem Kick Builder; schließen über
+  das X oben rechts oder einen zweiten Klick auf das Modul, ein anderes Modul ersetzt das offene. Punkt rechts = Modul an/aus.
+- **ESX-1 Kick Builder:** dieselbe FX-Leiste mit eigener, unabhängiger Kette. Anhören, Export und „Nach FL ziehen“ laufen
+  durch diese Kette; „In KICK PRO übernehmen“ gibt die ESX-Kick trocken weiter (dort gilt die Kette der Kick-Seite).
+- **Speichern mit FX-Kette:** Kick-Presets merken sich die Kette samt Namen; nach dem Öffnen zeigt die FX-Leiste sie an.
+  Neu auf der ESX-1-Seite: „Speichern“ und „Laden“ – Kick und Kette zusammen.
+- **Bibliothek = Presets + Samples:** links zwei Bereiche – KICK-PRESETS (Alle, Favoriten, Eigene, Genres) und SAMPLES
+  (Kicks, Snares, Hihats, Claps, Hits, Bässe, Basslines). Oben hat die Bibliothek eine eigene Blase neben „Kick | ESX-1“.
+- Reiter „FX“, „Sounds“ und „Pitch“ entfallen oben (FX ist rechts, Sounds in der Bibliothek; Pitch-Kurven in Presets wirken weiter).
+
 ## 2.0.57 – ESX-1: eigene Zeichen statt KORG und Animationen
 - **Oben statt „KORG“:** vier eigene Zeichen (je 5 × 8 Punkte) – als Vorlage (BWK + Totenkopf, Tekk-Symbole, 666 + Blitz,
   Pixel-Monster, Equalizer), als eigener Text mit bis zu 4 Zeichen (auch ! ? # & + * < > @ $ %) oder selbst gezeichnet:

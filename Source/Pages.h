@@ -712,6 +712,8 @@ public:
         start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
         addAndMakeVisible (discord);
         addAndMakeVisible (fullscreen);
+        addChildComponent (menuBtn);
+        menuBtn.onClick = [this] { if (auto* w = FullscreenButton::windowOf (*this)) w->setFullScreen (false); resized(); repaint(); };
         addAndMakeVisible (glitchLogo);
         kick.onStateChanged = [this]
         {
@@ -800,11 +802,30 @@ public:
         if (index == 4) overlay.refresh();
         if (index == updatesPage) updates.refresh();
         if (index == kickPage) kickHost.refresh();
+        currentPage = index;
+        // Kick Builder (freigeschaltet): Vollbild, linke Leiste weg – zurueck ueber den Menue-Knopf
+        if (index == kickPage && licenses.unlocked ("kickbuilder"))
+            if (auto* w = FullscreenButton::windowOf (*this); w != nullptr && ! w->isFullScreen()) w->setFullScreen (true);
+        resized(); repaint();
     }
+    // linke Leiste ausgeblendet? (Kick Builder im Vollbild)
+    bool sidebarHidden() const
+    {
+        if (currentPage != kickPage || ! licenses.unlocked ("kickbuilder")) return false;
+        auto* w = FullscreenButton::windowOf (const_cast<MainComponent&> (*this));
+        return w != nullptr && w->isFullScreen();
+    }
+    int sideW() const { return sidebarHidden() ? railWidth : sidebarWidth; }
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (Theme::bg);
+        if (sidebarHidden())
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.08f));
+            g.fillRect (railWidth - 1, 0, 1, getHeight());
+            return;
+        }
         auto side = getLocalBounds().removeFromLeft (sidebarWidth);
         juce::ColourGradient grad (Theme::sidebar.brighter (0.03f), 0.0f, 0.0f, Theme::sidebar.darker (0.06f), 0.0f, (float) getHeight(), false);
         g.setGradientFill (grad);
@@ -831,6 +852,17 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        const bool hidden = sidebarHidden();
+        for (auto* b : nav) b->setVisible (! hidden);
+        for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen }) c->setVisible (! hidden);
+        menuBtn.setVisible (hidden);
+        if (hidden)
+        {
+            r.removeFromLeft (railWidth);
+            menuBtn.setBounds (6, 10, railWidth - 12, railWidth - 12);
+            for (auto* p : pages) p->setBounds (r);
+            return;
+        }
         auto side = r.removeFromLeft (sidebarWidth);
         side.removeFromTop (120);
         for (int i = 0; i < nav.size(); ++i)
@@ -857,7 +889,7 @@ public:
         }
         return false;
     }
-    void parentSizeChanged() override { fullscreen.repaint(); }
+    void parentSizeChanged() override { fullscreen.repaint(); resized(); repaint(); }
 
 private:
     // Knopf zum BWK-Discord (oeffnet die Einladung im Browser / in der Discord-App)
@@ -1035,7 +1067,23 @@ private:
             installWhenReady = false;
     }
 
-    static constexpr int sidebarWidth = 210;
+    static constexpr int sidebarWidth = 210, railWidth = 44;
+    int currentPage = 0;
+    // Menue-Knopf in der schmalen Leiste (Kick Builder im Vollbild): Vollbild aus, linke Leiste wieder da
+    struct MenuButton : juce::Button
+    {
+        MenuButton() : juce::Button ("Menü") { setTooltip (Lang::tr (juce::String::fromUTF8 ("Hauptmenü zeigen (Vollbild aus)"))); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (juce::Colours::white.withAlpha (down ? 0.5f : over ? 0.38f : 0.22f));
+            g.drawRoundedRectangle (r, 7.0f, 1.0f);
+            g.setColour (Theme::chrome.withAlpha (over || down ? 0.95f : 0.75f));
+            auto c = r.reduced (r.getWidth() * 0.3f, r.getHeight() * 0.32f);
+            for (int i = 0; i < 3; ++i) { float y = c.getY() + c.getHeight() * (float) i / 2.0f; g.fillRoundedRectangle (c.getX(), y - 1.0f, c.getWidth(), 2.0f, 1.0f); }
+        }
+    };
+    MenuButton menuBtn;
     static constexpr int korgPage = 5, kickPage = 6, updatesPage = 7;
     AppSettings& settings;
     Updater updater;
