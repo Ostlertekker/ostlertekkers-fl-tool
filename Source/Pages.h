@@ -713,7 +713,7 @@ public:
         addAndMakeVisible (discord);
         addAndMakeVisible (fullscreen);
         addChildComponent (menuBtn);
-        menuBtn.onClick = [this] { if (auto* w = FullscreenButton::windowOf (*this)) w->setFullScreen (false); resized(); repaint(); };
+        menuBtn.onClick = [this] { sidebarCollapsed = false; resized(); repaint(); };
         addAndMakeVisible (glitchLogo);
         kick.onStateChanged = [this]
         {
@@ -803,18 +803,12 @@ public:
         if (index == updatesPage) updates.refresh();
         if (index == kickPage) kickHost.refresh();
         currentPage = index;
-        // Kick Builder (freigeschaltet): Vollbild, linke Leiste weg – zurueck ueber den Menue-Knopf
-        if (index == kickPage && licenses.unlocked ("kickbuilder"))
-            if (auto* w = FullscreenButton::windowOf (*this); w != nullptr && ! w->isFullScreen()) w->setFullScreen (true);
+        // Kick Builder (freigeschaltet): linke Leiste weg, Fenster bleibt so gross wie es ist – zurueck ueber den Menue-Knopf
+        sidebarCollapsed = index == kickPage && licenses.unlocked ("kickbuilder");
         resized(); repaint();
     }
-    // linke Leiste ausgeblendet? (Kick Builder im Vollbild)
-    bool sidebarHidden() const
-    {
-        if (currentPage != kickPage || ! licenses.unlocked ("kickbuilder")) return false;
-        auto* w = FullscreenButton::windowOf (const_cast<MainComponent&> (*this));
-        return w != nullptr && w->isFullScreen();
-    }
+    // linke Leiste ausgeblendet? (Kick Builder)
+    bool sidebarHidden() const { return sidebarCollapsed && currentPage == kickPage; }
     int sideW() const { return sidebarHidden() ? railWidth : sidebarWidth; }
 
     void paint (juce::Graphics& g) override
@@ -897,9 +891,9 @@ private:
     {
         DiscordButton() : juce::Button ("BWK Discord")
         {
-            setTooltip ("https://discord.gg/wZ3f8gzppN");
+            setTooltip ("https://discord.gg/CfkVCVs7S5");
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            onClick = [] { juce::URL ("https://discord.gg/wZ3f8gzppN").launchInDefaultBrowser(); };
+            onClick = [] { juce::URL ("https://discord.gg/CfkVCVs7S5").launchInDefaultBrowser(); };
         }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
@@ -1069,10 +1063,11 @@ private:
 
     static constexpr int sidebarWidth = 210, railWidth = 44;
     int currentPage = 0;
+    bool sidebarCollapsed = false;
     // Menue-Knopf in der schmalen Leiste (Kick Builder im Vollbild): Vollbild aus, linke Leiste wieder da
     struct MenuButton : juce::Button
     {
-        MenuButton() : juce::Button ("Menü") { setTooltip (Lang::tr (juce::String::fromUTF8 ("Hauptmenü zeigen (Vollbild aus)"))); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        MenuButton() : juce::Button ("Menü") { setTooltip (Lang::tr (juce::String::fromUTF8 ("Hauptmenü zeigen"))); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat().reduced (1.0f);

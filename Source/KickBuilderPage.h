@@ -402,7 +402,7 @@ public:
         activateBtn.getProperties().set ("hot", true);
         activateBtn.onClick = [this] { activate(); };
         buyBtn.setButtonText (de ("Zum BWK-Discord"));
-        buyBtn.onClick = [] { juce::URL ("https://discord.gg/wZ3f8gzppN").launchInDefaultBrowser(); };
+        buyBtn.onClick = [] { juce::URL ("https://discord.gg/CfkVCVs7S5").launchInDefaultBrowser(); };
         loginBtn.setButtonText (de ("Anmelden"));
         loginBtn.onClick = [this] { KickUi::open (this, manager, KickUi::Dialog::Mode::login); };
         createBtn.setButtonText (de ("Konto erstellen"));

@@ -83,5 +83,5 @@ Deine Einstellungen bleiben erhalten, falls du es wieder installierst.
 ---
 
 © 2026 OSTLERTEKKER · Nicht verändern oder als eigene Version weitergeben – siehe [Lizenz](LICENSE).
-Community: [BWK Discord](https://discord.gg/wZ3f8gzppN) · Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.
+Community: [BWK Discord](https://discord.gg/CfkVCVs7S5) · Kein offizielles Produkt von Image-Line oder KORG. FL Studio ist eine Marke von Image-Line, nanoKONTROL2 von KORG.
 Entwickler-Infos: [ENTWICKLER.md](ENTWICKLER.md)

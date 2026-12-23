@@ -2,6 +2,38 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.59 – Kick Builder: Mixer je Ebene, LFO mit Raster, Master-Pitch, Samples auf Ebenen
+- **Kick Builder:** Beim Öffnen verschwindet die linke Leiste des FL Tools, das Fenster bleibt dabei so groß wie es ist
+  (kein Vollbild mehr). Links bleibt eine schmale Leiste mit Menü-Knopf, damit kommt das Hauptmenü zurück.
+- **Genre-Spalte entfernt:** Zufall, Chaos, Init und ESX-1 Modus sitzen jetzt oben in der Werkzeugleiste, die Wellenform
+  bekommt die ganze Breite. „Zufall“ würfelt quer durch alle Hardtekk-Stile.
+- **Bibliothek:** Die Knöpfe bei den Samples haben immer volle Höhe (vorher wurde „Ganze Kategorie speichern“ bei kleinen
+  Fenstern zusammengequetscht); „Speichern“ liegt nicht mehr über der Überschrift.
+- **Mixer (vorher „FX-Kette“):** Oben eine Kanal-Auswahl: Master (wie bisher, ganze Kick) oder eine einzelne Ebene.
+  Jede Ebene hat ihre eigene Effektkette mit An/Aus. Sie wirkt auf das Signal dieser Ebene und wird in die Summe
+  eingerechnet, vor Master-Kette und LFO. Gespeichert wird sie im Preset, außerdem gilt sie für Rückgängig, Export und
+  Ziehen nach FL. Stumme Ebenen (oder Ebenen, wenn eine andere solo ist) bleiben draußen.
+- **Ebenen-Karten:** Der Knopf „Zufall“ heißt jetzt **„Effekte“** und öffnet den Mixer auf dieser Ebene (nochmal klicken
+  = zurück zum Master). „Effekte ●“ zeigt, dass die Ebene Effekte hat.
+- **Samples auf Ebenen:** Samples aus der Bibliothek (oder WAV-Dateien) lassen sich auf Punch, Bassline, Sub, Click, Tail
+  und Sample ziehen. Die Ebene spielt dann das Sample statt des Synths und zeigt den Namen; „×“ entfernt es wieder.
+  Ebenen-Samples werden im Preset mitgespeichert. Aus dem Fenster heraus (z. B. nach FL) wird weiter eine WAV-Datei
+  gezogen. Body hat keinen Sample-Platz.
+- **LFO (vorher „Summe“):** Eigene Punkte überall setzen (Alt-/Cmd-Klick), Rechtsklick-Menü mit „Punkt hier“,
+  „Punkte verteilen (4/8/16/32)“, „Punkt löschen“ und „LFO zurücksetzen“. Neu ist ein **Einrast-Raster** für LFO-Punkte
+  und Pitch-Griffe. Die Zeit lässt sich in 1/8…1/128 nach BPM oder 1/5/10 ms einstellen, die Höhe in 5/10/25 % bzw.
+  1/2/6 Halbtönen; Shift beim Ziehen = frei. Dazu kommt **Auto-Zoom** auf die tatsächlich hörbare Kick-Länge; er folgt
+  jeder Änderung.
+- **Master-Pitch statt Key:** Regler oben in der Leiste, ±1000 Cent. Er stimmt alle tonalen Ebenen und Samples, Click
+  und Noise bleiben. Wird im Preset gespeichert.
+- **Gain-Regler** unter dem OUT-Meter (Ausgangspegel).
+- **Versatz nur positiv:** Keine negativen Werte mehr (vorher bis −100 ms). Alte Presets mit negativem Versatz werden beim
+  Laden gemeinsam verschoben und klingen gleich.
+- **Leertaste spielt standardmäßig im Loop.**
+- **BPM nur ganzzahlig** (keine 0,5-Schritte mehr).
+- Knopf „Form zurücksetzen“ entfernt (Zurücksetzen jetzt über Rechtsklick im LFO).
+- Discord-Einladung aktualisiert (alte Links waren ungültig).
+
 ## 2.0.58 – Kick Builder: FX rechts, Module als Fenster, Bibliothek mit Samples
 - **Kick Builder im Vollbild:** Ein Klick auf „Kick Builder“ schaltet auf Vollbild und blendet die linke Leiste aus.
   Links bleibt eine schmale Leiste mit Menü-Knopf – damit kommt das Hauptmenü zurück.
