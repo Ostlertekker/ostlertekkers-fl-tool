@@ -1298,7 +1298,9 @@ namespace Korg
                 {
                     int x = (k % 7) - 1;
                     Row6 f = row6 ("");
-                    if (k % 3 == 0) f[5] = D; if (k % 4 == 1) f[2] = '.'; if (k % 5 == 2) f[4] = '.';
+                    if (k % 3 == 0) f[5] = D;                                      // Sterne funkeln (drei unabhaengige Regeln)
+                    if (k % 4 == 1) f[2] = '.';
+                    if (k % 5 == 2) f[4] = '.';
                     if (x >= 0 && x < 6) f[(size_t) x] = (k % 2) ? C : B;              // Feuer
                     if (x + 1 >= 0 && x + 1 < 6) f[(size_t) (x + 1)] = A;               // Rakete
                     p.loop.push_back (f);

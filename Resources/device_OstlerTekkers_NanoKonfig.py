@@ -1903,7 +1903,9 @@ def OnMidiMsg(event):
             if isinstance(eye, Eye) and event.data1 in ccs:
                 eye.watch(ccs.index(event.data1))
     follow_old_link(event)
-    render()
+    if button is not None:
+        render()        # Taste: LED sofort. Fader/Drehregler aendern keine LED - die zeichnet OnIdle,
+                        # so wartet FL bei schnellen Fader-Fahrten nie auf die LED-Sperre (keine Verzoegerung)
 
 
 def press(button, event):

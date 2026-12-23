@@ -212,6 +212,46 @@ class NanoKonfigTests(unittest.TestCase):
         self.assertFalse(e.handled, "LINK-Tasten gehoeren FL")
         m.OnDeInit()
 
+    def test_fader_does_not_wait_for_leds(self):
+        """Fader/Drehregler (LINK): keine LED-Arbeit im MIDI-Pfad, FL bekommt die Nachricht sofort"""
+        m = self.load(None)
+        G = 0xB0 | (m.GROUP_CH - 1)
+        m.OnInit()
+        calls = []
+        orig = m.update_buttons
+        m.update_buttons = lambda: calls.append(1) or orig()
+        for cc in m.FADER_CC + m.KNOB_CC:
+            for v in (0, 64, 127):
+                e = E(G, cc, v); m.OnMidiMsg(e)
+                self.assertFalse(e.handled, "LINK-Fader gehoeren FL")
+                self.assertEqual(e.data2, v, "Wert bleibt unveraendert")
+        self.assertEqual(calls, [], "Fader-Nachrichten loesen keine LED-Berechnung aus")
+        e = E(G, m.SOLO_CC[0], 127); m.OnMidiMsg(e)
+        self.assertEqual(len(calls), 1, "Tasten aktualisieren die LED sofort")
+        m.OnIdle()
+        self.assertEqual(len(calls), 2, "OnIdle zeichnet die LEDs weiter")
+        m.update_buttons = orig
+        m.OnDeInit()
+
+    def test_cc_tables_match_app(self):
+        """CC-Belegung im Skript == Belegung in der App (NanoMidi.h und NanoLive.h)"""
+        import re
+        m = self.load(None)
+        src = os.path.join(HERE, "..", "..", "Source")
+        for fn in ("NanoMidi.h", "NanoLive.h"):
+            with open(os.path.join(src, fn), encoding="utf-8") as f:
+                text = f.read()
+            for name, want in (("solo", m.SOLO_CC), ("mute", m.MUTE_CC), ("rec", m.REC_CC), ("fader", m.FADER_CC), ("knob", m.KNOB_CC)):
+                g = re.search(name + r"CC\b[^=]*=\s*\{([^}]*)\}", text)
+                self.assertIsNotNone(g, fn + " " + name)
+                self.assertEqual([int(x) for x in g.group(1).split(",")], list(want), fn + " " + name)
+            self.assertIn("groupCh = %d, transportCh = %d" % (m.GROUP_CH, m.TRANSPORT_CH), text)
+        all_group = m.SOLO_CC + m.MUTE_CC + m.REC_CC + m.FADER_CC + m.KNOB_CC
+        self.assertEqual(len(all_group), len(set(all_group)), "keine doppelte CC-Nummer auf dem Gruppenkanal")
+        trans = [m.CYCLE_CC, m.REW_CC, m.FF_CC, m.STOP_CC, m.PLAY_CC, m.RECORD_CC] + m.TRACK_CC + m.MARKER_CC
+        self.assertEqual(len(trans), len(set(trans)), "keine doppelte CC-Nummer auf dem Transportkanal")
+        m.OnDeInit()
+
     def test_live_reload_without_restart(self):
         m = self.load([("FADE_BEATS", "8"), ("FN_PLAY", "PLAY")])
         m.OnInit()

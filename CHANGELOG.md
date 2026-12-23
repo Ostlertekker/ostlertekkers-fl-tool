@@ -2,6 +2,30 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.60 – Release-Prüfung: Stabilität, nanoKONTROL2, Windows/macOS, englische Oberfläche
+
+- **Kein Absturz beim Schließen:** Der lokale Server (liefert Videos für Startbildschirm und Overlay) wartet
+  beim Beenden jetzt auf laufende Anfragen. Vorher konnte ein Video-Thread noch arbeiten, während das
+  Programm schon abgebaut wurde.
+- **nanoKONTROL2 reagiert direkter:** Fader und Drehregler gehen sofort an FL, ohne vorher auf die
+  LED-Berechnung zu warten (bisher bis zu 20 ms pro Nachricht bei schnellen Fader-Fahrten). Die LEDs
+  aktualisieren sich weiter laufend, Tasten bekommen ihr Licht wie bisher sofort. Das Skript wird beim
+  nächsten Start des Tools automatisch erneuert. Ein neuer Test stellt sicher, dass die CC-Belegung von
+  Tool und FL-Skript identisch ist und keine Nummer doppelt vorkommt. Die bestehende Belegung bleibt
+  unverändert.
+- **Englische Oberfläche vervollständigt:** Über 500 Texte waren im englischen Modus noch deutsch
+  (nanoKONTROL2, FL-Design, KORG Custom Lab, Supporter). Der deutsche Modus bleibt unverändert.
+- **Kick Builder:**
+  - Master-Pitch zeigt beim Öffnen gleich „PITCH 0 ct“ statt nur „0“.
+  - „Kick“ ist oben beim Öffnen als aktiv markiert.
+  - Der Auto-Zoom-Knopf rutscht in schmalen Fenstern nicht mehr aus dem Bild.
+  - Der LFO-Hinweis steht auf dunklem Grund und ist über der Wellenform lesbar.
+- **Release-Sicherheit:** Jedes Release wird vor der Veröffentlichung auf echten Rechnern geprüft:
+  - Windows: installieren wie ein Nutzer, starten, alle Seiten zeichnen, deinstallieren.
+  - macOS: aus der DMG installieren, Universal-App und Signatur prüfen, starten, alle Seiten zeichnen.
+  - Dazu laufen die Kick-Builder-Tests (Oberfläche und Engine) mit.
+  Schlägt etwas fehl, wird nichts veröffentlicht.
+
 ## 2.0.59 – Kick Builder: Mixer je Ebene, LFO mit Raster, Master-Pitch, Samples auf Ebenen
 - **Kick Builder:** Beim Öffnen verschwindet die linke Leiste des FL Tools, das Fenster bleibt dabei so groß wie es ist
   (kein Vollbild mehr). Links bleibt eine schmale Leiste mit Menü-Knopf, damit kommt das Hauptmenü zurück.

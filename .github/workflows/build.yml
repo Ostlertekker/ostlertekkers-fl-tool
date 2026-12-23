@@ -61,6 +61,13 @@ jobs:
           cmake --build build-tests --target OstlerTekkersFLToolTests -j4
       - name: Tests ausfuehren
         run: HOME=$(mktemp -d) xvfb-run -a build-tests/OstlerTekkersFLToolTests_artefacts/Release/OstlerTekkersFLToolTests
+      - name: Kick-Builder-Tests (Oberflaeche + Engine)
+        run: |
+          cmake -S KickPro/Tests/App -B build-kpt -DJUCE_DIR=$PWD/JUCE -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-kpt -j4
+          mkdir -p /tmp/kpt
+          HOME=$(mktemp -d) timeout 1500 xvfb-run -a build-kpt/KPT_artefacts/Release/KPT | tee kpt.log | grep -E "FAIL|ALLE" || true
+          grep -q "ALLE TESTS OK" kpt.log
       - name: Lizenz-Server lokal starten (Wegwerf-Testschluessel)
         run: |
           pip install --quiet cryptography
@@ -117,6 +124,31 @@ jobs:
           $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
           if (-not $iscc) { throw "Inno Setup nicht gefunden" }
           & $iscc.FullName /DAppVersion=${{ env.APP_VERSION }} installer\windows.iss
+      - name: Startpruefung (installieren wie ein Nutzer, starten, alle Seiten zeichnen, deinstallieren)
+        shell: pwsh
+        run: |
+          $setup = "installer\Output\OstlerTekkers-FL-Tool-Windows-Setup.exe"
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "Installer haengt" }
+          if ($p.ExitCode -ne 0) { throw "Installer fehlgeschlagen ($($p.ExitCode))" }
+          Start-Sleep -Seconds 5
+          Get-Process "OstlerTekkers FL Tool" -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","C:\Program Files" -Recurse -Filter "OstlerTekkers FL Tool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installierte App nicht gefunden" }
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $app = Start-Process $exe.FullName -ArgumentList "--audit-shots", "$PWD\shots" -PassThru
+          if (-not $app.WaitForExit(240000)) { $app | Stop-Process -Force; throw "App haengt beim Start" }
+          if (-not (Test-Path shots\audit_ok.txt)) { throw "App startet nicht richtig (audit_ok.txt fehlt)" }
+          Get-Content shots\audit_ok.txt
+          $pages = [int]((Get-Content shots\audit_ok.txt | Select-String "pages=(\d+)").Matches[0].Groups[1].Value)
+          $pngs = (Get-ChildItem shots -Filter "*_seite.png").Count
+          if ($pages -lt 5 -or $pngs -ne $pages) { throw "Seiten: $pages, Bilder: $pngs" }
+          $u = Get-ChildItem $exe.DirectoryName -Filter "unins*.exe" | Select-Object -First 1
+          $p = Start-Process $u.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -PassThru
+          if (-not $p.WaitForExit(180000)) { throw "Deinstaller haengt" }
+          for ($i = 0; $i -lt 60 -and (Test-Path $exe.FullName); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe.FullName) { throw "App nach Deinstallation noch vorhanden" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -183,6 +215,20 @@ jobs:
           EOF
           sed -i '' 's/^          //' dist.xml
           productbuild --distribution dist.xml --resources installer/mac/resources --package-path . OstlerTekkers-FL-Tool-Mac.pkg
+      - name: Startpruefung (aus der DMG installieren, starten, alle Seiten zeichnen)
+        run: |
+          hdiutil attach OstlerTekkers-FL-Tool-Mac.dmg -nobrowse -mountpoint /tmp/otfl
+          rm -rf "/Applications/OstlerTekkers FL Tool.app" && cp -R "/tmp/otfl/OstlerTekkers FL Tool.app" /Applications/
+          hdiutil detach /tmp/otfl
+          BIN="/Applications/OstlerTekkers FL Tool.app/Contents/MacOS/OstlerTekkers FL Tool"
+          lipo -archs "$BIN" | grep -q "x86_64 arm64" || { echo "keine Universal-App"; exit 1; }
+          codesign --verify --deep "/Applications/OstlerTekkers FL Tool.app"
+          mkdir -p shots
+          ( "$BIN" --audit-shots "$PWD/shots" & pid=$!; for i in $(seq 1 240); do kill -0 $pid 2>/dev/null || break; sleep 1; done; kill -9 $pid 2>/dev/null && echo "HAENGT" || true; wait $pid || true )
+          test -f shots/audit_ok.txt || { echo "App startet nicht richtig (audit_ok.txt fehlt)"; exit 1; }
+          cat shots/audit_ok.txt
+          pages=$(tr -d '\r' < shots/audit_ok.txt | sed -n 's/^pages=//p'); pngs=$(ls shots/*_seite.png | wc -l | tr -d ' ')
+          [ "$pages" -ge 5 ] && [ "$pngs" -eq "$pages" ] || { echo "Seiten $pages, Bilder $pngs"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: mac

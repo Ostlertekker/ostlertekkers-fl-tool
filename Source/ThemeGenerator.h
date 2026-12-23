@@ -121,7 +121,7 @@ namespace ThemeGen
                         auto badge = juce::Rectangle<float> (img.getRight() - 52, img.getY() + 6, 46, 16);
                         g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (badge, 8.0f);
                         g.setColour (juce::Colours::white.withAlpha (0.9f)); g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-                        g.drawText ("ANIMIERT", badge, juce::Justification::centred);
+                        g.drawText (de ("ANIMIERT"), badge, juce::Justification::centred);
                     }
                 }
                 g.setColour (i == selected ? Theme::chrome : Theme::chrome.withAlpha (0.82f));
@@ -244,7 +244,7 @@ namespace ThemeGen
             if (! on)
             {
                 g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f));
-                g.drawFittedText (juce::String::fromUTF8 ("FL-Bootlogo aus – FL zeigt sein normales Logo."), getLocalBounds().reduced (16), juce::Justification::centred, 2);
+                g.drawFittedText (de ("FL-Bootlogo aus – FL zeigt sein normales Logo."), getLocalBounds().reduced (16), juce::Justification::centred, 2);
                 return;
             }
             if (strip.isValid() && frameW > 0)

@@ -588,7 +588,7 @@ private:
             { tabBackup, "Speicherkarte sichern" }, { tabAnalysis, "Firmware-Datei prüfen" },
             { tabBoot, "Eigenen Namen beim Start zeigen" }, { tabHelp, "Anleitungen und Hilfe" } };
         std::vector<KorgUi::DeviceHeader::Action> a;
-        for (auto& [t, l] : acts) if (tabWorks (t)) a.push_back ({ juce::String::fromUTF8 (l), t });
+        for (auto& [t, l] : acts) if (tabWorks (t)) a.push_back ({ de (l), t });
         header.setDevice (deviceIndex, a);
         relayout();
     }
@@ -698,7 +698,7 @@ private:
             }
             g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f));
             g.drawText ((fw.date.isNotEmpty() ? fw.date.upToFirstOccurrenceOf (" ", false, false) + Korg::u8 ("  ·  ") : juce::String())
-                        + (fw.sizeKB >= 1024 ? juce::String (fw.sizeKB / 1024.0, 1) + " MB" : juce::String (fw.sizeKB, 0) + " KB") + Korg::u8 ("  ·  von KORG"),
+                        + (fw.sizeKB >= 1024 ? juce::String (fw.sizeKB / 1024.0, 1) + " MB" : juce::String (fw.sizeKB, 0) + " KB") + de ("  ·  von KORG"),
                         r.removeFromTop (17), juce::Justification::centredLeft);
             g.setColour (downloaded ? Theme::ok : running ? juce::Colour (0xff0a84ff) : status.startsWith (de ("Fehler")) ? juce::Colour (0xffff453a) : Theme::dim);
             g.drawText (status, r.removeFromTop (17), juce::Justification::centredLeft, true);

@@ -1,0 +1,168 @@
+name: Startpruefung Windows + macOS (ohne Release)
+
+# Baut das FL Tool auf echten GitHub-Rechnern (Windows, Mac Intel, Mac Apple Silicon), installiert es wie ein Nutzer
+# (Windows-Setup leise, Mac aus der DMG) und startet die installierte App im Pruefmodus: jede Seite wird gezeichnet
+# und als Bild gespeichert, am Ende schreibt die App audit_ok.txt. Fehlt die Datei oder fehlen Seiten, schlaegt der
+# Lauf fehl. Ergebnisbilder liegen als Artefakt am Lauf. Es wird NICHTS veroeffentlicht.
+# Start: Push auf den Zweig "audit" oder von Hand (Actions -> Startpruefung -> Run workflow).
+
+on:
+  push:
+    branches: [audit]
+  workflow_dispatch:
+
+jobs:
+  kickpro-tests:
+    # Kick-Builder-App-Tests (ueber 1000 Pruefungen der Oberflaeche und Engine) unter Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: KICK PRO (privat) holen
+        uses: actions/checkout@v4
+        with:
+          repository: Ostlertekker/ostlertekkers-kick-pro
+          token: ${{ secrets.KICKPRO_TOKEN }}
+          path: KickPro
+          ref: ${{ github.ref_name == 'audit' && 'audit' || '' }}
+      - name: Pakete
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libasound2-dev libfreetype-dev libfontconfig1-dev libgtk-3-dev libcurl4-openssl-dev xvfb
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Kick-Builder-Tests bauen
+        run: |
+          cmake -S KickPro/Tests/App -B build-kpt -DJUCE_DIR=$PWD/JUCE -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-kpt -j4
+      - name: Kick-Builder-Tests ausfuehren
+        run: |
+          mkdir -p /tmp/kpt
+          HOME=$(mktemp -d) timeout 1500 xvfb-run -a build-kpt/KPT_artefacts/Release/KPT | tee kpt.log | grep -E "FAIL|ALLE" || true
+          grep -q "ALLE TESTS OK" kpt.log
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: KICK PRO (privat) holen
+        uses: actions/checkout@v4
+        with:
+          repository: Ostlertekker/ostlertekkers-kick-pro
+          token: ${{ secrets.KICKPRO_TOKEN }}
+          path: KickPro
+          ref: ${{ github.ref_name == 'audit' && 'audit' || '' }}
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: WebView2-Paket
+        shell: pwsh
+        run: |
+          Register-PackageSource -ProviderName NuGet -Name nugetRepository -Location https://www.nuget.org/api/v2 -Force -Trusted
+          Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -RequiredVersion 1.0.1901.177 -Source nugetRepository -Force
+      - name: Bauen
+        run: |
+          cmake -B build -A x64
+          cmake --build build --config Release
+      - name: Installer erstellen
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "installer\MicrosoftEdgeWebview2Setup.exe"
+          choco install innosetup -y --no-progress
+          $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'set\(APP_VERSION "([0-9.]+)"').Matches[0].Groups[1].Value
+          & $iscc.FullName /DAppVersion=$v installer\windows.iss
+      - name: Installieren wie ein Nutzer und installierte App starten
+        shell: pwsh
+        run: |
+          $setup = "installer\Output\OstlerTekkers-FL-Tool-Windows-Setup.exe"
+          # -Wait wuerde auch auf die App warten, die der Installer danach startet - darum nur auf den Installer selbst warten
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "Installer haengt" }
+          "Installer beendet mit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Installer fehlgeschlagen" }
+          Start-Sleep -Seconds 5
+          Get-Process "OstlerTekkers FL Tool" -ErrorAction SilentlyContinue | Stop-Process -Force   # Setup startet die App nach leiser Installation
+          Start-Sleep -Seconds 2
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","C:\Program Files" -Recurse -Filter "OstlerTekkers FL Tool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installierte App nicht gefunden" }
+          "Installiert: $($exe.FullName)"
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $app = Start-Process $exe.FullName -ArgumentList "--audit-shots", "$PWD\shots" -PassThru
+          if (-not $app.WaitForExit(240000)) { $app | Stop-Process -Force; throw "App hat sich nicht beendet (haengt?)" }
+          Get-ChildItem shots | Format-Table Name, Length
+          if (-not (Test-Path shots\audit_ok.txt)) { throw "audit_ok.txt fehlt - Start/Zeichnen fehlgeschlagen" }
+          Get-Content shots\audit_ok.txt
+          $pages = [int]((Get-Content shots\audit_ok.txt | Select-String "pages=(\d+)").Matches[0].Groups[1].Value)
+          $pngs = (Get-ChildItem shots -Filter "*_seite.png").Count
+          if ($pages -lt 5 -or $pngs -ne $pages) { throw "Seiten: $pages, Bilder: $pngs" }
+          $log = Get-ChildItem "$env:APPDATA" -Recurse -Filter protokoll.txt -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($log) { Copy-Item $log.FullName shots\protokoll.txt; Get-Content $log.FullName -Tail 30 }
+      - name: Deinstallieren
+        shell: pwsh
+        run: |
+          $u = Get-ChildItem "$env:LOCALAPPDATA\Programs","C:\Program Files" -Recurse -Filter "unins*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -like "*OstlerTekkers*" } | Select-Object -First 1
+          if (-not $u) { throw "Deinstaller fehlt" }
+          $p = Start-Process $u.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -PassThru
+          if (-not $p.WaitForExit(180000)) { throw "Deinstaller haengt" }
+          "Deinstaller beendet mit $($p.ExitCode)"
+          # Inno startet den Deinstaller als Kopie neu - darum auf das Verschwinden der App warten
+          $exe = Join-Path $u.DirectoryName "OstlerTekkers FL Tool.exe"
+          for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw "App nach Deinstallation noch vorhanden" }
+          "Deinstalliert"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-start
+          path: shots
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: KICK PRO (privat) holen
+        uses: actions/checkout@v4
+        with:
+          repository: Ostlertekker/ostlertekkers-kick-pro
+          token: ${{ secrets.KICKPRO_TOKEN }}
+          path: KickPro
+          ref: ${{ github.ref_name == 'audit' && 'audit' || '' }}
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Bauen (Apple Silicon + Intel)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build build --config Release -j3
+      - name: DMG erstellen
+        run: |
+          APP="build/OstlerTekkersFLTool_artefacts/Release/OstlerTekkers FL Tool.app"
+          codesign --force --deep -s - "$APP"
+          mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Programme
+          hdiutil create -volname "OstlerTekkers FL Tool" -srcfolder dmg -ov -format UDZO test.dmg
+      - name: Aus der DMG installieren und starten
+        run: |
+          uname -m; sw_vers
+          hdiutil attach test.dmg -nobrowse -mountpoint /tmp/otfl
+          cp -R "/tmp/otfl/OstlerTekkers FL Tool.app" /Applications/
+          hdiutil detach /tmp/otfl
+          BIN="/Applications/OstlerTekkers FL Tool.app/Contents/MacOS/OstlerTekkers FL Tool"
+          lipo -archs "$BIN"
+          codesign --verify --deep --verbose=1 "/Applications/OstlerTekkers FL Tool.app"
+          mkdir -p shots
+          ( "$BIN" --audit-shots "$PWD/shots" & pid=$!; for i in $(seq 1 240); do kill -0 $pid 2>/dev/null || break; sleep 1; done; kill -9 $pid 2>/dev/null && echo "HAENGT" || true; wait $pid; echo "exit $?" )
+          ls -la shots
+          test -f shots/audit_ok.txt || { echo "audit_ok.txt fehlt"; exit 1; }
+          cat shots/audit_ok.txt
+          pages=$(tr -d '\r' < shots/audit_ok.txt | sed -n 's/^pages=//p'); pngs=$(ls shots/*_seite.png | wc -l | tr -d ' ')
+          [ "$pages" -ge 5 ] && [ "$pngs" -eq "$pages" ] || { echo "Seiten $pages, Bilder $pngs"; exit 1; }
+          LOG=$(find ~/Library/Logs -name protokoll.txt 2>/dev/null | head -1); [ -n "$LOG" ] && { cp "$LOG" shots/; tail -30 "$LOG"; } || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-start-${{ matrix.runner }}
+          path: shots

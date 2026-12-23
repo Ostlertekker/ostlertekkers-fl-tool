@@ -225,7 +225,16 @@ private:
 inline void FLToolApplication::Auditor::timerCallback()
 {
     stopTimer();
-    if (app == nullptr || app->content == nullptr || page >= app->content->numPages()) { if (app) app->quit(); return; }
+    if (app == nullptr || app->content == nullptr || page >= app->content->numPages())
+    {
+        // Bestaetigung fuer die automatische Startpruefung (CI auf echten Windows-/Mac-Rechnern)
+        if (app != nullptr && app->content != nullptr)
+            dir.getChildFile ("audit_ok.txt").replaceWithText ("version=" + app->getApplicationVersion()
+                + "\npages=" + juce::String (page) + "\nos=" + juce::SystemStats::getOperatingSystemName()
+                + "\ncpu=" + juce::SystemStats::getCpuModel() + "\nscale=" + juce::String (juce::Desktop::getInstance().getGlobalScaleFactor()) + "\n");
+        if (app) app->quit();
+        return;
+    }
     app->content->auditShot (page++, dir);
     startTimer (700);
 }

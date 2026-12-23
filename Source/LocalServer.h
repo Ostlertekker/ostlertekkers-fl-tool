@@ -20,6 +20,7 @@ public:
     bool start()
     {
         if (port > 0) return true;
+        stopping = false;
         for (int p = preferredPort; p < preferredPort + 10; ++p)
         {
             auto s = std::make_unique<juce::StreamingSocket>();
@@ -36,12 +37,16 @@ public:
 
     void stop()
     {
+        stopping = true;                                    // laufende Auslieferungen (z. B. Video) brechen ab
         signalThreadShouldExit();
         if (listener) listener->close();
         stopThread (2000);
         listener.reset();                                   // Socket freigeben (nicht erst beim Programmende)
         port = 0;
+        // auf die Anfrage-Threads warten: sie duerfen nach dem Programmende nicht mehr laufen (Absturz beim Beenden)
+        for (int i = 0; i < 300 && active.load() > 0; ++i) juce::Thread::sleep (10);
     }
+    static int activeClients() { return active.load(); }
 
     int getPort() const { return port; }
     bool isRunning() const { return port > 0; }
@@ -79,7 +84,7 @@ private:
         {
             std::unique_ptr<juce::StreamingSocket> client (listener->waitForNextConnection());
             if (client == nullptr) continue;
-            if (active.load() >= maxClients) continue;            // Schutz gegen Ueberflutung
+            if (stopping || active.load() >= maxClients) continue; // Schutz gegen Ueberflutung / Programmende
             ++active;
             std::thread ([c = std::shared_ptr<juce::StreamingSocket> (std::move (client))]
                          { serve (*c); --active; }).detach();
@@ -113,7 +118,9 @@ private:
         char tmp[2048];
         while (buf.getSize() < 16384)
         {
-            if (s.waitUntilReady (true, 3000) != 1) return;
+            int ready = 0;
+            for (int w = 0; w < 30 && ready == 0 && ! stopping; ++w) ready = s.waitUntilReady (true, 100);   // max. 3 s
+            if (ready != 1 || stopping) return;
             int n = s.read (tmp, sizeof (tmp), false);
             if (n <= 0) return;
             buf.append (tmp, (size_t) n);
@@ -187,13 +194,14 @@ private:
         while (left > 0)
         {
             int n = in.read (chunk, (int) juce::jmin ((juce::int64) 65536, left));
-            if (n <= 0 || s.write (chunk, n) != n) break;
+            if (n <= 0 || stopping || s.write (chunk, n) != n) break;
             left -= n;
         }
     }
 
     static constexpr int maxClients = 24;
     static inline std::atomic<int> active { 0 };
+    static inline std::atomic<bool> stopping { false };
     std::unique_ptr<juce::StreamingSocket> listener;
     int port = 0;
 };

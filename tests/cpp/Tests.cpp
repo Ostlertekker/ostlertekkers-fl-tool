@@ -109,6 +109,21 @@ struct LocalServerTests : juce::UnitTest
         expect (request (port, "/startscreen/..%2Fgeheim.settings", "127.0.0.1:" + juce::String (port)).startsWith ("HTTP/1.1 404"));
         expect (request (port, "/startscreen/index.html", "evil.example:" + juce::String (port)).startsWith ("HTTP/1.1 403"),
                 "fremder Host muss abgewiesen werden");
+
+        beginTest ("Beenden wartet auf laufende Anfragen (kein Absturz beim Schliessen)");
+        juce::StreamingSocket idle;                                  // verbindet, schickt aber nichts (wie ein haengender Player)
+        expect (idle.connect ("127.0.0.1", port, 2000));
+        juce::Thread::sleep (150);
+        expect (LocalServer::activeClients() >= 1, "Anfrage-Thread laeuft");
+        auto t0 = juce::Time::getMillisecondCounterHiRes();
+        server.stop();
+        auto took = juce::Time::getMillisecondCounterHiRes() - t0;
+        expectEquals (LocalServer::activeClients(), 0, "nach stop() laeuft kein Anfrage-Thread mehr");
+        expect (took < 2500.0, "stop() wartet nur kurz: " + juce::String (took, 0) + " ms");
+        idle.close();
+        expect (server.start(), "Server laesst sich danach wieder starten");
+        port = server.getPort();
+        expect (request (port, "/startscreen/index.html", "127.0.0.1:" + juce::String (port)).startsWith ("HTTP/1.1 200"));
         server.stop();
     }
 };
@@ -463,6 +478,7 @@ int main()
         passes += runner.getResult (i)->passes;
     }
     std::cout << "\nErgebnis: " << passes << " bestanden, " << failures << " fehlgeschlagen" << std::endl;
+    LocalServer::get().stop();          // wie die App beim Beenden (Main.cpp): sonst meldet die Leck-Pruefung den Server-Socket
     return failures == 0 ? 0 : 1;
 }
 
