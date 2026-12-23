@@ -125,7 +125,7 @@ jobs:
   mac:
     needs: [check, tests]
     if: needs.check.outputs.build == 'true'
-    runs-on: macos-latest
+    runs-on: macos-15-intel        # Apple-Silicon-Rechner bei GitHub oft ausgelastet; gebaut wird trotzdem fuer arm64 + x86_64
     env:
       APP_VERSION: ${{ needs.check.outputs.version }}
     steps:
