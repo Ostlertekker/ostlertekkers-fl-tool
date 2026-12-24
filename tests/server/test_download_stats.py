@@ -10,15 +10,20 @@ ADMIN = os.environ.get("OTFL_ADMIN", "testadmin123")
 BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
 
 RELEASES = [{"tag_name": "v9.9.2", "draft": False, "prerelease": False, "body": "", "html_url": "https://example.com/r",
-             "assets": [{"name": "OstlerTekkers-FL-Tool-Windows-Setup.exe", "download_count": 40, "browser_download_url": "https://example.com/w.exe"},
-                        {"name": "OstlerTekkers-FL-Tool-Mac.pkg", "download_count": 30, "browser_download_url": "https://example.com/m.pkg"},
-                        {"name": "OstlerTekkers-FL-Tool-Mac.dmg", "download_count": 10, "browser_download_url": "https://example.com/m.dmg"},
-                        {"name": "SHA256SUMS.txt", "download_count": 99, "browser_download_url": "https://example.com/s.txt"}]},
+             "assets": [{"id": 501, "size": 9, "name": "OstlerTekkers-FL-Tool-Windows-Setup.exe", "download_count": 40, "browser_download_url": "https://example.com/w.exe"},
+                        {"id": 502, "size": 9, "name": "OstlerTekkers-FL-Tool-Mac.pkg", "download_count": 30, "browser_download_url": "https://example.com/m.pkg"},
+                        {"id": 503, "size": 9, "name": "OstlerTekkers-FL-Tool-Mac.dmg", "download_count": 10, "browser_download_url": "https://example.com/m.dmg"},
+                        {"id": 504, "size": 9, "name": "SHA256SUMS.txt", "download_count": 99, "browser_download_url": "https://example.com/s.txt"}]},
             {"tag_name": "v1.0.0", "draft": False, "prerelease": False, "body": "", "html_url": "https://example.com/old",
-             "assets": [{"name": "OstlerTekkers-FL-Tool-Mac.pkg", "download_count": 7, "browser_download_url": "https://example.com/old.pkg"}]}]
+             "assets": [{"id": 401, "size": 9, "name": "OstlerTekkers-FL-Tool-Mac.pkg", "download_count": 7, "browser_download_url": "https://example.com/old.pkg"}]}]
 
 class FakeGitHub(BaseHTTPRequestHandler):
     def do_GET(self):
+        if "/releases/assets/" in self.path:                     # Datei aus privatem Repo: nur mit Token
+            if self.headers.get("authorization") != "Bearer test-token" or self.headers.get("accept") != "application/octet-stream":
+                self.send_response(404); self.end_headers(); return
+            data = ("DATEI-" + self.path.rsplit("/", 1)[1]).encode()
+            self.send_response(200); self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         body = json.dumps(RELEASES if "page=1" in self.path else []).encode()
         self.send_response(200); self.send_header("content-type", "application/json"); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
@@ -57,7 +62,19 @@ class DownloadStats(unittest.TestCase):
         owner_ip, user_ip, user2 = "10.1.1.1", "10.2.2.2", "10.3.3.3"
         # Nutzer klickt Discord-Link -> zaehlt (Weiterleitung auf GitHub)
         st, _, h = call("GET", "/dl/windows", ip=user_ip)
-        self.assertEqual(st, 302); self.assertTrue(h["location"].endswith("w.exe"))
+        self.assertEqual(st, 302); self.assertTrue(h["location"].endswith("/file/501/OstlerTekkers-FL-Tool-Windows-Setup.exe"), h["location"])
+        # Datei kommt ueber den eigenen Server (Repo darf privat sein), nur Dateien aus den Releases
+        st, data, h = call("GET", "/file/501/OstlerTekkers-FL-Tool-Windows-Setup.exe", ip=user_ip)
+        self.assertEqual(st, 200); self.assertEqual(data, b"DATEI-501"); self.assertIn("attachment", h["content-disposition"])
+        st, data, _ = call("GET", "/file/401/OstlerTekkers-FL-Tool-Mac.pkg", ip=user_ip)
+        self.assertEqual((st, data), (200, b"DATEI-401"), "aeltere Version auch")
+        st, _, _ = call("GET", "/file/999/x.exe", ip=user_ip); self.assertEqual(st, 404, "fremde Datei-ID: nein")
+        # Update-Info fuer das Tool (statt GitHub)
+        st, info, _ = call("GET", "/api/update/latest", ip=user_ip)
+        self.assertEqual(st, 200); self.assertEqual(info["tag_name"], "v9.9.2")
+        urls = {a["name"]: a["browser_download_url"] for a in info["assets"]}
+        self.assertTrue(urls["OstlerTekkers-FL-Tool-Mac.pkg"].endswith("/file/502/OstlerTekkers-FL-Tool-Mac.pkg"))
+        self.assertTrue(urls["SHA256SUMS.txt"].endswith("/file/504/SHA256SUMS.txt"))
         call("GET", "/dl/windows", ip=user_ip)                        # Doppelklick -> zaehlt nicht nochmal
         s0, _ = stats("10.9.9.9")                                     # (dieses Admin-Netz wird "eigen")
         self.assertEqual(s0["totals"]["discord"], 1, s0["totals"])

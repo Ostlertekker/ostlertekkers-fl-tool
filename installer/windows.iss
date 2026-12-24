@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.65"
+  #define AppVersion "2.0.66"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
@@ -12,9 +12,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=OSTLERTEKKER
-AppPublisherURL=https://github.com/Ostlertekker/ostlertekkers-fl-tool
-AppSupportURL=https://github.com/Ostlertekker/ostlertekkers-fl-tool/issues
-AppUpdatesURL=https://github.com/Ostlertekker/ostlertekkers-fl-tool/releases
+AppPublisherURL=https://discord.gg/CfkVCVs7S5
+AppSupportURL=https://discord.gg/CfkVCVs7S5
+AppUpdatesURL=https://discord.gg/CfkVCVs7S5
 AppCopyright=Copyright 2026 OSTLERTEKKER
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany=OSTLERTEKKER
@@ -29,8 +29,9 @@ OutputBaseFilename=OstlerTekkers-FL-Tool-Windows-Setup
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
-Compression=lzma2
-SolidCompression=yes
+; Ohne Packen: stark komprimierte Daten im Installer stuft manche Virenscanner-KI als "verschleiert" ein
+; (Fehlalarm "ObfuscatedPoly"). Der Installer wird dadurch etwas groesser.
+Compression=none
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 ; Windows 10 (1809) und Windows 11

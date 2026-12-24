@@ -51,6 +51,9 @@ struct UpdateSecurityTests : juce::UnitTest
         expect (! UpdateConfig::trustedUrl ("https://evil.example/" + repo + "/releases/download/v1/x.pkg", repo));
         expect (! UpdateConfig::trustedUrl ("https://github.com/someone/else/releases/download/v1/x.pkg", repo));
         expect (! UpdateConfig::trustedUrl ("https://github.com/" + repo + "/releases/download/../../x", repo));
+        expect (UpdateConfig::trustedUrl (UpdateConfig::server() + "/file/123456/OstlerTekkers-FL-Tool-Mac.pkg", repo), "eigener Update-Server erlaubt");
+        expect (! UpdateConfig::trustedUrl ("https://fltool-downloads.evil.example/file/1/x.pkg", repo), "fremder Server nicht");
+        expect (! UpdateConfig::trustedUrl (UpdateConfig::server() + "/file/../admin", repo), "keine Pfad-Tricks");
 
         beginTest ("Pruefsumme nur bei exaktem Dateinamen");
         auto h = juce::String::repeatedString ("ab", 32);
@@ -201,8 +204,149 @@ struct WindowCharmTests : juce::UnitTest
         }
 
         imageCharmTests();
+        particleTests();
         auto dir = juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_PREVIEW", {});
         if (dir.isNotEmpty()) renderPreview (juce::File (dir));
+    }
+
+    // ---------------------------------------------------------------- Partikel-Effekte
+    // Fensterbewegung fuer Tests/Vorschau: ruckt nach rechts und zurueck
+    static void shake (CharmFx::System& fx, const CharmFx::Settings& st, float seconds, juce::Rectangle<float> area, std::function<void (float)> perFrame = {})
+    {
+        Charm::Physics ph; Charm::Tracker tr;
+        const float dt = 1.0f / 60.0f;
+        juce::Point<float> last; bool has = false;
+        for (float t = 0; t < seconds; t += dt)
+        {
+            const float ph2 = std::fmod (t, 2.0f);
+            const float x = ph2 < 0.5f ? 400.0f * std::sin (ph2 / 0.5f * juce::MathConstants<float>::twoPi) : 0.0f;
+            auto a = tr.update ({ 200 + x, 100 }, dt);
+            ph.step (a.x, a.y, dt);
+            auto pc = Charm::Window::pendantCentre ({ (int) area.getRight() - Charm::Window::inset, 0 }, ph.theta, ph.phi);
+            auto pv = has ? (pc - last) / dt : juce::Point<float>(); last = pc; has = true;
+            fx.update (dt, area, pc, pv, a, tr.vel.getDistanceFromOrigin(), st);
+            if (perFrame) perFrame (t);
+        }
+    }
+    void particleTests()
+    {
+        const juce::Rectangle<float> area (0, 0, 1180, 780);
+        beginTest ("Partikel: in Ruhe nichts, bei Bewegung fliegen sie, danach ist alles wieder weg");
+        {
+            CharmFx::System fx (11); CharmFx::Settings st; st.mask = 1 << CharmFx::Blood;
+            for (int i = 0; i < 120; ++i) fx.update (1.0f / 60, area, { 1090, 150 }, {}, {}, 0.0f, st);
+            expect (fx.count() == 0 && fx.idle(), "Fenster steht still: keine Partikel");
+            int maxN = 0; shake (fx, st, 1.0f, area, [&] (float) { maxN = juce::jmax (maxN, fx.count()); });
+            expect (maxN > 10, "Fenster ruckt: Blutstropfen fliegen (" + juce::String (maxN) + ")");
+            bool far = false; for (auto& p : fx.getParticles()) far |= p.pos.getDistanceFrom ({ 1090, 150 }) > 250;
+            for (int i = 0; i < 60 && ! far; ++i) { fx.update (1.0f / 60, area, { 1090, 150 }, {}, {}, 0.0f, st); for (auto& p : fx.getParticles()) far |= p.pos.getDistanceFrom ({ 1090, 150 }) > 250; }
+            expect (far, "Partikel fliegen weit durchs Bild, nicht nur am Anhaenger");
+            int stains = 0;
+            for (int i = 0; i < 60 * 4; ++i) { fx.update (1.0f / 60, area, { 1090, 150 }, {}, {}, 0.0f, st); stains = juce::jmax (stains, fx.stainCount()); }
+            expect (stains > 0, "Blut tropft unten/seitlich auf den Fensterrand und hinterlaesst Flecken");
+            for (int i = 0; i < 60 * 8; ++i) fx.update (1.0f / 60, area, { 1090, 150 }, {}, {}, 0.0f, st);
+            expect (fx.idle() && fx.stainCount() == 0, "nach ein paar Sekunden ist alles verschwunden");
+        }
+        beginTest ("Partikel: nur die gewaehlten Effekte, Zufall wechselt, Obergrenze");
+        {
+            for (int k = 0; k < CharmFx::kKinds; ++k)
+            {
+                CharmFx::System fx (20 + k); CharmFx::Settings st; st.mask = 1 << k;
+                int got = 0, other = 0;
+                shake (fx, st, 0.8f, area, [&] (float) { got = juce::jmax (got, fx.countOf (k)); other = juce::jmax (other, fx.count() - fx.countOf (k)); });
+                expect (got > 0 && other == 0, juce::String (CharmFx::kindName (k, false)) + ": erscheint, sonst nichts (" + juce::String (got) + ")");
+            }
+            CharmFx::System fx (5); CharmFx::Settings st; st.mask = (1 << CharmFx::Sparks) | (1 << CharmFx::Confetti) | (1 << CharmFx::Glitter); st.randomMix = true;
+            std::set<int> seen;
+            shake (fx, st, 12.0f, area, [&] (float) { int kinds = 0; for (int k = 0; k < CharmFx::kKinds; ++k) kinds += fx.countOf (k) > 0; juce::ignoreUnused (kinds); if (fx.currentRandomKind() >= 0) seen.insert (fx.currentRandomKind()); });
+            expect (seen.size() >= 2 && ! seen.count (CharmFx::Blood), "Zufall wechselt zwischen den gewaehlten (" + juce::String ((int) seen.size()) + ")");
+            CharmFx::System big (6); CharmFx::Settings all; all.mask = (1 << CharmFx::kKinds) - 1; all.intensity = 2;
+            int mx = 0; shake (big, all, 4.0f, area, [&] (float) { mx = juce::jmax (mx, big.count()); });
+            expect (mx <= CharmFx::System::maxParticles (2) && mx > 100, "alle Effekte, viel: begrenzt auf " + juce::String (CharmFx::System::maxParticles (2)) + " (" + juce::String (mx) + ")");
+            CharmFx::System low (6); all.intensity = 0; int mn = 0; shake (low, all, 4.0f, area, [&] (float) { mn = juce::jmax (mn, low.count()); });
+            expect (mn < mx, "Stärke 'Wenig' = weniger Partikel");
+            CharmFx::System none (7); CharmFx::Settings off; off.mask = 0;
+            int n0 = 0; shake (none, off, 2.0f, area, [&] (float) { n0 = juce::jmax (n0, none.count()); });
+            expect (n0 == 0, "kein Effekt gewaehlt: nichts");
+        }
+        beginTest ("Partikel im Fenster: eigene Ebene ueber dem Inhalt, unter dem Anhaenger, Klicks gehen durch");
+        {
+            juce::Component owner, content; owner.setSize (1180, 780); owner.addAndMakeVisible (content); content.setBounds (owner.getLocalBounds()); owner.setVisible (true);
+            CharmFx::Settings st; st.mask = 1 << CharmFx::Sparks;
+            int side = 2;
+            Charm::Window w (owner, [&side] { return side; }, {}, [&st] { return st; });
+            w.assumeShowingForTest = true;
+            w.tickForTest (1.0f / 60);
+            expect (w.effectsLayer().getParentComponent() == &owner && w.effectsLayer().getBounds() == owner.getLocalBounds(), "Ebene deckt das ganze Fenster ab");
+            expect (owner.getIndexOfChildComponent (&w.effectsLayer()) == owner.getIndexOfChildComponent (&w) - 1, "Partikel unter dem Anhaenger, ueber dem Inhalt");
+            bool a1 = true, a2 = true; w.effectsLayer().getInterceptsMouseClicks (a1, a2);
+            expect (! a1 && ! a2 && owner.getComponentAt (600, 400) == &content, "Klicks gehen durch die Partikel ins Programm");
+            // Fenster ruckt: das Tick bekommt Bildschirm-Positionen ueber getScreenPosition - hier simuliert ueber die Physik
+            w.phys.omega = 9.0f;
+            for (int i = 0; i < 30; ++i) w.tickForTest (1.0f / 60);
+            expect (w.effects().count() > 0, "schwingt der Anhaenger stark, spruehen Funken");
+            side = 0; w.tickForTest (1.0f / 60);
+            expect (w.effects().count() == 0 && ! w.effectsLayer().isVisible(), "Anhaenger aus: Effekte weg");
+            AppSettings s2; s2.charmFxMask = 0b10100101; s2.charmFxRandom = true; s2.charmFxIntensity = 2;
+            auto fxs = s2.charmFx();
+            expect (fxs.mask == 0b10100101 && fxs.randomMix && fxs.intensity == 2 && fxs.has (CharmFx::Blood) && ! fxs.has (CharmFx::Lean), "Einstellungen -> Effekte");
+        }
+        auto out = juce::SystemStats::getEnvironmentVariable ("OTFL_FX_PREVIEW", {});
+        if (out.isNotEmpty()) renderFxPreview (juce::File (out));
+    }
+
+    // Vorschau-Film: echtes Programmfenster (Screenshot), Fenster ruckt, alle Effekte nacheinander, dann alle zusammen
+    static void renderFxPreview (const juce::File& dir)
+    {
+        dir.createDirectory();
+        auto shot = juce::ImageFileFormat::loadFrom (juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_SHOT", {})));
+        const int W = 1180, H = 780, fps = 30;
+        const float dt = 1.0f / fps, seg = 3.0f;
+        struct Part { int mask; const char* label; };
+        std::vector<Part> parts;
+        for (int k = 0; k < CharmFx::kKinds; ++k) parts.push_back ({ 1 << k, CharmFx::kindName (k, false) });
+        parts.push_back ({ (1 << CharmFx::Blood) | (1 << CharmFx::Sparks) | (1 << CharmFx::Lightning) | (1 << CharmFx::Smoke), "Blut + Funken + Blitze + Rauch" });
+        parts.push_back ({ (1 << CharmFx::kKinds) - 1, "Alle Effekte" });
+        CharmFx::System fx (99);
+        Charm::Physics ph; Charm::Tracker tr;
+        juce::Point<float> last; bool has = false;
+        int frame = 0;
+        for (size_t pi = 0; pi < parts.size(); ++pi)
+        {
+            CharmFx::Settings st; st.mask = parts[pi].mask; st.intensity = 1;
+            for (float t = 0; t < seg; t += dt)
+            {
+                const float u = std::fmod (t, seg);
+                const float x = u < 0.55f ? 260.0f * std::sin (u / 0.55f * juce::MathConstants<float>::twoPi) : (u > 1.6f && u < 2.0f ? 120.0f * std::sin ((u - 1.6f) / 0.4f * juce::MathConstants<float>::twoPi) : 0.0f);
+                const float y = u < 0.55f ? -60.0f * std::sin (u / 0.55f * juce::MathConstants<float>::pi) : 0.0f;
+                auto a = tr.update ({ 300 + x, 200 + y }, dt);
+                ph.step (a.x, a.y, dt);
+                auto anchor = Charm::Window::anchorFor ({ 0, 0, W, H }, 2);
+                auto pc = Charm::Window::pendantCentre (anchor, ph.theta, ph.phi);
+                auto pv = has ? (pc - last) / dt : juce::Point<float>(); last = pc; has = true;
+                fx.update (dt, { 0, 0, (float) W, (float) H }, pc, pv, a, tr.vel.getDistanceFromOrigin(), st);
+                // Bild: Hintergrund wackelt mit dem Fenster (verkleinert auf einem "Desktop")
+                juce::Image img (juce::Image::RGB, 1280, 900, true);
+                juce::Graphics g (img);
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2140), 0, 0, juce::Colour (0xff0d0b14), 1280, 900, false)); g.fillAll();
+                const float vs = 0.95f;
+                const float ox = 40 + x * 0.25f, oy = 50 + y * 0.25f;
+                {
+                    juce::Graphics::ScopedSaveState ss (g);
+                    g.addTransform (juce::AffineTransform::scale (vs).translated (ox, oy));
+                    g.setColour (juce::Colour (0xff1e1e22)); g.fillRoundedRectangle (0, -24, (float) W, (float) H + 24, 10);
+                    if (shot.isValid()) g.drawImage (shot, juce::Rectangle<float> (0, 0, (float) W, (float) H)); else { g.setColour (juce::Colours::black); g.fillRect (0, 0, W, H); }
+                    g.reduceClipRegion (0, 0, W, H);
+                    fx.draw (g);
+                    Charm::draw (g, anchor.toFloat() + juce::Point<float> (0, 1), ph.theta, ph.phi, Charm::Window::scale);
+                }
+                g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (20, 852, 520, 36, 10);
+                g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+                g.drawText (juce::String::fromUTF8 ("Effekt: ") + juce::String::fromUTF8 (parts[pi].label), 36, 852, 500, 36, juce::Justification::centredLeft);
+                auto f = dir.getChildFile ("f" + juce::String (frame++).paddedLeft ('0', 4) + ".jpg");
+                juce::FileOutputStream os (f); juce::JPEGImageFormat jf; jf.setQuality (0.92f); jf.writeImageToStream (img, os);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- eigenes Bild als Anhaenger

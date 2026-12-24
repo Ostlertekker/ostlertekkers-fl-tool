@@ -34,10 +34,18 @@ namespace UpdateConfig
 
     constexpr const char* checksumName = "SHA256SUMS.txt";
 
-    // Nur Dateien aus dem offiziellen Repository auf github.com
+    // Eigener Update-Server (liefert Update-Info und Dateien, auch wenn das GitHub-Repo privat ist)
+    inline juce::String server()
+    {
+        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_UPDATE_SERVER", {});
+        return env.isNotEmpty() ? env : juce::String ("https://fltool-downloads.fatbroslife.workers.dev");
+    }
+
+    // Nur Dateien aus dem offiziellen Repository auf github.com oder vom eigenen Update-Server
     inline bool trustedUrl (const juce::String& url, const juce::String& repo)
     {
-        return url.startsWith ("https://github.com/" + repo + "/releases/download/") && ! url.contains ("..");
+        if (url.contains ("..")) return false;
+        return url.startsWith ("https://github.com/" + repo + "/releases/download/") || url.startsWith (server() + "/file/");
     }
 
     // Erwartete Pruefsumme fuer genau diese Datei aus SHA256SUMS.txt ("<64 hex>  <name>")
@@ -208,7 +216,20 @@ open "$APP"
     {
         int status = 0;
         auto api = juce::SystemStats::getEnvironmentVariable ("OTFL_UPDATE_API", {});        // nur fuer Tests
-        auto text = fetch (api.isNotEmpty() ? api : "https://api.github.com/repos/" + UpdateConfig::repository() + "/releases/latest", status);
+        juce::String text;
+        if (api.isNotEmpty()) text = fetch (api, status);
+        else
+        {
+            // zuerst der eigene Server (funktioniert auch mit privatem Repo), sonst direkt GitHub
+            text = fetch (UpdateConfig::server() + "/api/update/latest", status);
+            if (status != 200)
+            {
+                juce::Logger::writeToLog ("Update: eigener Server antwortet " + juce::String (status) + ", frage GitHub");
+                int st2 = 0;
+                auto t2 = fetch ("https://api.github.com/repos/" + UpdateConfig::repository() + "/releases/latest", st2);
+                if (st2 == 200 || status == 0) { text = t2; status = st2; }
+            }
+        }
         auto now = juce::Time::getCurrentTime();
         if (threadShouldExit()) return;
 

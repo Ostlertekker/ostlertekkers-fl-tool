@@ -143,7 +143,7 @@ async function latestRelease(env, wanted) {
   const pick = wanted ? releases.find(r => versionOf(r.tag_name) === versionOf(wanted)) : stable[0];
   if (!pick) return null;
   const slim = { version: versionOf(pick.tag_name), notes: pick.body || "", url: pick.html_url,
-                 assets: pick.assets.map(a => ({ name: a.name, url: a.browser_download_url })) };
+                 assets: pick.assets.map(a => ({ name: a.name, url: a.browser_download_url, id: a.id, size: a.size })) };
   if (!wanted) { await meta(env, "latest_json", JSON.stringify(slim)); await meta(env, "latest_at", now()); }
   return slim;
 }
@@ -253,7 +253,46 @@ async function handleDownload(request, env, ctx, target, url) {
         .bind(t, src, c.os, c.kind, rel.version, request.cf?.country || null, iph).run();
     })());
   }
-  return new Response(null, { status: 302, headers: { location: asset.url, "cache-control": "no-store" } });
+  // ueber den eigenen Server ausliefern (geht auch, wenn das GitHub-Repo privat ist)
+  return new Response(null, { status: 302, headers: { location: fileUrl(url, asset), "cache-control": "no-store" } });
+}
+
+// ------------------------------------------------------------------ Dateien ueber den eigenen Server (Repo darf privat sein)
+const fileUrl = (url, a) => a.id ? `${url.origin}/file/${a.id}/${encodeURIComponent(a.name)}` : a.url;
+
+// Eine Release-Datei ausliefern. Nur Dateien aus den Releases dieses Repos (kein offener Proxy).
+// Mit GITHUB_TOKEN (noetig, sobald das Repo privat ist) holt der Server die Datei selbst, sonst Weiterleitung.
+async function handleFile(request, env, id, name) {
+  if (!/^\d{1,15}$/.test(id)) return html("Unbekannte Datei.", 404);
+  let asset = null;
+  const cached = await latestRelease(env);
+  if (cached) asset = cached.assets.find(a => String(a.id) === id) || null;
+  if (!asset) {                                                          // aeltere Version
+    const rels = await githubReleases(env);
+    for (const r of rels) { const a = r.assets.find(x => String(x.id) === id); if (a) { asset = { name: a.name, url: a.browser_download_url, id: a.id, size: a.size }; break; } }
+  }
+  if (!asset) return html("Diese Datei gibt es nicht.", 404);
+  if (!env.GITHUB_TOKEN) return new Response(null, { status: 302, headers: { location: asset.url, "cache-control": "no-store" } });
+  const api = env.GITHUB_API || "https://api.github.com";
+  const r = await fetch(`${api}/repos/${env.GITHUB_REPO}/releases/assets/${id}`, {
+    headers: { "user-agent": "fltool-downloads", accept: "application/octet-stream", authorization: "Bearer " + env.GITHUB_TOKEN },
+    redirect: "follow" });
+  if (!r.ok || !r.body) return html("Download gerade nicht moeglich (GitHub " + r.status + "). Bitte gleich nochmal versuchen.", 502);
+  const h = new Headers({ "content-type": "application/octet-stream", "cache-control": "no-store",
+                          "content-disposition": `attachment; filename="${asset.name.replace(/[^A-Za-z0-9._-]/g, "_")}"` });
+  const len = r.headers.get("content-length"); if (len) h.set("content-length", len);
+  if (request.method === "HEAD") return new Response(null, { status: 200, headers: h });
+  return new Response(r.body, { status: 200, headers: h });
+}
+
+// Update-Info fuer das FL Tool im Format von GitHubs "releases/latest" (das Tool fragt hier statt bei GitHub)
+async function handleUpdateInfo(env, url) {
+  const rel = await latestRelease(env);
+  if (!rel) return json({ error: "keine Version" }, 404);
+  return new Response(JSON.stringify({
+    tag_name: "v" + rel.version, name: rel.version, body: rel.notes,
+    assets: rel.assets.map(a => ({ name: a.name, size: a.size || 0, browser_download_url: fileUrl(url, a) })) }),
+    { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
 // ------------------------------------------------------------------ Update aus dem FL Tool (echte Updates zaehlen)
@@ -617,6 +656,8 @@ export default {
       ctx.waitUntil(meta(env, "base_url", url.origin));
     try {
       if (path === "/") return html(publicPage(url.search.replace(/[^A-Za-z0-9_=&%.\-?]/g, "")));
+      { const m = url.pathname.match(/^\/file\/(\d+)\/([^/]+)$/); if (m) return await handleFile(request, env, m[1], decodeURIComponent(m[2])); }
+      if (path === "/api/update/latest" && request.method === "GET") return await handleUpdateInfo(env, url);
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);

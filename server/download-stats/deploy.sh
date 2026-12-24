@@ -109,6 +109,20 @@ if ! echo "$SECRETS" | grep -q REPORT_WEBHOOK_URL; then
   if [ -n "$RHOOK" ]; then printf '%s' "$RHOOK" | $W secret put REPORT_WEBHOOK_URL >/dev/null; fi
 fi
 
+# GitHub-Zugang fuer den Server: noetig, sobald das Repo privat ist (Downloads + Updates laufen dann ueber diesen Server).
+# Der Schluessel wird nur hier im Terminal eingegeben (unsichtbar) und bei Cloudflare gespeichert - nie im Chat, nie im Repo.
+if ! echo "$SECRETS" | grep -q GITHUB_TOKEN || [ "${NEW_GITHUB_TOKEN:-}" = "1" ]; then
+  echo ""
+  echo "GitHub-Schluessel fuer private Downloads (noetig, wenn das Repo privat wird):"
+  echo "  1. https://github.com/settings/personal-access-tokens/new oeffnen"
+  echo "  2. Name: fltool-downloads, Ablauf: 1 Jahr (oder 'No expiration', falls angeboten)"
+  echo "  3. Repository access: 'Only select repositories' -> ostlertekkers-fl-tool"
+  echo "  4. Permissions -> Repository permissions -> Contents: 'Read-only'  (sonst nichts)"
+  echo "  5. 'Generate token', kopieren und hier einfuegen (wird nicht angezeigt; leer = spaeter)"
+  read -r -s -p "GitHub-Schluessel: " GHT; echo
+  if [ -n "$GHT" ]; then printf '%s' "$GHT" | $W secret put GITHUB_TOKEN >/dev/null && echo "GitHub-Schluessel bei Cloudflare hinterlegt."; fi
+fi
+
 if [ -n "$URL" ]; then
   # Adresse fuer die Discord-Links festlegen und GitHub-Zaehler einmal holen
   curl -s -o /dev/null "$URL/admin" || true

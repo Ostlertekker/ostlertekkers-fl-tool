@@ -2,6 +2,25 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.66 – Partikel-Effekte am Fenster-Anhänger
+
+- **Neue Effekte beim Bewegen des Fensters:** Blut, Lean, Funken, Glut, Konfetti, Rauch, Blitze und Glitzer
+  fliegen vom Anhänger aus durch das ganze Programmfenster. Die Partikel sind träge: Ruckt das Fenster, bleiben
+  sie zurück und fliegen quer durchs Bild. Je stärker die Bewegung, desto mehr.
+- **Blut und Lean tropfen** (auch kurz nach, solange der Anhänger schwingt) und hinterlassen Flecken unten und
+  an den Seiten des Fensters, die an der Wand herunterlaufen und nach ein paar Sekunden verblassen.
+- **Einstellungen → Anhänger-Effekte:** Jeder Effekt einzeln an/aus, mehrere gleichzeitig. Stärke: Wenig,
+  Normal, Viel. „Zufällig wechseln“: immer einer der gewählten, alle paar Sekunden ein anderer.
+  Die Vorschau in den Einstellungen zeigt die gewählten Effekte live.
+- **Updates und Downloads laufen über den eigenen Server** statt direkt über GitHub (Vorbereitung, damit das
+  GitHub-Repo privat werden kann). Die Discord-Links und das Update im Tool funktionieren danach weiter.
+  Solange der Server nicht erreichbar ist, fragt das Tool wie bisher direkt bei GitHub.
+- **Windows-Installer ohne Packen:** Einige Virenscanner (KI-Erkennung) haben den gepackten Installer als
+  „verschleiert“ gemeldet (Fehlalarm). Der Installer ist jetzt ungepackt und dadurch etwas größer. Links im
+  Installer zeigen auf den Discord statt auf GitHub.
+- Standard: Blut an. Die Effekte lassen alle Mausklicks durch, laufen nur, solange etwas zu sehen ist, und
+  sind auf höchstens 750 Partikel begrenzt. Mit „Fenster-Anhänger: Aus“ sind auch die Effekte aus.
+
 ## 2.0.65 – Kick Builder überarbeitet, eigenes Bild als Anhänger, Download-Statistik nur echte Nutzer
 
 ### Kick Builder
