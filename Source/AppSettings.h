@@ -61,6 +61,9 @@ struct AppSettings
     bool keepScriptUpdated = true;
     bool nanoLive = true;            // Vorschau live auf dem echten nanoKONTROL2 (wenn FL nicht laeuft)
     int charmSide = 2;               // Fenster-Anhaenger: 0 aus, 1 links, 2 rechts
+    int charmMotif = 0;              // 0 Original-Becher, 1 eigenes Bild
+    juce::String charmImage;         // freigestelltes eigenes Motiv (PNG im App-Ordner)
+    juce::File charmImageFile() const { return charmMotif == 1 && charmImage.isNotEmpty() ? juce::File (charmImage) : juce::File(); }
     juce::String language = "auto";  // "auto" (Systemsprache), "de", "en"
 
     bool wantsEnglish() const
@@ -136,6 +139,8 @@ struct AppSettings
         keepScriptUpdated = p.getBoolValue ("nano.keepUpdated", keepScriptUpdated);
         nanoLive = p.getBoolValue ("nano.live", nanoLive);
         charmSide = juce::jlimit (0, 2, p.getIntValue ("charm.side", charmSide));
+        charmMotif = juce::jlimit (0, 1, p.getIntValue ("charm.motif", charmMotif));
+        charmImage = p.getValue ("charm.image", charmImage);
         language = p.getValue ("language", language);
 
         auto& o = overlay;
@@ -206,6 +211,8 @@ struct AppSettings
         p.setValue ("nano.keepUpdated", keepScriptUpdated);
         p.setValue ("nano.live", nanoLive);
         p.setValue ("charm.side", charmSide);
+        p.setValue ("charm.motif", charmMotif);
+        p.setValue ("charm.image", charmImage);
         p.setValue ("language", language);
 
         auto& o = overlay;

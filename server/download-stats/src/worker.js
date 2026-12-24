@@ -13,6 +13,10 @@
 //    /api/discord      Discord-Nachricht neu posten/aktualisieren (POST)
 //  Zeitplan (alle 15 Min.): GitHub-Zaehler holen, bei neuer Version Discord-Nachricht posten.
 //
+//    /api/ping         FL Tool meldet ein Update aus dem Tool (POST, oeffentlich): zaehlt echte Updates
+//  Eigene Downloads: Wer im Dashboard angemeldet ist, dessen Netz (nur Hash) und Browser (Cookie) gelten als
+//    "eigen" und zaehlen nicht mit. Im Dashboard: eigene Netze, einzelne Downloads loeschen, Korrektur fuer
+//    eigene GitHub-Downloads von frueher.
 //    /api/report       Problembericht aus dem FL Tool (POST, oeffentlich, max. 5 pro Stunde je Absender)
 //    /api/reports      Problemberichte ansehen (nur Admin)
 //  Secrets: ADMIN_PASSWORD (Pflicht), DISCORD_WEBHOOK_URL (optional), REPORT_WEBHOOK_URL (optional,
@@ -71,6 +75,36 @@ function periodStarts() {
   const today = midnight(+parts.year, +parts.month - 1, +parts.day);
   return { today, week: today - wd * 86400, month: midnight(+parts.year, +parts.month - 1, 1), offset };
 }
+
+// ------------------------------------------------------------------ Eigene Downloads erkennen
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady) return;
+  try { await env.DB.prepare("ALTER TABLE events ADD COLUMN iph TEXT").run(); } catch {}          // gibt es schon -> egal
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS owner_nets (iph TEXT PRIMARY KEY, first INTEGER NOT NULL, last INTEGER NOT NULL, label TEXT)").run();
+  schemaReady = true;
+}
+// Netz-Kennung: Hash aus IP + Geheimnis (Admin-Passwort) -> nicht zurueckrechenbar, keine IP gespeichert
+async function netHash(env, ip) { return ip ? (await sha256("otfl-net|" + (env.ADMIN_PASSWORD || "") + "|" + ip)).slice(0, 20) : null; }
+async function ownerCookieValue(env) { return (await sha256("otfl-owner|" + (env.ADMIN_PASSWORD || ""))).slice(0, 32); }
+function cookie(request, name) {
+  const m = (request.headers.get("cookie") || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+  return m ? m[1] : null;
+}
+async function isOwnerRequest(request, env, iph) {
+  if (env.ADMIN_PASSWORD && cookie(request, "otfl_owner") === (await ownerCookieValue(env))) return true;
+  if (!iph) return false;
+  const r = await env.DB.prepare("SELECT 1 AS x FROM owner_nets WHERE iph = ?").bind(iph).first();
+  return !!r;
+}
+async function markOwnerNet(env, request) {
+  const iph = await netHash(env, request.headers.get("cf-connecting-ip") || "");
+  if (!iph) return;
+  const t = now();
+  await env.DB.prepare("INSERT INTO owner_nets (iph, first, last) VALUES (?, ?, ?) ON CONFLICT(iph) DO UPDATE SET last = excluded.last").bind(iph, t, t).run();
+}
+// alle Klick-/Update-Ereignisse, die dem Eigentuemer gehoeren (auch nachtraeglich, sobald sein Netz bekannt ist)
+const OWNER_SQL = "(iph IS NOT NULL AND iph IN (SELECT iph FROM owner_nets))";
 
 async function meta(env, key, value) {
   if (value === undefined) {
@@ -135,7 +169,7 @@ async function syncGitHub(env) {
   const lastHour = await env.DB.prepare("SELECT ts FROM gh_history ORDER BY ts DESC LIMIT 1").first();
   if (!last || last.total !== total || t - (lastHour ? lastHour.ts : 0) > 3600)
     stmts.push(env.DB.prepare("INSERT OR REPLACE INTO gh_history (ts, total, win, mac) VALUES (?, ?, ?, ?)").bind(t, total, win, mac));
-  stmts.push(env.DB.prepare("DELETE FROM dedupe WHERE ts < ?").bind(t - 600));
+  stmts.push(env.DB.prepare("DELETE FROM dedupe WHERE ts < ?").bind(t - 2 * 86400));
   if (stmts.length) await env.DB.batch(stmts);
   await meta(env, "gh_synced", t);
   const stable = releases.filter(r => !r.prerelease);
@@ -204,21 +238,41 @@ async function handleDownload(request, env, ctx, target, url) {
   if (!asset) return html("Für dieses System gibt es in dieser Version keine Datei.", 404);
   const c = classify(asset.name);
 
-  // Link-Vorschauen (Discord, WhatsApp ...) und Bots nicht mitzaehlen
-  const counted = request.method === "GET" && !BOT_UA.test(ua);
+  // Link-Vorschauen (Discord, WhatsApp ...) und Bots nicht mitzaehlen, eigene Downloads auch nicht
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const iph = await netHash(env, ip);
+  const counted = request.method === "GET" && !BOT_UA.test(ua) && !(await isOwnerRequest(request, env, iph));
   if (counted) {
     const src = (url.searchParams.get("src") || "discord").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) || "discord";
-    const ip = request.headers.get("cf-connecting-ip") || "";
     ctx.waitUntil((async () => {
       const t = now();
       const key = await sha256([ip, ua, c.kind, rel.version, Math.floor(t / 120)].join("|"));   // nur Hash, keine IP gespeichert
       const dup = await env.DB.prepare("INSERT OR IGNORE INTO dedupe (key, ts) VALUES (?, ?)").bind(key, t).run();
       if (dup.meta.changes === 0) return;
-      await env.DB.prepare("INSERT INTO events (ts, source, os, kind, version, country) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(t, src, c.os, c.kind, rel.version, request.cf?.country || null).run();
+      await env.DB.prepare("INSERT INTO events (ts, source, os, kind, version, country, iph) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(t, src, c.os, c.kind, rel.version, request.cf?.country || null, iph).run();
     })());
   }
   return new Response(null, { status: 302, headers: { location: asset.url, "cache-control": "no-store" } });
+}
+
+// ------------------------------------------------------------------ Update aus dem FL Tool (echte Updates zaehlen)
+async function handlePing(request, env) {
+  let r;
+  try { r = JSON.parse((await request.text()).slice(0, 2000)); } catch { return json({ ok: false }, 400); }
+  const os = r.os === "windows" ? "windows" : r.os === "mac" ? "mac" : null;
+  const version = String(r.version || "").replace(/[^0-9.]/g, "").slice(0, 20);
+  if (!os || !version || r.kind !== "update") return json({ ok: false }, 400);
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const iph = await netHash(env, ip);
+  const t = now();
+  // gleiches Netz + gleiche Version zaehlt einmal pro Tag (Wiederholungen nach Abbruch)
+  const key = await sha256(["ping", iph || "", version, os, Math.floor(t / 86400)].join("|"));
+  const dup = await env.DB.prepare("INSERT OR IGNORE INTO dedupe (key, ts) VALUES (?, ?)").bind(key, t).run();
+  if (dup.meta.changes === 0) return json({ ok: true, counted: false });
+  await env.DB.prepare("INSERT INTO events (ts, source, os, kind, version, country, iph) VALUES (?, 'update', ?, ?, ?, ?, ?)")
+    .bind(t, os, os === "windows" ? "exe" : "pkg", version, request.cf?.country || null, iph).run();
+  return json({ ok: true, counted: true });
 }
 
 // ------------------------------------------------------------------ Problemberichte
@@ -258,15 +312,30 @@ async function stats(env) {
   const q = (sql, ...b) => env.DB.prepare(sql).bind(...b).all().then(r => r.results);
   const one = (sql, ...b) => env.DB.prepare(sql).bind(...b).first();
 
-  const gh = await q("SELECT version, asset, os, kind, count, updated FROM gh_counts");
-  const dsc = await q("SELECT version, os, kind, COUNT(*) AS n FROM events GROUP BY version, os, kind");
-  const dscBySrc = await q("SELECT source, COUNT(*) AS n FROM events GROUP BY source");
+  // Versionen vor dem oeffentlichen Start (Standard 2.0.60, Discord 24.12.2026) hat nur OSTLERTEKKER selbst geladen -> zaehlen nicht
+  const countFrom = (await meta(env, "count_from")) || "2.0.60";
+  const vnum = v => String(v).split(".").map(n => parseInt(n, 10) || 0);
+  const atLeast = (v, f) => { const a = vnum(v), b = vnum(f); for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d > 0; } return true; };
+  const ghAll = await q("SELECT version, asset, os, kind, count, updated FROM gh_counts");
+  const gh = ghAll.filter(r => atLeast(r.version, countFrom));
+  const preLaunch = ghAll.filter(r => !atLeast(r.version, countFrom)).reduce((a, r) => a + r.count, 0);
+  // Discord-/Tracking-Klicks (ohne eigene, ohne Update-Meldungen)
+  const dsc = await q(`SELECT version, os, kind, COUNT(*) AS n FROM events WHERE source <> 'update' AND NOT ${OWNER_SQL} GROUP BY version, os, kind`);
+  const dscBySrc = await q(`SELECT source, COUNT(*) AS n FROM events WHERE NOT ${OWNER_SQL} GROUP BY source`);
+  const upd = await q(`SELECT version, os, COUNT(*) AS n FROM events WHERE source = 'update' AND NOT ${OWNER_SQL} GROUP BY version, os`);
+  const own = await q(`SELECT os, COUNT(*) AS n FROM events WHERE ${OWNER_SQL} GROUP BY os`);
+  const ownNets = (await one("SELECT COUNT(*) AS n FROM owner_nets"))?.n || 0;
+  const corrWin = Math.max(0, +(await meta(env, "own_gh_win")) || 0), corrMac = Math.max(0, +(await meta(env, "own_gh_mac")) || 0);
+  const ownWin = own.filter(r => r.os === "windows").reduce((a, r) => a + r.n, 0), ownMac = own.filter(r => r.os === "mac").reduce((a, r) => a + r.n, 0);
 
   const sum = (arr, f, k = "count") => arr.filter(f).reduce((s, r) => s + r[k], 0);
   const dTotal = sum(dsc, () => true, "n");
-  const ghTotal = Math.max(sum(gh, () => true), dTotal);   // Discord-Links laden von GitHub -> GitHub-Zaehler enthaelt sie
-  const ghWin = sum(gh, r => r.os === "windows"), ghMac = sum(gh, r => r.os === "mac");
+  const rawTotal = sum(gh, () => true);
+  // Echte Nutzer-Downloads = GitHub-Zaehler minus eigene (erkannte Klicks/Updates + Korrektur fuer frueher)
+  const ghWin = Math.max(0, sum(gh, r => r.os === "windows") - ownWin - corrWin), ghMac = Math.max(0, sum(gh, r => r.os === "mac") - ownMac - corrMac);
+  const ghTotal = Math.max(ghWin + ghMac, dTotal);   // Discord-Links laden von GitHub -> GitHub-Zaehler enthaelt sie
   const dWin = sum(dsc, r => r.os === "windows", "n"), dMac = sum(dsc, r => r.os === "mac", "n");
+  const uWin = sum(upd, r => r.os === "windows", "n"), uMac = sum(upd, r => r.os === "mac", "n");
 
   // Zeitraeume: Discord exakt aus den Klicks; GitHub aus dem Zaehler-Verlauf (Differenz)
   const ghAt = async ts => {
@@ -277,7 +346,7 @@ async function stats(env) {
   };
   const period = async (start) => {
     const base = await ghAt(start);
-    const d = await q("SELECT os, COUNT(*) AS n FROM events WHERE ts >= ? GROUP BY os", start);
+    const d = await q(`SELECT os, COUNT(*) AS n FROM events WHERE ts >= ? AND source <> 'update' AND NOT ${OWNER_SQL} GROUP BY os`, start);
     const dw = d.filter(r => r.os === "windows").reduce((s, r) => s + r.n, 0), dm = d.filter(r => r.os === "mac").reduce((s, r) => s + r.n, 0);
     const g = Math.max(0, ghTotal - base.total);
     return { total: g, github: Math.max(0, g - dw - dm), discord: dw + dm,
@@ -299,7 +368,7 @@ async function stats(env) {
   // Verlauf der letzten 60 Tage (pro Tag, deutsche Zeit)
   const days = 60, startDay = p.today - (days - 1) * 86400;
   const hist = await q("SELECT ts, total FROM gh_history WHERE ts >= ? ORDER BY ts", startDay - 86400);
-  const dEv = await q("SELECT ts, os FROM events WHERE ts >= ?", startDay);
+  const dEv = await q(`SELECT ts, os FROM events WHERE ts >= ? AND source <> 'update' AND NOT ${OWNER_SQL}`, startDay);
   const history = [];
   for (let i = 0; i < days; i++) {
     const a = startDay + i * 86400, b = a + 86400;
@@ -320,12 +389,16 @@ async function stats(env) {
     latest: (JSON.parse((await meta(env, "latest_json")) || "null") || {}).version || null,
     discordPosted: { version: await meta(env, "discord_version"), at: +(await meta(env, "discord_posted")) || null, webhook: !!env.DISCORD_WEBHOOK_URL },
     totals: {
-      all: ghTotal,                                   // alle Downloads (Discord-Links laden auch von GitHub -> stecken hier mit drin)
+      all: ghTotal,                                   // echte Downloads (ohne eigene; Discord-Links laden auch von GitHub)
       github: Math.max(0, ghTotal - dTotal),          // direkt ueber GitHub (inkl. Updates aus dem Tool)
       discord: dTotal,
+      updates: uWin + uMac, updatesWindows: uWin, updatesMac: uMac,      // vom FL Tool gemeldete Updates (ab 2.0.65)
+      raw: rawTotal,                                  // GitHub-Zaehler ohne Abzug (ab countFrom)
+      countFrom, preLaunch,                           // aeltere Versionen (nur eigene Tests) – nicht mitgezaehlt
+      own: { detected: ownWin + ownMac, correction: corrWin + corrMac, correctionWin: corrWin, correctionMac: corrMac, nets: ownNets },
       windows: Math.max(ghWin, dWin), mac: Math.max(ghMac, dMac),
       discordWindows: dWin, discordMac: dMac,
-      byKind: ["exe", "msi", "dmg", "pkg"].reduce((o, k) => (o[k] = sum(gh, r => r.kind === k), o), {}),
+      byKind: ["exe", "msi", "dmg", "pkg"].reduce((o, k) => (o[k] = sum(gh, r => r.kind === k), o), {}),     // roh (GitHub)
       bySource: dscBySrc,
     },
     periods: { today: await period(p.today), week: await period(p.week), month: await period(p.month) },
@@ -377,13 +450,28 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <button onclick="sessionStorage.removeItem('pw');location.reload()">Abmelden</button></header>
 <main>
 <div class="grid" id="cards"></div>
+<p class="note" id="ownnote"></p>
 <div class="grid" id="periods"></div>
 <div class="row"><div class="card"><h2>Verlauf (60 Tage)</h2><canvas id="ch1" height="110"></canvas></div>
 <div class="card"><h2>Windows / macOS</h2><canvas id="ch2" height="220"></canvas></div></div>
 <div class="row"><div class="card"><h2>Downloads pro Version</h2><canvas id="ch3" height="120"></canvas></div>
 <div class="card links"><h2>Deine Links für Discord</h2><div id="links"></div><p class="note" id="dinfo"></p></div></div>
 <div class="card"><h2>Pro Version und Datei</h2><table id="tbl"></table>
-<p class="note">„Gesamt“ = Zähler von GitHub (dort laden auch die Discord-Links und die Updates aus dem Tool). „Discord“ = Klicks auf deine Tracking-Links, Link-Vorschauen und Bots zählen nicht.</p></div>
+<p class="note">Pro Datei: Rohzähler von GitHub (inklusive deiner eigenen – abgezogen werden sie oben in den Gesamtzahlen). „Discord“ = Klicks auf deine Tracking-Links ohne deine eigenen; Link-Vorschauen und Bots zählen nicht.</p></div>
+<div class="card" style="margin-top:12px"><h2>Eigene Downloads (werden nicht mitgezählt)</h2>
+<p class="note">Sobald du hier angemeldet bist, gelten dieser Browser und dein aktuelles Netz als „eigen“: Deine Klicks auf die Discord-Links und deine Updates aus dem FL Tool zählen nicht mehr mit – auch rückwirkend, sobald das Netz bekannt ist. Gespeichert wird nur ein Hash, keine IP.</p>
+<table id="owntbl"></table>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
+<span class="note" style="flex-basis:100%">Eigene Downloads direkt über GitHub aus der Zeit vor dieser Erkennung (z. B. deine Updates auf dem Mac) – diese Anzahl wird von den GitHub-Zahlen abgezogen:</span>
+<label class="note">Windows <input id="cwin" type="number" min="0" style="width:90px;padding:8px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt)"></label>
+<label class="note">macOS <input id="cmac" type="number" min="0" style="width:90px;padding:8px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt)"></label>
+<button onclick="saveCorr()">Speichern</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
+<span class="note" style="flex-basis:100%">Gezählt wird ab dieser Version (öffentlicher Start im Discord). Ältere Versionen hast nur du geladen – sie zählen nicht:</span>
+<input id="cfrom" placeholder="2.0.60" style="width:110px;padding:8px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt)">
+<button onclick="saveFrom()">Speichern</button></div>
+<details style="margin-top:12px"><summary class="note">Letzte Downloads (Discord-Links und Updates) – eigene von früher hier löschen</summary>
+<div style="margin:8px 0"><button onclick="delSel()">Ausgewählte löschen</button></div><table id="evtbl"></table></details></div>
 <div class="card" style="margin-top:12px"><h2>Problemberichte</h2><div id="reports" class="note">–</div></div>
 <div class="card" style="margin-top:12px"><h2>Lizenzen · Kick Builder</h2>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px">
@@ -405,7 +493,7 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
 <input id="duser" placeholder="Benutzername" maxlength="24" style="flex:1;min-width:180px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit">
 <button onclick="releaseDevice()">Gerät freigeben</button></div><div id="dnew" class="note"></div>
-<table id="stbl" style="margin-top:8px"></table></div>
+<table id="sectbl" style="margin-top:8px"></table></div>
 <div class="card" style="margin-top:12px"><h2>Konten</h2>
 <div class="note">Alle Konten mit letzter Aktivität. „Löschen“ entfernt das Konto komplett (Anmeldungen, Gerät, Codes, Ereignisse). Seine Lizenzen bleiben als gesperrte Einträge stehen und können danach entsperrt (wieder einlösbar) oder gelöscht werden.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
@@ -445,7 +533,7 @@ const kindL={NEW_DEVICE_BLOCKED:'Anmeldung von neuem Gerät blockiert',DEVICE_CH
  NETWORK_HOPPING:'Sehr häufige Netzwechsel (nur Hinweis)',PASSWORD_RESET:'Passwort zurückgesetzt',ADMIN_DEVICE_RELEASE:'Gerät vom Admin freigegeben'};
 async function loadSec(){try{const r=await api('/api/admin/security');const E=r.events||[];
  let t='<tr><th>Zeit</th><th>Konto</th><th>Ereignis</th></tr>';for(const e of E)t+='<tr><td>'+dL(e.at)+'</td><td>'+escL(e.username||'–')+'</td><td style="text-align:left">'+escL(kindL[e.kind]||e.kind)+'</td></tr>';
- document.getElementById('stbl').innerHTML=E.length?t:'<tr><td class="note">Noch keine Ereignisse.</td></tr>'}catch(e){}}
+ document.getElementById('sectbl').innerHTML=E.length?t:'<tr><td class="note">Noch keine Ereignisse.</td></tr>'}catch(e){}}
 async function releaseDevice(){const username=document.getElementById('duser').value.trim();if(!username)return;
  if(!confirm('Gerät von '+username+' freigeben? Der Nutzer wird überall abgemeldet.'))return;
  const r=await api('/api/admin/users/device',{method:'POST',body:JSON.stringify({username})});
@@ -475,11 +563,25 @@ async function deleteUser(username){if(!confirm('Konto „'+username+'“ endgü
  const r=await api('/api/admin/users/delete',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadUsers();loadLic();loadSec()}
 async function assignLic(id){const username=prompt('Benutzername des Kontos:');if(!username)return;
  const r=await api('/api/admin/licenses/'+id+'/assign',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadLic()}
-async function load(){loadLic();loadSec();loadUsers();loadSup();
+const srcL={discord:'Discord-Link',update:'Update aus dem Tool'};
+async function loadOwn(){try{const r=await api('/api/own');const N=r.nets||[],E=r.events||[];
+ document.getElementById('owntbl').innerHTML=N.length?'<tr><th>Netz</th><th>Zuerst</th><th>Zuletzt</th><th>Downloads darin</th><th></th></tr>'+N.map(n=>'<tr><td>'+(n.current?'<b>dieses Netz</b>':'Netz …'+escL(n.iph.slice(-6)))+'</td><td>'+dL(n.first)+'</td><td>'+dL(n.last)+'</td><td>'+fmt(n.n)+'</td><td>'+(n.current?'':'<button data-i="'+escL(n.iph)+'" onclick="forgetNet(this.dataset.i)">Nicht mehr meins</button>')+'</td></tr>').join(''):'<tr><td class="note">Noch kein Netz bekannt.</td></tr>';
+ document.getElementById('cwin').value=r.correction.windows||0;document.getElementById('cmac').value=r.correction.mac||0;
+ document.getElementById('evtbl').innerHTML=E.length?'<tr><th></th><th>Zeit</th><th>Art</th><th>System</th><th>Version</th><th>Land</th><th></th></tr>'+E.map(e=>'<tr><td><input type="checkbox" class="evsel" value="'+e.id+'"></td><td>'+dL(e.ts)+'</td><td>'+escL(srcL[e.source]||e.source)+'</td><td>'+(e.os==='mac'?'macOS':'Windows')+' ('+escL(e.kind)+')</td><td>'+escL(e.version)+'</td><td>'+escL(e.country||'–')+'</td><td>'+(e.own?'<span class="note">eigen – zählt nicht</span>':'')+'</td></tr>').join(''):'<tr><td class="note">Noch keine.</td></tr>'
+}catch(e){}}
+async function forgetNet(i){if(!confirm('Dieses Netz nicht mehr als deins behandeln? Downloads daraus zählen dann wieder.'))return;await api('/api/own/forget',{method:'POST',body:JSON.stringify({iph:i})});load()}
+async function saveCorr(){const r=await api('/api/own/correction',{method:'POST',body:JSON.stringify({windows:document.getElementById('cwin').value,mac:document.getElementById('cmac').value})});alert(r.ok?'Gespeichert.':'Fehler');load()}
+async function saveFrom(){const r=await api('/api/own/from',{method:'POST',body:JSON.stringify({version:document.getElementById('cfrom').value})});alert(r.ok?'Gespeichert.':(r.error||'Fehler'));load()}
+async function delSel(){const ids=[...document.querySelectorAll('.evsel:checked')].map(x=>+x.value);if(!ids.length)return;
+ if(!confirm(ids.length+' Download(s) endgültig löschen? Nur eigene Test-Downloads löschen.'))return;await api('/api/own/delete',{method:'POST',body:JSON.stringify({ids})});load()}
+async function load(){loadLic();loadSec();loadUsers();loadSup();loadOwn();
  let s;try{s=await api('/api/stats')}catch(e){if(e===401){sessionStorage.removeItem('pw');location.reload()}return}
  const T=s.totals;
- document.getElementById('cards').innerHTML=card('Downloads gesamt',T.all)+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))
-  +card('Windows',T.windows,'EXE '+fmt(T.byKind.exe)+(T.byKind.msi?' · MSI '+fmt(T.byKind.msi):''))+card('macOS',T.mac,'DMG '+fmt(T.byKind.dmg)+' · PKG '+fmt(T.byKind.pkg));
+ document.getElementById('cards').innerHTML=card('Echte Downloads',T.all,'ohne deine eigenen')+card('GitHub (direkt + Updates)',T.github)+card('Discord-Links',T.discord,'Win '+fmt(T.discordWindows)+' · Mac '+fmt(T.discordMac))
+  +card('Updates aus dem Tool',T.updates,'Win '+fmt(T.updatesWindows)+' · Mac '+fmt(T.updatesMac)+' · ab 2.0.65')
+  +card('Windows',T.windows,'echte Downloads')+card('macOS',T.mac,'echte Downloads');
+ const O=T.own;document.getElementById('ownnote').textContent='Gezählt ab Version '+T.countFrom+' (ältere, nur eigene Tests: '+fmt(T.preLaunch)+'). Abgezogen: '+fmt(O.detected)+' eigene erkannte Downloads + '+fmt(O.correction)+' Korrektur (GitHub ab '+T.countFrom+' roh: '+fmt(T.raw)+'). Eigene Netze: '+fmt(O.nets)+'.';
+ if(!document.getElementById('cfrom').value)document.getElementById('cfrom').value=T.countFrom;
  const P=s.periods,pc=(t,x)=>card(t,x.total,'GitHub '+fmt(x.github)+' · Discord '+fmt(x.discord)+(x.complete?'':' · Aufzeichnung läuft erst seit kurzem'));
  document.getElementById('periods').innerHTML=pc('Heute',P.today)+pc('Diese Woche',P.week)+pc('Diesen Monat',P.month);
  document.getElementById('upd').textContent='GitHub abgerufen: '+dt(s.githubSynced)+' · neueste Version: '+(s.latest||'–');
@@ -510,6 +612,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    await ensureSchema(env);
     if (!(await meta(env, "base_url")) && !url.hostname.includes("localhost") && url.protocol === "https:")
       ctx.waitUntil(meta(env, "base_url", url.origin));
     try {
@@ -517,6 +620,7 @@ export default {
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
+      if (path === "/api/ping" && request.method === "POST") return await handlePing(request, env);
       if (path === "/api/supporters" && request.method === "GET")       // oeffentliche Supporter-Liste (nur Opt-in), 60 s Cache
         return new Response(JSON.stringify(await publicSupporters(env)), { headers: { "content-type": "application/json; charset=utf-8",
                                                                                         "cache-control": "public, max-age=60", "access-control-allow-origin": "*" } });
@@ -526,7 +630,45 @@ export default {
       }
       if (path.startsWith("/api/")) {
         if (!(await isAdmin(request, env))) return json({ error: "Nicht angemeldet" }, 401);
-        if (path === "/api/stats") return json(await stats(env));
+        if (path === "/api/stats") {
+          // wer hier angemeldet ist, ist der Eigentuemer: Netz merken + Browser markieren -> eigene Downloads zaehlen nicht
+          await markOwnerNet(env, request);
+          const res = json(await stats(env));
+          res.headers.append("set-cookie", "otfl_owner=" + (await ownerCookieValue(env)) + "; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax");
+          return res;
+        }
+        if (path === "/api/own" && request.method === "GET") {
+          const nets = (await env.DB.prepare("SELECT o.iph, o.first, o.last, (SELECT COUNT(*) FROM events e WHERE e.iph = o.iph) AS n FROM owner_nets o ORDER BY o.last DESC").all()).results;
+          const myNet = await netHash(env, request.headers.get("cf-connecting-ip") || "");
+          const ev = (await env.DB.prepare(`SELECT id, ts, source, os, kind, version, country, ${OWNER_SQL} AS own FROM events ORDER BY ts DESC LIMIT 150`).all()).results;
+          return json({ nets: nets.map(n => ({ ...n, current: n.iph === myNet })), events: ev,
+                        correction: { windows: +(await meta(env, "own_gh_win")) || 0, mac: +(await meta(env, "own_gh_mac")) || 0 } });
+        }
+        if (path === "/api/own/forget" && request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          await env.DB.prepare("DELETE FROM owner_nets WHERE iph = ?").bind(String(b.iph || "")).run();
+          return json({ ok: true });
+        }
+        if (path === "/api/own/delete" && request.method === "POST") {      // einzelne eigene Downloads von frueher loeschen
+          const b = await request.json().catch(() => ({}));
+          const ids = (Array.isArray(b.ids) ? b.ids : [b.id]).map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 500);
+          if (!ids.length) return json({ ok: false, error: "Keine Auswahl" }, 400);
+          await env.DB.prepare(`DELETE FROM events WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).run();
+          return json({ ok: true, deleted: ids.length });
+        }
+        if (path === "/api/own/from" && request.method === "POST") {         // ab welcher Version gezaehlt wird
+          const b = await request.json().catch(() => ({}));
+          const v = String(b.version || "").replace(/[^0-9.]/g, "").slice(0, 20);
+          if (!/^\d+(\.\d+)*$/.test(v)) return json({ ok: false, error: "Version wie 2.0.60 angeben" }, 400);
+          await meta(env, "count_from", v);
+          return json({ ok: true, version: v });
+        }
+        if (path === "/api/own/correction" && request.method === "POST") {  // eigene GitHub-Downloads aus der Zeit vor der Erkennung
+          const b = await request.json().catch(() => ({}));
+          const w = Math.max(0, Math.min(100000, parseInt(b.windows, 10) || 0)), m = Math.max(0, Math.min(100000, parseInt(b.mac, 10) || 0));
+          await meta(env, "own_gh_win", w); await meta(env, "own_gh_mac", m);
+          return json({ ok: true, windows: w, mac: m });
+        }
         if (path === "/api/refresh" && request.method === "POST") return json({ ok: true, ...(await syncGitHub(env)) });
         if (path === "/api/discord" && request.method === "POST") return json(await postDiscord(env, false));
         if (path === "/api/reports")
@@ -541,6 +683,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    await ensureSchema(env);
     const r = await syncGitHub(env);
     // neue Version -> automatisch im Discord ankuendigen
     if (env.DISCORD_WEBHOOK_URL && r.latest && (await meta(env, "discord_version")) !== r.latest) {

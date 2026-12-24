@@ -200,8 +200,192 @@ struct WindowCharmTests : juce::UnitTest
             expect (mx <= Charm::Physics::maxAngle + 1e-4f, "Ausschlag begrenzt: " + juce::String (mx, 2));
         }
 
+        imageCharmTests();
         auto dir = juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_PREVIEW", {});
         if (dir.isNotEmpty()) renderPreview (juce::File (dir));
+    }
+
+    // ---------------------------------------------------------------- eigenes Bild als Anhaenger
+    static juce::Image testMotif (juce::Colour bgTop, juce::Colour bgBottom, bool noise)
+    {
+        juce::Image im (juce::Image::RGB, 400, 300, true);
+        juce::Graphics g (im);
+        g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBottom, 0, 300, false)); g.fillAll();
+        g.setColour (juce::Colour (0xffd0202a)); g.fillEllipse (130, 60, 140, 140);               // rote Scheibe
+        g.setColour (juce::Colour (0xff1f4fd8)); g.fillRoundedRectangle (165, 170, 70, 90, 10);   // blauer Block darunter (haengt dran)
+        g.setColour (juce::Colours::white); g.fillEllipse (180, 100, 40, 40);                     // weisses Auge im Motiv (darf nicht verschwinden)
+        if (noise)
+        {
+            juce::Image::BitmapData bd (im, juce::Image::BitmapData::readWrite);
+            juce::Random rnd (7);
+            for (int y = 0; y < 300; ++y) for (int x = 0; x < 400; ++x)
+            {
+                auto c = bd.getPixelColour (x, y);
+                auto j = [&] (juce::uint8 v) { return (juce::uint8) juce::jlimit (0, 255, (int) v + rnd.nextInt (9) - 4); };
+                bd.setPixelColour (x, y, juce::Colour (j (c.getRed()), j (c.getGreen()), j (c.getBlue())));
+            }
+        }
+        return im;
+    }
+    void imageCharmTests()
+    {
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("otfl_charm_test");
+        tmp.deleteRecursively(); tmp.createDirectory();
+
+        beginTest ("Eigenes Bild: JPG mit hellem Hintergrund wird freigestellt");
+        {
+            auto jpg = tmp.getChildFile ("motiv.jpg");
+            { juce::FileOutputStream o (jpg); juce::JPEGImageFormat f; f.setQuality (0.85f); f.writeImageToStream (testMotif (juce::Colour (0xfff4f4f2), juce::Colour (0xffdedee4), true), o); }
+            auto cut = CharmImage::cutout (juce::ImageFileFormat::loadFrom (jpg));
+            expect (cut.mode == CharmImage::Mode::Removed, "Hintergrund erkannt und entfernt");
+            // Zuschnitt auf das Motiv: 140 x 200 (Scheibe + Block), Hintergrund ist weg
+            expect (std::abs (cut.image.getWidth() - 140) <= 6 && std::abs (cut.image.getHeight() - 200) <= 6,
+                    "auf das Motiv zugeschnitten: " + juce::String (cut.image.getWidth()) + " x " + juce::String (cut.image.getHeight()));
+            expect (cut.image.getPixelAt (2, 2).getAlpha() == 0, "Ecke neben der Scheibe ist durchsichtig");
+            expect (cut.image.getPixelAt (cut.image.getWidth() - 3, cut.image.getHeight() - 3).getAlpha() == 0, "Ecke neben dem Block ist durchsichtig");
+            auto red = cut.image.getPixelAt (30, 60), blue = cut.image.getPixelAt (70, 170), eye = cut.image.getPixelAt (70, 60);
+            expect (red.getAlpha() == 255 && red.getRed() > 170 && red.getBlue() < 80, "Motivfarbe bleibt (rot)");
+            expect (blue.getAlpha() == 255 && blue.getBlue() > 170, "Motivfarbe bleibt (blau)");
+            expect (eye.getAlpha() == 255, "weisses Auge mitten im Motiv bleibt erhalten (nur der Rand-Hintergrund geht weg)");
+            {
+                juce::Image lg (juce::Image::RGB, 400, 200, true);
+                { juce::Graphics g (lg); g.fillAll (juce::Colours::white); g.setColour (juce::Colours::black); g.fillRect (40, 40, 320, 70); g.setColour (juce::Colours::red);
+                  for (int k = 0; k < 8; ++k) g.fillRect (60 + k * 38, 140, 20, 14); }
+                auto c3 = CharmImage::cutout (lg);
+                expect (c3.mode == CharmImage::Mode::Removed && c3.image.getHeight() >= 110, "getrennte kleine Schrift unter dem Motiv bleibt erhalten (JPG)");
+            }
+
+            CharmImage::Mode mode; juce::String err;
+            auto stored = CharmImage::importImage (jpg, mode, err);
+            expect (stored.existsAsFile() && stored.hasFileExtension ("png") && mode == CharmImage::Mode::Removed, "als PNG mit Transparenz abgelegt");
+            expect (jpg.existsAsFile(), "Original bleibt unangetastet");
+            auto back = juce::ImageFileFormat::loadFrom (stored);
+            expect (back.hasAlphaChannel() && back.getPixelAt (1, 1).getAlpha() == 0, "gespeicherte Datei hat die Transparenz");
+            stored.withFileExtension ("txt").deleteFile(); stored.deleteFile();
+        }
+
+        beginTest ("Eigenes Bild: PNG mit Transparenz wird uebernommen");
+        {
+            juce::Image png (juce::Image::ARGB, 200, 200, true);
+            { juce::Graphics g (png); g.setColour (juce::Colour (0xff22c55e)); juce::Path star; star.addStar ({ 100, 100 }, 5, 35, 90); g.fillPath (star); }
+            auto cut = CharmImage::cutout (png);
+            expect (cut.mode == CharmImage::Mode::Alpha, "Transparenz erkannt");
+            juce::Image two (juce::Image::ARGB, 300, 120, true);
+            { juce::Graphics g (two); g.setColour (juce::Colours::white); g.fillRect (10, 10, 280, 60); g.setColour (juce::Colours::hotpink); g.fillRect (100, 95, 100, 8); }
+            auto c2 = CharmImage::cutout (two);
+            expect (c2.image.getHeight() >= 90, "kleine Schrift unter dem Logo bleibt erhalten (PNG)");
+            expect (cut.image.getPixelAt (cut.image.getWidth() / 2, cut.image.getHeight() / 2).getAlpha() == 255 && cut.image.getPixelAt (1, 1).getAlpha() == 0, "Stern freigestellt");
+        }
+
+        beginTest ("Eigenes Bild: Verlauf im Hintergrund, Foto ohne Hintergrund");
+        {
+            auto cut = CharmImage::cutout (testMotif (juce::Colour (0xffe8eef8), juce::Colour (0xffb8c4d8), true));
+            expect (cut.mode == CharmImage::Mode::Removed && cut.image.getPixelAt (2, 2).getAlpha() == 0, "Verlaufs-Hintergrund wird auch entfernt");
+            juce::Image photo (juce::Image::RGB, 300, 200, true);
+            { juce::Image::BitmapData bd (photo, juce::Image::BitmapData::writeOnly); juce::Random r (3);
+              for (int y = 0; y < 200; ++y) for (int x = 0; x < 300; ++x) bd.setPixelColour (x, y, juce::Colour ((juce::uint8) r.nextInt (256), (juce::uint8) r.nextInt (256), (juce::uint8) r.nextInt (256))); }
+            auto whole = CharmImage::cutout (photo);
+            expect (whole.mode == CharmImage::Mode::Whole && whole.image.getWidth() == 300, "ohne einfarbigen Hintergrund: ganzes Bild (abgerundete Ecken)");
+            expect (whole.image.getPixelAt (0, 0).getAlpha() < 40 && whole.image.getPixelAt (150, 100).getAlpha() == 255, "Ecken weich abgerundet, Bild sonst voll");
+            expect (! CharmImage::cutout (juce::Image()).image.isValid(), "kaputtes Bild: kein Absturz");
+        }
+
+        beginTest ("Anhaenger hat die Form des Motivs und haengt an der vorhandenen Kette");
+        {
+            auto cut = CharmImage::cutout (testMotif (juce::Colour (0xfff4f4f2), juce::Colour (0xffdedee4), false));
+            auto pd = CharmImage::makePendant (cut.image);
+            expect (pd.isValid() && pd.shadow.getBounds() == pd.art.getBounds(), "Anhaenger gebaut");
+            expect (pd.hole, "Loch im Motiv moeglich (Scheibe oben ist gross genug)");
+            expect (pd.art.getPixelAt (juce::roundToInt (pd.hook.x), juce::roundToInt (pd.hook.y)).getAlpha() > 200, "Aufhaengepunkt liegt im Motiv");
+            expect (std::abs (pd.hook.x - pd.art.getWidth() * 0.5f) < pd.art.getWidth() * 0.08f, "aufgehaengt ueber dem Schwerpunkt (haengt gerade)");
+            expect (pd.art.getPixelAt (2, 2).getAlpha() == 0, "kein Rahmen: ausserhalb des Umrisses durchsichtig");
+            // dieselbe Kette: Kette, Oese und Ring wie beim Becher; der Becher selbst ist nicht da
+            juce::Image a (juce::Image::ARGB, Charm::Window::W, Charm::Window::H, true), b (juce::Image::ARGB, Charm::Window::W, Charm::Window::H, true);
+            { juce::Graphics g (a); Charm::draw (g, { Charm::Window::W * 0.5f, 0.0f }, 0.0f, 0.0f, Charm::Window::scale); }
+            { juce::Graphics g (b); Charm::draw (g, { Charm::Window::W * 0.5f, 0.0f }, 0.0f, 0.0f, Charm::Window::scale, &pd); }
+            int same = 0, total = 0;
+            for (int y = 4; y < (int) (Charm::chainLength * Charm::Window::scale) - 10; ++y)   // unten sitzt der Ring vor der letzten Kugel
+                for (int x = 0; x < Charm::Window::W; ++x) { auto p1 = a.getPixelAt (x, y), p2 = b.getPixelAt (x, y); if (p1.getAlpha() > 0) { ++total; if (p1 == p2) ++same; } }
+            expect (total > 50 && same == total, "Kette identisch zum Original (" + juce::String (same) + "/" + juce::String (total) + ")");
+            const int motifY = (int) ((Charm::chainLength + 40.0f) * Charm::Window::scale);
+            expect (b.getPixelAt (Charm::Window::W / 2 - 30, motifY).getRed() > 150 && b.getPixelAt (Charm::Window::W / 2 - 30, motifY).getBlue() < 90, "rote Scheibe haengt unter der Kette");
+            expect (b.getPixelAt (2, Charm::Window::H - 2).getAlpha() == 0, "Hintergrund bleibt durchsichtig");
+            // Motiv ohne Platz fuer ein Loch (schmale Spitze oben) -> Oese
+            juce::Image thin (juce::Image::ARGB, 120, 200, true);
+            { juce::Graphics g (thin); g.setColour (juce::Colours::orange); juce::Path t; t.addTriangle (60, 0, 0, 200, 120, 200); g.fillPath (t); }
+            auto pt = CharmImage::makePendant (CharmImage::cutout (thin).image);
+            expect (pt.isValid() && ! pt.hole && pt.hook.y < pt.pad + 4, "spitze Oberkante: Metall-Oese statt Loch");
+        }
+
+        beginTest ("Fenster-Anhaenger: eigenes Motiv an, aus = wieder der Becher");
+        {
+            auto jpg = tmp.getChildFile ("m2.jpg");
+            { juce::FileOutputStream o (jpg); juce::JPEGImageFormat().writeImageToStream (testMotif (juce::Colours::white, juce::Colours::white, false), o); }
+            CharmImage::Mode mode; juce::String err;
+            auto stored = CharmImage::importImage (jpg, mode, err);
+            juce::Component owner; owner.setSize (1180, 780); owner.setVisible (true);
+            juce::File use = stored;
+            Charm::Window w (owner, [] { return 2; }, [&use] { return use; });
+            w.assumeShowingForTest = true;
+            w.tickForTest (1.0f / 60.0f);
+            expect (w.currentPendant().isValid(), "eigenes Motiv geladen");
+            use = juce::File(); w.tickForTest (1.0f / 60.0f);
+            expect (! w.currentPendant().isValid(), "Motiv aus: Original-Becher");
+            AppSettings st; st.charmImage = stored.getFullPathName();
+            st.charmMotif = 0; expect (st.charmImageFile() == juce::File(), "Einstellung Becher: kein Bild");
+            st.charmMotif = 1; expect (st.charmImageFile() == stored, "Einstellung Eigenes Bild: Datei");
+            stored.withFileExtension ("txt").deleteFile(); stored.deleteFile();
+        }
+
+        auto out = juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_IMAGE_PREVIEW", {});
+        if (out.isNotEmpty()) renderImagePreview (juce::File (out), tmp);
+        tmp.deleteRecursively();
+    }
+
+    // Standbilder fuer die Vorschau: Testmotiv (JPG mit Hintergrund) und eigene Bilder aus OTFL_CHARM_IMAGES (durch ; getrennt)
+    static void renderImagePreview (const juce::File& outDir, const juce::File& tmp)
+    {
+        outDir.createDirectory();
+        juce::Array<juce::File> sources;
+        auto jpg = tmp.getChildFile ("vorschau.jpg");
+        { juce::FileOutputStream o (jpg); juce::JPEGImageFormat().writeImageToStream (testMotif (juce::Colour (0xfff4f4f2), juce::Colour (0xffdedee4), true), o); }
+        sources.add (jpg);
+        for (auto& p : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_IMAGES", {}), ";", {}))
+            if (juce::File (p).existsAsFile()) sources.add (juce::File (p));
+        int idx = 0;
+        for (auto& src : sources)
+        {
+            auto cut = CharmImage::cutout (juce::ImageFileFormat::loadFrom (src));
+            auto pd = CharmImage::makePendant (cut.image);
+            const float sc = 2.0f;
+            juce::Image frame (juce::Image::RGB, 1200, 560, true);
+            juce::Graphics g (frame);
+            g.fillAll (juce::Colour (0xff0d0d10));
+            // links: Original
+            auto orig = juce::ImageFileFormat::loadFrom (src);
+            auto box = juce::Rectangle<float> (30, 60, 300, 300);
+            g.drawImageWithin (orig, (int) box.getX(), (int) box.getY(), (int) box.getWidth(), (int) box.getHeight(), juce::RectanglePlacement::centred);
+            g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (20.0f));
+            g.drawText ("Original", 30, 20, 300, 30, juce::Justification::centred);
+            g.drawText ("Freigestellt", 360, 20, 300, 30, juce::Justification::centred);
+            g.drawText (juce::String::fromUTF8 ("Anhänger (hängt + schwingt)"), 700, 20, 480, 30, juce::Justification::centred);
+            // Mitte: Freistellung auf Schachbrett
+            auto cb = juce::Rectangle<int> (360, 60, 300, 300);
+            for (int y = 0; y < 300; y += 15) for (int x = 0; x < 300; x += 15)
+            { g.setColour (((x + y) / 15) % 2 ? juce::Colour (0xff3a3a40) : juce::Colour (0xff2a2a2e)); g.fillRect (cb.getX() + x, cb.getY() + y, 15, 15); }
+            g.drawImageWithin (cut.image, cb.getX(), cb.getY(), cb.getWidth(), cb.getHeight(), juce::RectanglePlacement::centred);
+            g.setFont (juce::FontOptions (15.0f)); g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.drawText (CharmImage::describe (cut.mode, false), 360, 370, 300, 24, juce::Justification::centred);
+            // rechts: Fensterkante + Anhaenger in Ruhe und ausgelenkt
+            g.setColour (juce::Colour (0xff1c1c20)); g.fillRect (700, 70, 480, 10);
+            Charm::draw (g, { 820.0f, 76.0f }, 0.0f, 0.0f, sc, &pd);
+            Charm::draw (g, { 1060.0f, 76.0f }, 0.35f, 0.5f, sc, &pd);
+            g.setColour (juce::Colours::white.withAlpha (0.45f));
+            g.drawText ("in Ruhe", 720, 520, 200, 24, juce::Justification::centred);
+            g.drawText (juce::String::fromUTF8 ("Fenster bewegt"), 960, 520, 200, 24, juce::Justification::centred);
+            juce::File f (outDir.getChildFile ("anhaenger_bild_" + juce::String (++idx) + ".png")); f.deleteFile();
+            juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (frame, o);
+        }
     }
 
     // Vorschau: ein Programmfenster wird bewegt, der Anhaenger reagiert mit der echten Physik

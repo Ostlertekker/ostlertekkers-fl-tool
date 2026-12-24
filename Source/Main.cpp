@@ -157,7 +157,8 @@ private:
                                      [this] { previewOverlay(); });
         window = std::make_unique<MainWindow> (content);
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
-        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; });
+        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; },
+                                                 [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
     }
 
     void bringBack()

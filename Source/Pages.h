@@ -9,6 +9,7 @@
 #include "Ui.h"
 #include "Media.h"
 #include "Overlay.h"
+#include "WindowCharm.h"
 #include "StartSound.h"
 #include "NanoPage.h"
 #include "ThemePage.h"
@@ -34,6 +35,42 @@ inline void chooseFile (std::unique_ptr<juce::FileChooser>& chooser, const juce:
 }
 
 // ================================================================ UEBERSICHT
+// Vorschau des Fenster-Anhaengers (Original-Becher oder eigenes Motiv), schwingt sanft
+class CharmPreview : public juce::Component, private juce::Timer
+{
+public:
+    explicit CharmPreview (AppSettings& s) : settings (s) { setInterceptsMouseClicks (false, false); }
+    void refresh()
+    {
+        auto f = settings.charmImageFile();
+        pendant = f.existsAsFile() ? CharmImage::loadPendant (f) : CharmImage::Pendant {};
+        status = pendant.isValid() ? CharmImage::describe (CharmImage::storedMode (f), settings.wantsEnglish()) : de ("Original-Becher");
+        repaint();
+    }
+    void setTime (double t) { time = t; repaint(); }                     // fuer Tests / Standbilder
+    const CharmImage::Pendant& currentPendant() const { return pendant; }
+    juce::String getStatus() const { return status; }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (16.0f, 6.0f);
+        g.setColour (juce::Colour (0xff111114)); g.fillRoundedRectangle (r, 12.0f);
+        g.setColour (juce::Colour (0xff1c1c20)); g.fillRect (r.withHeight (4.0f));          // Fensterkante, an der er haengt
+        const float s = 1.1f;
+        const float theta = 0.22f * (float) std::sin (time * 2.1), phi = 0.30f * (float) std::sin (time * 2.1 - 0.5);
+        Charm::draw (g, { r.getCentreX(), r.getY() + 3.0f }, theta, phi, s, pendant.isValid() ? &pendant : nullptr);
+        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (juce::FontOptions (12.0f));
+        g.drawText (status, r.removeFromBottom (22.0f).reduced (12.0f, 0), juce::Justification::centredRight);
+    }
+    void visibilityChanged() override { if (isShowing()) { refresh(); startTimerHz (30); } else stopTimer(); }
+    void parentHierarchyChanged() override { visibilityChanged(); }
+private:
+    void timerCallback() override { if (! isShowing()) { stopTimer(); return; } time += 1.0 / 30.0; repaint(); }
+    AppSettings& settings;
+    CharmImage::Pendant pendant;
+    juce::String status;
+    double time = 0.4;
+};
+
 class StartPage : public Ui::Page
 {
 public:
@@ -120,6 +157,34 @@ public:
             settings.save();
         };
 
+        // Motiv: Original-Becher oder eigenes Bild (wird lokal freigestellt und an dieselbe Kette gehaengt)
+        motifBox.addItem (de ("Becher (Original)"), 1);
+        motifBox.addItem (de ("Eigenes Bild"), 2);
+        motifBox.setSelectedId (settings.charmMotif + 1, juce::dontSendNotification);
+        pickImage.setButtonText (de ("Bild wählen …"));
+        motifButtons.addAndMakeVisible (motifBox);
+        motifButtons.addAndMakeVisible (pickImage);
+        motifButtons.setSize (300, 34);
+        motifButtons.onResize = [this]
+        {
+            auto r = motifButtons.getLocalBounds();
+            motifBox.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4));
+            r.removeFromLeft (8);
+            pickImage.setBounds (r);
+        };
+        lang.add (de ("Anhänger-Motiv"), de ("Eigenes JPG oder PNG: Der Hintergrund wird automatisch entfernt, das Motiv hängt in seiner eigenen Form an der Kette."),
+                  &motifButtons, 300);
+        motifBox.onChange = [this]
+        {
+            const int m = juce::jlimit (0, 1, motifBox.getSelectedId() - 1);
+            if (m == 1 && ! juce::File (settings.charmImage).existsAsFile()) { chooseCharmImage(); return; }   // noch kein Bild: gleich auswaehlen
+            settings.charmMotif = m;
+            settings.save();
+            charmPreview.refresh();
+        };
+        pickImage.onClick = [this] { chooseCharmImage(); };
+        lang.addCustom (&charmPreview, 250);
+
         lang.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
                   &autoUpdate, 44);
 
@@ -205,6 +270,38 @@ public:
 
     std::function<void()> onSetupImported;
 
+    void chooseCharmImage()
+    {
+        charmChooser = std::make_unique<juce::FileChooser> (de ("Bild für den Anhänger"), juce::File::getSpecialLocation (juce::File::userPicturesDirectory), "*.png;*.jpg;*.jpeg");
+        juce::Component::SafePointer<StartPage> safe (this);
+        charmChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr) return;
+            auto f = fc.getResult();
+            if (f == juce::File()) { safe->motifBox.setSelectedId (safe->settings.charmMotif + 1, juce::dontSendNotification); return; }
+            safe->useCharmImage (f);
+        });
+    }
+public:
+    // Bild freistellen, ablegen und als Motiv setzen (auch fuer Tests)
+    bool useCharmImage (const juce::File& f)
+    {
+        CharmImage::Mode mode; juce::String err;
+        auto stored = CharmImage::importImage (f, mode, err);
+        if (stored == juce::File())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Fenster-Anhänger"), err);
+            motifBox.setSelectedId (settings.charmMotif + 1, juce::dontSendNotification);
+            return false;
+        }
+        settings.charmImage = stored.getFullPathName();
+        settings.charmMotif = 1;
+        settings.save();
+        motifBox.setSelectedId (2, juce::dontSendNotification);
+        charmPreview.refresh();
+        return true;
+    }
+    CharmPreview& getCharmPreview() { return charmPreview; }
     void exportSetup()
     {
         auto suggested = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
@@ -295,7 +392,11 @@ private:
     juce::Label note;
     Footer footer, updateButtons, shareButtons;
     juce::TextButton exportBtn, importBtn;
-    juce::ComboBox langBox, charmBox;
+    juce::ComboBox langBox, charmBox, motifBox;
+    Footer motifButtons;
+    juce::TextButton pickImage;
+    CharmPreview charmPreview { settings };
+    std::unique_ptr<juce::FileChooser> charmChooser;
     bool themeInstalled = false;
     std::unique_ptr<juce::FileChooser> chooser, shareChooser;
 };

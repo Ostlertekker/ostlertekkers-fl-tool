@@ -267,6 +267,28 @@ open "$APP"
         });
     }
 
+    // Echte Updates zaehlen: kurze anonyme Meldung (nur Version + System) an die eigene Download-Statistik.
+    // Der Server zaehlt Updates aus OSTLERTEKKERs eigenem Netz nicht mit. Fehler sind egal (Update geht trotzdem).
+    static void reportUpdate (const juce::String& version)
+    {
+       #if JUCE_WINDOWS || JUCE_MAC
+        auto endpoint = juce::SystemStats::getEnvironmentVariable ("OTFL_PING_URL", "https://fltool-downloads.fatbroslife.workers.dev/api/ping");
+        if (endpoint.isEmpty() || juce::SystemStats::getEnvironmentVariable ("OTFL_NO_PING", {}).isNotEmpty()) return;
+        juce::DynamicObject::Ptr o = new juce::DynamicObject();
+        o->setProperty ("kind", "update");
+        o->setProperty ("version", version);
+        o->setProperty ("os", JUCE_WINDOWS ? "windows" : "mac");
+        auto body = juce::JSON::toString (juce::var (o.get()), true);
+        auto in = juce::URL (endpoint).withPOSTData (body).createInputStream (
+            juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
+                .withExtraHeaders ("Content-Type: application/json\r\nUser-Agent: OstlerTekkersFLTool\r\n").withConnectionTimeoutMs (4000));
+        if (in != nullptr) in->readEntireStreamAsString();
+        juce::Logger::writeToLog ("Update gemeldet (Statistik): " + juce::String (in != nullptr ? "ok" : "nicht erreichbar"));
+       #else
+        juce::ignoreUnused (version);
+       #endif
+    }
+
     void runVerify()
     {
         // Pruefsumme aus SHA256SUMS.txt mit der heruntergeladenen Datei vergleichen
@@ -280,6 +302,7 @@ open "$APP"
         auto actual = juce::SHA256 (downloaded).toHexString().toLowerCase();
         bool ok = expected.isNotEmpty() && expected == actual;
         juce::Logger::writeToLog ("Update: SHA-256 erwartet " + expected + ", berechnet " + actual);
+        if (ok) reportUpdate (release.version);
         post ([this, ok, expected]
         {
             if (ok) { setState (State::ready, de ("Update ist heruntergeladen und geprüft.")); return; }

@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <cmath>
 #include "Platform.h"
+#include "CharmImage.h"
 
 // Fenster-Anhaenger: ein Cartoon-Doublecup an einer Kugelkette, der unten am Programmfenster haengt
 // und physikalisch mitschwingt, wenn das Fenster bewegt wird. Links, rechts oder aus (Einstellung).
@@ -171,8 +172,59 @@ namespace Charm
         g.setColour (purpleLight); g.strokePath (loop, juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    // Ganzer Anhaenger: Oese bei pivot, Kette um theta gedreht, Becher um phi
-    inline void draw (juce::Graphics& g, juce::Point<float> pivot, float theta, float phi, float s = 1.0f)
+    // Biegering aus Metall (verbindet die vorhandene Kette mit dem eigenen Motiv)
+    inline void drawRing (juce::Graphics& g, juce::Point<float> c, float r, float s)
+    {
+        g.setColour (juce::Colour (0xff121214));
+        g.drawEllipse (c.x - r, c.y - r, r * 2, r * 2, 3.0f * s);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2f2f6), c.x - r, c.y - r, juce::Colour (0xff6e6e7a), c.x + r, c.y + r, false));
+        g.drawEllipse (c.x - r, c.y - r, r * 2, r * 2, 1.7f * s);
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        juce::Path hi; hi.addCentredArc (c.x, c.y, r, r, 0.0f, -2.2f, -1.0f, true);
+        g.strokePath (hi, juce::PathStrokeType (0.8f * s));
+    }
+
+    // eigenes Motiv als Anhaenger (lokale Koordinaten wie beim Becher: Kette kommt oben bei 0/0 an)
+    inline void drawPendant (juce::Graphics& g, float s, const CharmImage::Pendant& pd)
+    {
+        const float u = s / CharmImage::Pendant::pxPerUnit;           // art-Pixel -> Bildschirm
+        const juce::Point<float> ringC (0.0f, 3.0f * s);
+        const float ringR = 4.6f * s;
+        const float hookY = pd.hole ? ringC.y + ringR : ringC.y + ringR + 5.0f * s;   // Loch: Ring laeuft hindurch; Oese: Kappe dazwischen
+        auto place = juce::AffineTransform::translation (-pd.hook.x, -pd.hook.y).scaled (u).translated (0.0f, hookY);
+        {   // weicher Schatten etwas versetzt
+            juce::Graphics::ScopedSaveState ss (g);
+            g.setOpacity (0.30f);
+            g.drawImageTransformed (pd.shadow, place.translated (2.5f * s, 4.0f * s));
+        }
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImageTransformed (pd.art, place);
+        if (pd.hole)
+        {   // gebohrtes Loch mit heller Unterkante
+            const float rh = 2.2f * s;
+            const juce::Point<float> hc (0.0f, hookY);
+            g.setColour (juce::Colour (0xff0b0b0e).withAlpha (0.85f)); g.fillEllipse (hc.x - rh, hc.y - rh, rh * 2, rh * 2);
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            juce::Path lip; lip.addCentredArc (hc.x, hc.y, rh, rh, 0.0f, 1.9f, 4.4f, true);
+            g.strokePath (lip, juce::PathStrokeType (0.8f * s));
+        }
+        else
+        {   // Metall-Oese (Kappe) auf der Oberkante, mit kleinem Auge fuer den Ring
+            const float topY = hookY;                                  // hier beginnt das Motiv
+            juce::Path cap; cap.addRoundedRectangle (-4.0f * s, topY - 3.2f * s, 8.0f * s, 6.4f * s, 2.0f * s);
+            g.setColour (juce::Colour (0xff121214)); g.strokePath (cap, juce::PathStrokeType (2.2f * s));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2f2f6), -4.0f * s, topY - 3.0f * s, juce::Colour (0xff6e6e7a), 4.0f * s, topY + 3.0f * s, false));
+            g.fillPath (cap);
+            g.setColour (juce::Colours::white.withAlpha (0.7f)); g.fillRoundedRectangle (-2.8f * s, topY - 2.6f * s, 2.2f * s, 4.8f * s, 1.0f * s);
+            const juce::Point<float> eye (0.0f, topY - 4.6f * s);
+            g.setColour (juce::Colour (0xff121214)); g.drawEllipse (eye.x - 2.0f * s, eye.y - 2.0f * s, 4.0f * s, 4.0f * s, 2.4f * s);
+            g.setColour (juce::Colour (0xffc8c8d0)); g.drawEllipse (eye.x - 2.0f * s, eye.y - 2.0f * s, 4.0f * s, 4.0f * s, 1.2f * s);
+        }
+        drawRing (g, ringC, ringR, s);
+    }
+
+    // Ganzer Anhaenger: Oese bei pivot, Kette um theta gedreht, Becher (oder eigenes Motiv) um phi
+    inline void draw (juce::Graphics& g, juce::Point<float> pivot, float theta, float phi, float s = 1.0f, const CharmImage::Pendant* custom = nullptr)
     {
         juce::Graphics::ScopedSaveState ss (g);
         auto chainRot = juce::AffineTransform::rotation (-theta).translated (pivot);    // theta > 0 = Becher schwingt nach rechts
@@ -180,7 +232,8 @@ namespace Charm
         {
             juce::Graphics::ScopedSaveState s2 (g);
             g.addTransform (juce::AffineTransform::rotation (-phi).translated (cupAt));
-            drawCup (g, s);
+            if (custom != nullptr && custom->isValid()) drawPendant (g, s, *custom);
+            else drawCup (g, s);
         }
         {
             juce::Graphics::ScopedSaveState s2 (g);
@@ -204,7 +257,8 @@ namespace Charm
         static constexpr int W = 320, H = 240, pivotY = 0, inset = 90;
         static constexpr float scale = 1.25f;                            // Groesse des Anhaengers
 
-        Window (juce::Component& ownerWindow, std::function<int()> side) : owner (ownerWindow), getSide (std::move (side))
+        Window (juce::Component& ownerWindow, std::function<int()> side, std::function<juce::File()> image = {})
+            : owner (ownerWindow), getSide (std::move (side)), getImage (std::move (image))
         {
             setOpaque (false);
             setInterceptsMouseClicks (false, false);
@@ -217,7 +271,7 @@ namespace Charm
 
         void paint (juce::Graphics& g) override
         {
-            draw (g, { (float) W * 0.5f, (float) pivotY + 1.0f }, phys.theta, phys.phi, scale);
+            draw (g, { (float) W * 0.5f, (float) pivotY + 1.0f }, phys.theta, phys.phi, scale, pendant.isValid() ? &pendant : nullptr);
         }
 
         // Aufhaengepunkt im Fenster (oberer Rand innen), in Fenster-Koordinaten
@@ -227,6 +281,7 @@ namespace Charm
             return { x, ownerLocal.getY() };
         }
         Physics phys;                                    // fuer Tests sichtbar
+        const CharmImage::Pendant& currentPendant() const { return pendant; }
         void tickForTest (float dt) { tick (dt); }
         bool assumeShowingForTest = false;                // Tests ohne echtes Fenster
 
@@ -250,6 +305,7 @@ namespace Charm
                 if (getTimerInterval() < 100) startTimer (250);          // ruhend: selten nachsehen
                 return;
             }
+            refreshImage();
             auto local = anchorFor (owner.getLocalBounds(), side);
             // Bewegung des Fensters auf dem Bildschirm treibt das Pendel an
             auto screenAnchor = owner.getScreenPosition() + local;
@@ -269,8 +325,21 @@ namespace Charm
             if (getTimerInterval() != want) startTimer (want);
         }
 
+        // eigenes Motiv: neu laden, wenn sich die Datei (Pfad oder Stand) aendert; leer = Original-Becher
+        void refreshImage()
+        {
+            auto f = getImage ? getImage() : juce::File();
+            const auto stamp = f.existsAsFile() ? f.getLastModificationTime().toMilliseconds() : 0;
+            if (f == loadedFile && stamp == loadedStamp) return;
+            loadedFile = f; loadedStamp = stamp;
+            pendant = f.existsAsFile() ? CharmImage::loadPendant (f) : CharmImage::Pendant {};
+            repaint();
+        }
         juce::Component& owner;
         std::function<int()> getSide;
+        std::function<juce::File()> getImage;
+        CharmImage::Pendant pendant;
+        juce::File loadedFile; juce::int64 loadedStamp = -1;
         Tracker tracker;
         float drawnTheta = 1.0f, drawnPhi = 1.0f;
     };

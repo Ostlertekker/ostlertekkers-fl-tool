@@ -76,13 +76,15 @@ jobs:
           cd /tmp/srv
           openssl genrsa 2048 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out test_priv.pem
           openssl pkey -in test_priv.pem -pubout -out test_pub.pem
-          { printf 'ADMIN_PASSWORD="ci-admin-123"\nLICENSE_PRIVATE_KEY="'; awk '{printf "%s\\n",$0}' test_priv.pem; printf '"\n'; } > .dev.vars
+          { printf 'ADMIN_PASSWORD="ci-admin-123"\nGITHUB_API="http://localhost:8798"\nLICENSE_PRIVATE_KEY="'; awk '{printf "%s\\n",$0}' test_priv.pem; printf '"\n'; } > .dev.vars
           npm install --silent wrangler@3 >/dev/null
           npx wrangler d1 execute fltool-downloads --local --file=schema.sql >/dev/null
           nohup npx wrangler dev --local --port 8799 > dev.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8799/robots.txt >/dev/null && break; sleep 2; done
       - name: Lizenz-Server testen
         run: OTFL_ADMIN=ci-admin-123 OTFL_PUBKEY=/tmp/srv/test_pub.pem python3 tests/server/test_license_server.py
+      - name: Download-Statistik testen (eigene Downloads zaehlen nicht)
+        run: OTFL_ADMIN=ci-admin-123 python3 tests/server/test_download_stats.py
       - name: Lizenz Ende-zu-Ende (App gegen Server)
         run: |
           cd /tmp/srv && npx wrangler d1 execute fltool-downloads --local --command "DELETE FROM attempts" >/dev/null && cd -

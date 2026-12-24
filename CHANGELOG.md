@@ -2,6 +2,52 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.65 – Kick Builder überarbeitet, eigenes Bild als Anhänger, Download-Statistik nur echte Nutzer
+
+### Kick Builder
+- **Reingezogene Kicks klingen wie das Original.** Ein Sample in einem Insert lief bisher noch durch die
+  Synth-Verzerrung (Harmonics, Saturation, Distortion), die Synth-Lautstärke und die Stereo-Breite dieser
+  Ebene. Das fällt jetzt weg. Getestet: Das Ergebnis weicht vom Original nur noch um weniger als −30 dB ab
+  (unhörbar).
+- **Alle Inserts nehmen Samples auf**, auch Insert 3 (früher „Body“).
+- **Ebenen heißen jetzt „Insert 1“ bis „Insert 6“.** Die Ebene „Samples“ ist entfernt. Doppelklick auf ein
+  Sample in der Bibliothek legt es auf das erste freie Insert.
+- **Preset „Init“ ist leer:** keine Samples, alle Inserts aus, neutraler Master (0 dB, kein Valve Force, kein
+  Limiter). Wird ein Sample reingezogen, geht das Insert an. Der Kick Builder startet mit Init.
+- **Fade-out oben einstellen:** In der Ebenen-Ansicht oben das Dreieck am Clip-Ende nach links ziehen
+  (Doppelklick = aus). In den Karten unten ist der Fade-Griff entfernt.
+- **Länge oben ziehen repariert:** Das Kästchen springt nicht mehr zurück, die Wellenform verzerrt beim Ziehen
+  nicht mehr (die Zeitachse bleibt beim Ziehen fest). Nach dem Loslassen wird die Länge so nachgeregelt, dass
+  die Ebene dort endet, wo das Kästchen hingezogen wurde (bei tiefen Basswellen auf etwa ±10 ms genau).
+- **Pitch-Regler:** Alle Inserts zeigen dieselbe Null in der Mitte, in Halbtönen ab der Grundstimmung
+  (vorher z. B. „170“ bzw. „4,20“, weil intern Hz).
+- **Bibliothek:** Ordner öffnen schließt die anderen Ordner auf derselben Ebene.
+- **Oben entfernt:** „Zufall“, „Chaos“ und „Init“. Ein Klick auf den Preset-Namen öffnet jetzt die Preset-Liste
+  wie in FL Studio (Init, Favoriten, Eigene, Kategorien, Haken beim aktuellen Preset).
+- **Mixer:** Neben An/Aus jedes Moduls gibt es ein „X“ zum Löschen (Rückgängig möglich).
+
+### Fenster-Anhänger: eigenes Bild
+- Einstellungen → Anhänger-Motiv: „Becher (Original)“ oder „Eigenes Bild“ mit „Bild wählen …“ (JPG/PNG).
+- Der Hintergrund wird **lokal** entfernt (keine Dienste aus dem Netz): PNG-Transparenz wird übernommen, sonst
+  erkennt das Tool die Hintergrundfarbe am Bildrand. Ohne einfarbigen Hintergrund wird das ganze Bild
+  (abgerundet) verwendet.
+- Der Anhänger hat die Form des Motivs, **ohne Rahmen**, mit Seitenkante, Glanz und Schatten. Er hängt an der
+  **vorhandenen Kugelkette** über einen Metallring durch ein Loch im Motiv (oder über eine Öse an der
+  Oberkante, wenn dort kein Platz für ein Loch ist) und schwingt wie der Becher.
+- Vorschau in den Einstellungen. Der Becher bleibt Standard und funktioniert wie bisher.
+
+### Download-Statistik: nur echte Nutzer
+
+- **Eigene Downloads zählen nicht mehr** (Server): Wer im Admin-Dashboard angemeldet ist, dessen Browser und
+  Netz gelten als „eigen“. Klicks auf die Discord-Links und Updates daraus werden nicht mitgezählt. Gespeichert
+  wird nur ein Hash, keine IP. Im Dashboard gibt es dazu eine Liste der eigenen Netze, die letzten Downloads
+  zum Löschen eigener Test-Downloads und eine Korrektur für eigene GitHub-Downloads von früher.
+- **Gezählt wird ab dem öffentlichen Start (Version 2.0.60):** Ältere Versionen haben nur Tests geladen.
+  Die Startversion ist im Dashboard einstellbar.
+- **Updates aus dem Tool werden gezählt:** Nach einem geprüften Update meldet das FL Tool kurz die Version und
+  das System, ohne persönliche Daten. So zeigt das Dashboard echte Updates getrennt von deinen eigenen.
+- Dashboard: Die Tabelle „Sicherheit“ überschrieb die Supporter-Liste (doppelte ID), das ist behoben.
+
 ## 2.0.64 – nanoKONTROL2: NanoKonfig wird in FL zuverlässig gefunden, Selbstreparatur, Diagnose
 
 - **Ursache behoben: „OstlerTekkers NanoKonfig“ fehlte bei manchen in FLs MIDI-Einstellungen.** Das Skript
