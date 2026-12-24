@@ -163,7 +163,7 @@ namespace Nano::Midi
 
     // ---------------------------------------------------------------- Diagnose
     struct Check { juce::String title, detail; int level = 0; };          // 0 ok, 1 Hinweis, 2 Problem
-    inline std::vector<Check> diagnose (const Settings& s)
+    inline std::vector<Check> diagnose (const Settings& s, bool portInUseByTool = false)
     {
         std::vector<Check> r;
         auto ins = juce::MidiInput::getAvailableDevices();
@@ -179,6 +179,32 @@ namespace Nano::Midi
                                                : st == InstallState::outdated ? juce::String::fromUTF8 ("Ältere Version – unter „Übersicht“ neu installieren.")
                                                : juce::String::fromUTF8 ("Fehlt – unter „Übersicht“ installieren, den Rest stellt das FL Tool in FL automatisch ein."),
                        st == InstallState::current ? 0 : st == InstallState::outdated ? 1 : 2 });
+        // Wo FL die Skripte sucht (FLs Benutzerdaten-Ordner) - bisher fest "Dokumente", das war bei manchen Windows-
+        // Nutzern (OneDrive-Dokumente, eigener FL-Datenordner) der Grund, dass die NanoKonfig in FL fehlte
+        {
+            auto ud = FLMidiSetup::flUserDataFolder();
+            bool custom = ud != FLMidiSetup::documentsUserDataFolder();
+            r.push_back ({ "FL-Benutzerordner", ud.getFullPathName() + (custom ? juce::String::fromUTF8 (" (eigener Ordner aus FLs Einstellungen – das Skript liegt dort)")
+                                                                             : juce::String::fromUTF8 (" (Standard)")), 0 });
+        }
+        {
+            auto fm = FLMidiSetup::inspectNow (scriptFolder().getFileName());
+            bool flRunning = Platform::findFL().running;
+           #if JUCE_WINDOWS || JUCE_MAC
+            if (fm.versions == 0)
+                r.push_back ({ "FL MIDI-Einstellungen", juce::String::fromUTF8 ("FL hat noch keine gespeichert. FL einmal starten und beenden – danach trägt das Tool die nano selbst ein."), 1 });
+            else if (fm.inputs == 0)
+                r.push_back ({ "FL MIDI-Einstellungen", juce::String::fromUTF8 ("FL kennt die nano noch nicht. Angesteckt einmal FL starten und beenden – danach trägt das Tool sie selbst ein."), 1 });
+            else if (fm.changed)
+                r.push_back ({ "FL MIDI-Einstellungen", flRunning ? juce::String::fromUTF8 ("Noch nicht eingetragen – geschieht automatisch, sobald FL beendet ist (FL überschreibt seine Einstellungen beim Beenden).")
+                                                                  : juce::String::fromUTF8 ("Noch nicht eingetragen – geschieht automatisch beim nächsten FL-Start über das Tool."), 1 });
+            else
+                r.push_back ({ "FL MIDI-Einstellungen", juce::String (fm.inputs) + juce::String::fromUTF8 (fm.inputs == 1 ? " nano eingetragen: " : " nanos eingetragen: ")
+                                                         + fm.log.joinIntoString ("; ").replace ("Eingang ", "").replace (" -> ", " → "), 0 });
+           #else
+            juce::ignoreUnused (fm, flRunning);
+           #endif
+        }
         auto cfg = scriptFolder().getChildFile (cfgName);
         bool cfgOk = cfg.existsAsFile() && cfg.loadFileAsString() == s.cfgText();
         r.push_back ({ "Einstellungen beim Skript", cfgOk ? juce::String::fromUTF8 ("Konfiguration geschrieben und signiert – entspricht dem Tool.")
@@ -186,6 +212,16 @@ namespace Nano::Midi
                                                                         : juce::String::fromUTF8 ("Noch keine Konfiguration geschrieben."),
                        cfgOk ? 0 : 1 });
         bool fl = Platform::findFL().running;
+        if (! fl && outOk && ! portInUseByTool)
+        {
+            int busy = 0, total = 0;
+            for (auto& o : outs)
+                if (o.name.containsIgnoreCase ("nanoKONTROL2")) { ++total; if (juce::MidiOutput::openDevice (o.identifier) == nullptr) ++busy; }
+            if (busy > 0)
+                r.push_back ({ "MIDI-Anschluss", juce::String::fromUTF8 ("Belegt – ein anderes Programm (z. B. KORG KONTROL Editor) benutzt die nano. Schließen, sonst kann FL sie nicht ansprechen."), 2 });
+            else
+                r.push_back ({ "MIDI-Anschluss", total > 1 ? juce::String (total) + juce::String::fromUTF8 (" nanos, alle frei.") : juce::String::fromUTF8 ("Frei."), 0 });
+        }
         r.push_back ({ "FL Studio", fl ? juce::String::fromUTF8 ("Läuft – das Skript steuert die nano. Unter Windows ist der MIDI-Anschluss dann belegt (Monitor geht nicht).")
                                        : juce::String::fromUTF8 ("Läuft nicht – Monitor und Live-Vorschau können die nano benutzen."), fl ? 1 : 0 });
         int profile = matchingProfile (s);

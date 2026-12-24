@@ -36,10 +36,13 @@ public:
                 if (args[i] == "--export-setup") { auto r = SetupShare::exportTo (*settings, f); juce::Logger::writeToLog ("Export: " + juce::String (r.wasOk() ? "ok" : r.getErrorMessage())); quit(); return; }
             }
         }
-        // Neue Programmversion: eine schon installierte, aeltere NanoKonfig gleich mit erneuern
-        if (Nano::installState() == Nano::InstallState::outdated)          // immer: neue Einstellungen brauchen das neue Skript
-            juce::Logger::writeToLog (juce::String ("NanoKonfig aktualisiert: ") + (Nano::install() ? "ja" : "nein"));
-        setupFLMidi ("Start");                            // Windows: nanoKONTROL2 in FL automatisch eintragen
+        // NanoKonfig pruefen und selbst reparieren: veraltet/beschaedigt -> erneuern (immer, neue Einstellungen brauchen
+        // das neue Skript), fehlt -> installieren (mit "automatisch aktualisieren"), Einstellungsdatei passend schreiben,
+        // dann die nano in FLs MIDI-Einstellungen eintragen.
+        ensureNano ("Start");
+        // nano erst nach dem Start angesteckt (oder zweite nano): neu eintragen, solange FL nicht laeuft
+        midiWatch.onChange = [this] { setupFLMidi ("MIDI-Geraete geaendert"); };
+        midiWatch.startTimer (3000);
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         showSettings();                                   // immer zuerst die Einstellungen
         if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)
@@ -62,6 +65,7 @@ public:
 
     void shutdown() override
     {
+        midiWatch.stopTimer();
         overlay.reset();
         bootSound.reset();
         splash.reset();
@@ -158,6 +162,9 @@ private:
 
     void bringBack()
     {
+        // FL wurde beendet: hat FL dabei eine neu angesteckte nano gespeichert, jetzt eintragen (FL schreibt
+        // seine Einstellungen beim Beenden - darum kurz warten)
+        juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) setupFLMidi ("FL beendet"); });
         if (window == nullptr) return;
         window->setMinimised (false);
         window->setVisible (true);
@@ -166,6 +173,34 @@ private:
     }
 
     // NanoKonfig aktuell halten, Einstellungen schreiben, dann Startscreen + FL
+    void ensureNano (const char* when)
+    {
+        auto st = Nano::installState();
+        juce::Logger::writeToLog (juce::String ("NanoKonfig (") + when + "): Ordner " + Nano::scriptFolder().getFullPathName()
+                                  + ", Zustand " + (st == Nano::InstallState::current ? "aktuell" : st == Nano::InstallState::outdated ? "veraltet" : "fehlt"));
+        if (st == Nano::InstallState::outdated || (st == Nano::InstallState::missing && settings->keepScriptUpdated))
+            juce::Logger::writeToLog (juce::String ("NanoKonfig installiert: ") + (Nano::install() ? "ja" : "NEIN"));
+        if (Nano::installState() != Nano::InstallState::missing)
+            Nano::writeCfg (settings->nano);
+        setupFLMidi (when);
+    }
+
+    // Meldet, wenn sich die angeschlossenen MIDI-Geraete aendern
+    struct MidiWatch : juce::Timer
+    {
+        std::function<void()> onChange;
+        juce::String last;
+        void timerCallback() override
+        {
+            juce::String now;
+            for (auto& d : juce::MidiInput::getAvailableDevices()) now << d.name << "|";
+            for (auto& d : juce::MidiOutput::getAvailableDevices()) now << d.name << "|";
+            if (last.isNotEmpty() && now != last && onChange) onChange();
+            last = now;
+        }
+    };
+    MidiWatch midiWatch;
+
     // FL-MIDI-Einstellungen fuer den nanoKONTROL2 setzen (nur Windows, nur wenn FL nicht laeuft)
     void setupFLMidi (const char* when)
     {

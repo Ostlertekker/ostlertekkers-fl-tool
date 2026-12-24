@@ -5,6 +5,7 @@
 #include "NanoStudio.h"
 #include "NanoSequencer.h"
 #include "NanoAudio.h"
+#include "FLMidiSetup.h"
 
 // Einstellungen der OstlerTekkers NanoKonfig. Die Datei OstlerTekkers_NanoKonfig.cfg
 // wird mit derselben Pruefsumme geschrieben, die das FL-Skript prueft.
@@ -288,41 +289,80 @@ namespace Nano
         }
     };
 
-    // Ordner, in dem FL Studio die Controller-Skripte sucht (Mac und Windows gleich)
-    inline juce::File scriptFolder()
+    // Ordner, in dem FL Studio die Controller-Skripte sucht: <FL-Benutzerdaten-Ordner>/FL Studio/Settings/Hardware.
+    // Der Benutzerdaten-Ordner kommt aus FLs eigenen Einstellungen (siehe FLMidiSetup::flUserDataFolder),
+    // nur wenn dort nichts steht, aus Dokumente/Image-Line (FLs Standard).
+    inline juce::File scriptFolderIn (const juce::File& userData)
     {
-        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                   .getChildFile ("Image-Line/FL Studio/Settings/Hardware/OstlerTekkers NanoKonfig");
+        return userData.getChildFile ("FL Studio/Settings/Hardware/OstlerTekkers NanoKonfig");
+    }
+    inline juce::File scriptFolder() { return scriptFolderIn (FLMidiSetup::flUserDataFolder()); }
+
+    // Alle Orte, an die das Skript gehoert: FLs Ordner, und zusaetzlich Dokumente/Image-Line, falls verschieden
+    // und dort schon ein FL-Ordner liegt (z. B. zweite FL-Version oder vorher genutzter Ordner).
+    inline juce::Array<juce::File> scriptFolders()
+    {
+        juce::Array<juce::File> r { scriptFolder() };
+        auto docs = FLMidiSetup::documentsUserDataFolder();
+        auto alt = scriptFolderIn (docs);
+        if (alt != r[0] && docs.getChildFile ("FL Studio").isDirectory() && FLMidiSetup::userDataOverrideForTests() == juce::File())
+            r.add (alt);
+        return r;
     }
 
     enum class InstallState { missing, outdated, current };
 
-    inline InstallState installState()
+    inline InstallState installStateIn (const juce::File& dir)
     {
-        auto f = scriptFolder().getChildFile (scriptName);
+        auto f = dir.getChildFile (scriptName);
         if (! f.existsAsFile()) return InstallState::missing;
         juce::MemoryBlock existing;
         f.loadFileAsData (existing);
         juce::MemoryBlock embedded (BinaryData::device_OstlerTekkers_NanoKonfig_py,
                                     (size_t) BinaryData::device_OstlerTekkers_NanoKonfig_pySize);
-        return existing == embedded ? InstallState::current : InstallState::outdated;
+        return existing == embedded ? InstallState::current : InstallState::outdated;   // auch beschaedigt = "veraltet"
+    }
+    // Zustand dort, wo FL sucht; ist ein weiterer Ort veraltet, gilt das Ganze als veraltet (wird mit erneuert)
+    inline InstallState installState()
+    {
+        auto st = installStateIn (scriptFolder());
+        if (st == InstallState::current)
+            for (auto& d : scriptFolders())
+                if (installStateIn (d) == InstallState::outdated) return InstallState::outdated;
+        return st;
     }
 
-    inline bool install()
+    inline bool installIn (const juce::File& dir)
     {
-        auto dir = scriptFolder();
         if (! dir.createDirectory()) return false;
         return dir.getChildFile (scriptName).replaceWithData (BinaryData::device_OstlerTekkers_NanoKonfig_py,
                                                               (size_t) BinaryData::device_OstlerTekkers_NanoKonfig_pySize)
             && dir.getChildFile ("LIZENZ.txt").replaceWithData (BinaryData::LIZENZ_txt, (size_t) BinaryData::LIZENZ_txtSize)
             && dir.getChildFile ("ANLEITUNG.txt").replaceWithData (BinaryData::ANLEITUNG_txt, (size_t) BinaryData::ANLEITUNG_txtSize);
     }
+    // Erfolg = dort, wo FL sucht, liegt die aktuelle Version (weitere Orte: so gut es geht)
+    inline bool install()
+    {
+        bool ok = false;
+        auto dirs = scriptFolders();
+        for (int i = 0; i < dirs.size(); ++i)
+        {
+            bool done = installIn (dirs[i]);
+            if (i == 0) ok = done;
+        }
+        return ok;
+    }
 
     inline bool writeCfg (const Settings& s)
     {
-        auto dir = scriptFolder();
-        if (! dir.isDirectory()) return false;
-        return dir.getChildFile (cfgName).replaceWithText (s.cfgText(), false, false, "\n");
+        bool ok = false;
+        auto dirs = scriptFolders();
+        for (int i = 0; i < dirs.size(); ++i)
+        {
+            bool done = dirs[i].isDirectory() && dirs[i].getChildFile (cfgName).replaceWithText (s.cfgText(), false, false, "\n");
+            if (i == 0) ok = done;
+        }
+        return ok;
     }
 
     // Dieselbe Schrift wie im Skript (3 Zeilen hoch)

@@ -2,6 +2,28 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.64 – nanoKONTROL2: NanoKonfig wird in FL zuverlässig gefunden, Selbstreparatur, Diagnose
+
+- **Ursache behoben: „OstlerTekkers NanoKonfig“ fehlte bei manchen in FLs MIDI-Einstellungen.** Das Skript
+  wurde bisher immer nach „Dokumente\Image-Line\…“ kopiert. FL sucht Controller-Skripte aber in seinem eigenen
+  Benutzerdaten-Ordner (FL: Options → File settings → User data folder). Ist „Dokumente“ z. B. per OneDrive
+  umgeleitet oder wurde in FL ein anderer Ordner gewählt, lag das Skript am falschen Ort. Das Tool liest diesen
+  Ordner jetzt aus FLs Einstellungen (Windows-Registry, Mac: reg.xml) und installiert dorthin. Gibt es
+  zusätzlich einen FL-Ordner unter „Dokumente“, wird er mit aktualisiert.
+- **Selbstreparatur beim Start:** Fehlt die NanoKonfig, wird sie installiert. Ist sie veraltet oder beschädigt,
+  wird sie erneuert. Die Einstellungsdatei wird passend geschrieben. Danach trägt das Tool die nano in FL ein.
+- **Später angesteckt:** Wird eine nano angesteckt, während das Tool läuft, trägt es sie automatisch in FL ein.
+  Nach dem Beenden von FL prüft es noch einmal, damit eine von FL neu gemerkte nano beim nächsten Start
+  sofort passt.
+- **Diagnose erweitert** (nanoKONTROL2 → MIDI → Diagnose): zeigt den FL-Benutzerordner und den Zustand in FLs
+  MIDI-Einstellungen (eingetragen, Port und Ausgang je nano, oder was noch fehlt und wann es automatisch
+  passiert). Außerdem zeigt sie, ob der MIDI-Anschluss von einem anderen Programm belegt ist, z. B. dem KORG
+  KONTROL Editor.
+- **Neu: LED-Test** in der Diagnose. Alle LEDs aller angeschlossenen nanos laufen einmal durch, unabhängig
+  von FL und Samples, mit Rückmeldung, ob das Gerät geantwortet hat.
+- Protokoll (`protokoll.txt`): Ordner, Zustand der NanoKonfig und jede Änderung an FLs MIDI-Einstellungen
+  werden notiert.
+
 ## 2.0.63 – Zwei nanoKONTROL2 gleichzeitig
 
 - **Zwei (oder mehr) nanoKONTROL2:** Das FL Tool trägt jede angeschlossene nano in FL ein. Jede bekommt das

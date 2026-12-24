@@ -28,7 +28,18 @@ public:
         auto& hw = form.section (de ("Echtes Gerät"));
         liveRow = hw.add ("Live auf der nano zeigen", {}, &liveSwitch, 44);
         liveSwitch.onClick = [this] { settings.nanoLive = liveSwitch.getToggleState(); settings.save(); updateLive(); };
-        live.getLevels = [this] { return device.hardwareLevels(); };
+        live.getLevels = [this] () -> const float*
+        {
+            // LED-Test (Diagnose): 4 Sekunden Lauflicht ueber alle 30 LEDs, dann wieder die normale Vorschau
+            double now = juce::Time::getMillisecondCounterHiRes();
+            if (now < ledTestUntil)
+            {
+                int step = (int) ((now - ledTestStart) / 90.0);
+                for (int i = 0; i < 30; ++i) ledTest[i] = (step < 30 ? i <= step : ((step / 3) % 2 == 0)) ? 1.0f : 0.0f;
+                return ledTest;
+            }
+            return device.hardwareLevels();
+        };
         live.onStatusChange = [this] { liveRow->setDescription (live.statusText()); relayout(); };
 
         // --- Taste
@@ -1080,10 +1091,14 @@ public:
         cardTab[&d] = tabMidi;
         Ui::caption (diagLabel, 12.5f);
         diagLabel.setJustificationType (juce::Justification::topLeft);
-        d.addCustom (&diagLabel, 130);
+        d.addCustom (&diagLabel, 250);
         diagBtn.setButtonText (de ("Neu prüfen"));
         diagBtn.onClick = [this] { refreshDiagnose(); };
         d.add ({}, {}, &diagBtn, 160);
+        ledTestBtn.setButtonText (de ("LED-Test"));
+        ledTestBtn.setTooltip (de ("Lässt alle LEDs der angeschlossenen nano(s) nacheinander aufleuchten – unabhängig von FL und Samples."));
+        ledTestBtn.onClick = [this] { startLedTest(); };
+        d.add ({}, {}, &ledTestBtn, 160);
     }
     void applyMidiProfile (int i)
     {
@@ -1164,11 +1179,39 @@ public:
         midiLoading = false;
         refreshDiagnose();
     }
+    // Manueller LED-Test: nutzt die Live-Verbindung (Geraete-Anfrage, LED-Modus, alle nanos). Unter Windows nur,
+    // solange FL geschlossen ist - dann gehoert der Anschluss FL.
+    void startLedTest()
+    {
+        if (Platform::findFL().running)
+        {
+            ledTestResult = de ("LED-Test: FL läuft – dort steuert das Skript die LEDs. Für den Test FL schließen.");
+            refreshDiagnose();
+            return;
+        }
+        ledTestStart = juce::Time::getMillisecondCounterHiRes();
+        ledTestUntil = ledTestStart + 4000.0;
+        live.setActive (true);
+        ledTestResult = de ("LED-Test läuft …");
+        refreshDiagnose();
+        juce::Timer::callAfterDelay (4300, [safe = juce::Component::SafePointer<NanoPage> (this)]
+        {
+            if (safe == nullptr) return;
+            auto st = safe->live.getStatus();
+            safe->ledTestResult = st == NanoLive::Status::connected
+                ? de ("LED-Test: Gerät hat geantwortet, die LEDs sind einmal durchgelaufen. Leuchtete nichts, KORG KONTROL Editor schließen und Kabel neu stecken.")
+                : de ("LED-Test fehlgeschlagen: ") + safe->live.statusText();
+            safe->updateLive();
+            safe->refreshDiagnose();
+        });
+    }
+
     void refreshDiagnose()
     {
         juce::String t;
-        for (auto& c : Nano::Midi::diagnose (settings.nano))
+        for (auto& c : Nano::Midi::diagnose (settings.nano, live.getStatus() != NanoLive::Status::off))
             t << (c.level == 0 ? juce::String::fromUTF8 ("✓  ") : c.level == 1 ? juce::String::fromUTF8 ("•  ") : juce::String::fromUTF8 ("✗  ")) << de (c.title) << ": " << c.detail << "\n";
+        if (ledTestResult.isNotEmpty()) t << ledTestResult << "\n";
         diagLabel.setText (t, juce::dontSendNotification);
     }
     Nano::Midi::Monitor& midiMonitor() { return midiMon; }
@@ -1796,7 +1839,10 @@ private:
     Nano::Audio::Input audioIn;
     juce::OwnedArray<juce::TextButton> profileBtns;
     juce::ComboBox ccControlBox, ccFnBox, midiInputBox;
-    juce::TextButton ccLearnBtn, midiRunBtn, midiClearBtn, diagBtn;
+    juce::TextButton ccLearnBtn, midiRunBtn, midiClearBtn, diagBtn, ledTestBtn;
+    float ledTest[30] {};
+    double ledTestStart = 0, ledTestUntil = 0;
+    juce::String ledTestResult;
     juce::Slider ccNumber;
     juce::Label ccSummary, midiStatus, diagLabel;
     juce::TextEditor midiLog;

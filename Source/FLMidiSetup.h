@@ -344,6 +344,105 @@ namespace FLMidiSetup
         return r;
     }
 
+    // ---- Probelauf: liest echt, schreibt nur in eine Kopie (fuer die Diagnose: "muss noch etwas gesetzt werden?")
+    struct DryRunStore : Store
+    {
+        Store& base;
+        MemoryStore overlay;
+        explicit DryRunStore (Store& b) : base (b) {}
+        juce::StringArray subKeys (const juce::String& path) override
+        {
+            auto r = base.subKeys (path);
+            for (auto& k : overlay.subKeys (path)) r.addIfNotAlreadyThere (k);
+            return r;
+        }
+        bool read (const juce::String& path, const juce::String& name, juce::String& value, juce::uint32& type) override
+        {
+            return overlay.read (path, name, value, type) || base.read (path, name, value, type);
+        }
+        bool write (const juce::String& path, const juce::String& name, const juce::String& value, juce::uint32 type) override
+        {
+            return overlay.write (path, name, value, type);
+        }
+        bool slashNests() const override { return base.slashNests(); }
+    };
+
+    // ---- FLs Benutzerdaten-Ordner ("User data folder" in FL: Options > File settings), dort sucht FL
+    //      die Controller-Skripte (FL Studio/Settings/Hardware). FL speichert ihn unter
+    //      HKCU\Software\Image-Line\Shared\Paths\"Shared data" (Mac: dieselbe Stelle in reg.xml).
+    //      Ist "Dokumente" z. B. per OneDrive umgeleitet oder hat der Nutzer einen eigenen Ordner gewaehlt,
+    //      liegt er NICHT unter Dokumente\Image-Line - dann fand FL das Skript bisher nicht.
+    inline juce::String expandEnv (juce::String v)
+    {
+        for (int guard = 0; guard < 8; ++guard)
+        {
+            int a = v.indexOfChar ('%');
+            int b = a >= 0 ? v.indexOfChar (a + 1, '%') : -1;
+            if (a < 0 || b < 0) break;
+            auto name = v.substring (a + 1, b);
+            v = v.substring (0, a) + juce::SystemStats::getEnvironmentVariable (name, {}) + v.substring (b + 1);
+        }
+        return v;
+    }
+    inline juce::File userDataFolderFrom (Store& s)
+    {
+        juce::String v; juce::uint32 t = 0;
+        if (! s.read (base() + "\\Shared\\Paths", "Shared data", v, t)) return {};
+        v = expandEnv (v.trim().unquoted().trim());
+        if (v.isEmpty() || ! juce::File::isAbsolutePath (v)) return {};
+        juce::File f (v);
+        return f.isDirectory() ? f : juce::File();
+    }
+    inline juce::File documentsUserDataFolder()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Image-Line");
+    }
+    inline juce::File& userDataOverrideForTests() { static juce::File f; return f; }
+    inline juce::File flUserDataFolder()
+    {
+        if (userDataOverrideForTests() != juce::File()) return userDataOverrideForTests();
+       #if JUCE_WINDOWS
+        RegistryStore store;
+        if (auto f = userDataFolderFrom (store); f != juce::File()) return f;
+       #elif JUCE_MAC
+        static juce::File cached; static juce::Time cachedFor;
+        auto reg = macRegFile();
+        if (reg.existsAsFile())
+        {
+            if (reg.getLastModificationTime() != cachedFor)
+            {
+                cachedFor = reg.getLastModificationTime();
+                XmlStore store (juce::XmlDocument::parse (reg));
+                cached = userDataFolderFrom (store);
+            }
+            if (cached != juce::File()) return cached;
+        }
+       #endif
+        return documentsUserDataFolder();
+    }
+
+    // Diagnose: Zustand von FLs MIDI-Einstellungen fuer die nano, ohne etwas zu aendern
+    inline Result inspectNow (const juce::String& scriptFolder)
+    {
+        Result r;
+        juce::StringArray ins, outs;
+        for (auto& d : juce::MidiInput::getAvailableDevices()) ins.add (d.name);
+        for (auto& d : juce::MidiOutput::getAvailableDevices()) outs.add (d.name);
+       #if JUCE_WINDOWS
+        RegistryStore store; DryRunStore dry (store);
+        r = apply (dry, scriptFolder, ins, outs);
+       #elif JUCE_MAC
+        if (macRegFile().existsAsFile())
+        {
+            XmlStore store (juce::XmlDocument::parse (macRegFile())); DryRunStore dry (store);
+            r = apply (dry, scriptFolder, ins, outs);
+        }
+       #else
+        juce::ignoreUnused (scriptFolder);
+       #endif
+        return r;
+    }
+
     // Im FL Tool: nur wenn FL nicht laeuft
     inline Result applyNow (const juce::String& scriptFolder)
     {

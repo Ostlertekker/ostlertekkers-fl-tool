@@ -437,6 +437,50 @@ struct FLMidiSetupTests : juce::UnitTest
             expectEquals (val (m, I + "\\nanoKONTROL2 #2", "LinkedOutName"), juce::String ("nanoKONTROL2 #2"));
             expect (val (m, I + "\\nanoKONTROL2", "Port") != val (m, I + "\\nanoKONTROL2 #2", "Port"));
         }
+        beginTest ("FL-Benutzerordner aus FLs Einstellungen (Ursache: Skript lag in 'Dokumente', FL sucht woanders)");
+        {
+            auto dir = juce::File::createTempFile ("otfl-ud"); dir.createDirectory();
+            MS m;
+            expect (FLMidiSetup::userDataFolderFrom (m) == juce::File(), "nichts eingetragen -> leer (dann Standard Dokumente)");
+            m.write ("Software\\Image-Line\\Shared\\Paths", "Shared data", dir.getFullPathName() + "/", SZ);
+            expect (FLMidiSetup::userDataFolderFrom (m) == dir, "Ordner aus FL: " + FLMidiSetup::userDataFolderFrom (m).getFullPathName());
+            m.write ("Software\\Image-Line\\Shared\\Paths", "Shared data", "\"" + dir.getFullPathName() + "\"", SZ);
+            expect (FLMidiSetup::userDataFolderFrom (m) == dir, "auch mit Anfuehrungszeichen");
+            m.write ("Software\\Image-Line\\Shared\\Paths", "Shared data", "/gibt/es/nicht", SZ);
+            expect (FLMidiSetup::userDataFolderFrom (m) == juce::File(), "Ordner existiert nicht -> nicht benutzen");
+            m.write ("Software\\Image-Line\\Shared\\Paths", "Shared data", "relativ/pfad", SZ);
+            expect (FLMidiSetup::userDataFolderFrom (m) == juce::File(), "kein absoluter Pfad -> nicht benutzen");
+            expect (FLMidiSetup::expandEnv ("%OTFL_GIBTSNICHT%x") == "x");
+            dir.deleteRecursively();
+        }
+        beginTest ("NanoKonfig: dorthin, wo FL sucht; fehlt -> installieren, beschaedigt -> reparieren, cfg dazu");
+        {
+            auto ud = juce::File::createTempFile ("otfl-fl-daten"); ud.createDirectory();
+            FLMidiSetup::userDataOverrideForTests() = ud;
+            expect (Nano::scriptFolder() == ud.getChildFile ("FL Studio/Settings/Hardware/OstlerTekkers NanoKonfig"));
+            expect (Nano::installState() == Nano::InstallState::missing, "fehlt");
+            expect (Nano::install() && Nano::installState() == Nano::InstallState::current, "installiert");
+            auto py = Nano::scriptFolder().getChildFile (Nano::scriptName);
+            expect (py.loadFileAsString().startsWith ("# name=OstlerTekkers NanoKonfig"), "erste Zeile = Name, so findet FL das Skript");
+            py.replaceWithText (py.loadFileAsString().substring (0, 500));                  // abgeschnitten / beschaedigt
+            expect (Nano::installState() == Nano::InstallState::outdated, "beschaedigt erkannt");
+            expect (Nano::install() && Nano::installState() == Nano::InstallState::current, "repariert");
+            Nano::Settings ns;
+            expect (Nano::writeCfg (ns) && Nano::scriptFolder().getChildFile (Nano::cfgName).loadFileAsString() == ns.cfgText(), "Einstellungen neben dem Skript");
+            FLMidiSetup::userDataOverrideForTests() = juce::File();
+            ud.deleteRecursively();
+        }
+        beginTest ("Probelauf (Diagnose) aendert nichts");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\nanoKONTROL2", DW, "-1", "0", "0", "1");
+            m.write (O + "\\nanoKONTROL2", "Port", "-1", DW);
+            auto before = m.keys;
+            FLMidiSetup::DryRunStore dry (m);
+            auto r = FLMidiSetup::apply (dry, "OstlerTekkers NanoKonfig");
+            expect (r.changed && r.inputs == 1, "erkennt: muss eingetragen werden");
+            expect (m.keys == before, "echte Einstellungen unangetastet");
+        }
         beginTest ("MIDIIN2-Zweitanschluss wird nicht angefasst");
         {
             MS m; auto I = in ("26");
