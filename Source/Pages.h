@@ -109,6 +109,17 @@ public:
             w->enterModalState (true, juce::ModalCallbackFunction::create ([] (int r) { if (r == 1) restartApp(); }), true);
         };
 
+        charmBox.addItem (de ("Rechts"), 3);
+        charmBox.addItem (de ("Links"), 2);
+        charmBox.addItem (de ("Aus"), 1);
+        charmBox.setSelectedId (settings.charmSide + 1, juce::dontSendNotification);
+        lang.add (de ("Fenster-Anhänger"), de ("Cartoon-Becher, der unten am Fenster hängt und beim Verschieben mitschwingt."), &charmBox, 240);
+        charmBox.onChange = [this]
+        {
+            settings.charmSide = juce::jlimit (0, 2, charmBox.getSelectedId() - 1);
+            settings.save();
+        };
+
         lang.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
                   &autoUpdate, 44);
 
@@ -284,7 +295,7 @@ private:
     juce::Label note;
     Footer footer, updateButtons, shareButtons;
     juce::TextButton exportBtn, importBtn;
-    juce::ComboBox langBox;
+    juce::ComboBox langBox, charmBox;
     bool themeInstalled = false;
     std::unique_ptr<juce::FileChooser> chooser, shareChooser;
 };

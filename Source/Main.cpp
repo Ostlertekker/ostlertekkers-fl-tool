@@ -9,6 +9,7 @@
 #include "Pages.h"
 #include "LocalServer.h"
 #include "ScaledHost.h"
+#include "WindowCharm.h"
 
 class FLToolApplication : public juce::JUCEApplication
 {
@@ -62,6 +63,7 @@ public:
         overlay.reset();
         bootSound.reset();
         splash.reset();
+        charm.reset();                                    // Anhaenger vor dem Fenster, an dem er haengt
         window.reset();
         LocalServer::get().stop();
         if (settings) settings->save();
@@ -130,6 +132,8 @@ private:
                                      [this] { if (overlay) overlay->settingsChanged(); },
                                      [this] { previewOverlay(); });
         window = std::make_unique<MainWindow> (content);
+        // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
+        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; });
     }
 
     void bringBack()
@@ -211,6 +215,7 @@ private:
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<AppSettings> settings;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<Charm::Window> charm;                 // nach window: wird zuerst abgebaut
     struct Auditor : juce::Timer
     {
         juce::File dir; int page = 0; FLToolApplication* app = nullptr;

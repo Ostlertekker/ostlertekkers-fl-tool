@@ -96,3 +96,19 @@ bool Platform::makeOverlayWindow (juce::Component& overlay)
                                  | NSWindowCollectionBehaviorIgnoresCycle];
     return makeWebViewsTransparent ([window contentView]);
 }
+
+void Platform::attachChildWindow (juce::Component& child, juce::Component& parent)
+{
+    // Kind-Fenster: macOS bewegt es beim Ziehen ohne Verzoegerung mit und haelt es direkt ueber dem Hauptfenster
+    @autoreleasepool
+    {
+        NSView* cv = (NSView*) child.getWindowHandle();
+        NSView* pv = (NSView*) parent.getWindowHandle();
+        if (cv == nil || pv == nil) return;
+        NSWindow* cw = [cv window];
+        NSWindow* pw = [pv window];
+        if (cw == nil || pw == nil || cw == pw || ! [cw isVisible]) return;
+        if ([cw parentWindow] != pw)
+            [pw addChildWindow: cw ordered: NSWindowAbove];
+    }
+}

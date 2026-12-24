@@ -11,6 +11,7 @@
 #include "../../Source/Updater.h"
 #include "../../Source/KorgLabPage.h"
 #include "../../Source/LocalServer.h"
+#include "../../Source/WindowCharm.h"
 #include "../../Source/SetupShare.h"
 #include "../../Source/Report.h"
 #include "../../Source/Lang.h"
@@ -127,6 +128,129 @@ struct LocalServerTests : juce::UnitTest
         server.stop();
     }
 };
+
+
+struct WindowCharmTests : juce::UnitTest
+{
+    WindowCharmTests() : juce::UnitTest ("Fenster-Anhaenger", "OTFL") {}
+
+    void runTest() override
+    {
+        beginTest ("Physik: haengt in Ruhe gerade, schwingt bei Bewegung, beruhigt sich");
+        Charm::Physics ph;
+        for (int i = 0; i < 60; ++i) ph.step (0, 0, 1.0f / 60.0f);
+        expect (ph.resting() && ph.theta == 0.0f, "in Ruhe bleibt er gerade haengen");
+        // Fenster ruckartig nach rechts beschleunigt -> Becher bleibt zurueck = schwingt nach links (theta < 0)
+        for (int i = 0; i < 6; ++i) ph.step (8000.0f, 0, 1.0f / 60.0f);
+        expect (ph.theta < -0.05f, "Ruck nach rechts: Becher schwingt nach links (" + juce::String (ph.theta) + ")");
+        float maxAbs = 0;
+        for (int i = 0; i < 60 * 12; ++i) { ph.step (0, 0, 1.0f / 60.0f); maxAbs = juce::jmax (maxAbs, std::abs (ph.theta)); }
+        expect (maxAbs > 0.05f && maxAbs < 2.0f, "schwingt aus, ohne sich zu ueberschlagen");
+        expect (std::abs (ph.theta) < 0.01f, "nach 12 s wieder fast ruhig (" + juce::String (ph.theta, 4) + ")");
+        ph.step (1.0e9f, -1.0e9f, 1.0f / 60.0f);
+        expect (std::isfinite (ph.theta) && std::abs (ph.theta) <= Charm::Physics::maxAngle, "extreme Werte: kein Absturz, Winkel begrenzt");
+
+        beginTest ("Sprung auf einen anderen Bildschirm zaehlt nicht als Beschleunigung");
+        Charm::Tracker tr;
+        tr.update ({ 100, 100 }, 1.0f / 60.0f);
+        auto a = tr.update ({ 2500, 100 }, 1.0f / 60.0f);
+        expect (a.getDistanceFromOrigin() == 0.0f, "Sprung = keine Beschleunigung");
+
+        beginTest ("Aufhaengepunkt links/rechts an der Unterkante");
+        juce::Rectangle<int> win (200, 100, 1180, 780);
+        expect (Charm::Window::anchorFor (win, 1) == juce::Point<int> (200 + Charm::Window::inset, 880));
+        expect (Charm::Window::anchorFor (win, 2) == juce::Point<int> (200 + 1180 - Charm::Window::inset, 880));
+
+        beginTest ("Zeichnung: Becher sichtbar, Hintergrund durchsichtig");
+        juce::Image img (juce::Image::ARGB, Charm::Window::W, Charm::Window::H, true);
+        {
+            juce::Graphics g (img);
+            Charm::draw (g, { Charm::Window::W * 0.5f, (float) Charm::Window::pivotY }, 0.0f, 0.0f, Charm::Window::scale);
+        }
+        expect (img.getPixelAt (2, Charm::Window::H - 2).getAlpha() == 0, "Ecke bleibt durchsichtig");
+        expect (img.getPixelAt (Charm::Window::W / 2, 160).getAlpha() > 200, "Becher-Koerper ist gezeichnet");
+        {   // auch bei schnellstem Ziehen nie ueber die Fensterkante (hoechstens ~75 Grad)
+            Charm::Physics p2; float mx = 0;
+            for (int i = 0; i < 600; ++i) { p2.step (i < 20 ? 40000.0f : (i < 40 ? -40000.0f : 0.0f), 0, 1.0f / 60.0f); mx = juce::jmax (mx, std::abs (p2.theta)); }
+            expect (mx <= Charm::Physics::maxAngle + 1e-4f, "Ausschlag begrenzt: " + juce::String (mx, 2));
+        }
+
+        auto dir = juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_PREVIEW", {});
+        if (dir.isNotEmpty()) renderPreview (juce::File (dir));
+    }
+
+    // Vorschau: ein Programmfenster wird bewegt, der Anhaenger reagiert mit der echten Physik
+    static void renderPreview (const juce::File& dir)
+    {
+        dir.createDirectory();
+        auto shot = juce::ImageFileFormat::loadFrom (juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_SHOT", {})));
+        const float vs = 0.62f;                                  // Fenster in der Vorschau verkleinert
+        const int cw = 1280, ch = 820;
+        auto ease = [] (float t) { t = juce::jlimit (0.0f, 1.0f, t); return t * t * (3 - 2 * t); };
+        // Fensterbahn in echten Pixeln: (Zeit s, x, y)
+        struct K { float t, x, y; };
+        std::vector<K> keys { { 0.0f, 120, 60 }, { 0.6f, 120, 60 }, { 1.0f, 560, 60 }, { 2.8f, 560, 60 }, { 3.15f, 160, 120 }, { 5.0f, 160, 120 },
+                              { 5.4f, 300, 20 }, { 5.6f, 220, 60 }, { 7.5f, 220, 60 } };
+        auto posAt = [&] (float t)
+        {
+            for (size_t i = 1; i < keys.size(); ++i)
+                if (t <= keys[i].t)
+                {
+                    float u = ease ((t - keys[i - 1].t) / (keys[i].t - keys[i - 1].t));
+                    return juce::Point<float> (keys[i - 1].x + (keys[i].x - keys[i - 1].x) * u, keys[i - 1].y + (keys[i].y - keys[i - 1].y) * u);
+                }
+            return juce::Point<float> (keys.back().x, keys.back().y);
+        };
+        const int fps = 30; const float dt = 1.0f / fps;
+        Charm::Physics phL, phR; Charm::Tracker trL, trR;
+        for (int f = 0; f < (int) (keys.back().t * fps); ++f)
+        {
+            float t = f * dt;
+            auto wp = posAt (t);                                 // linke obere Ecke (echte Pixel)
+            juce::Rectangle<int> win ((int) wp.x, (int) wp.y, 1180, 780);
+            auto aL = Charm::Window::anchorFor (win, 1).toFloat(), aR = Charm::Window::anchorFor (win, 2).toFloat();
+            auto accL = trL.update (aL, dt), accR = trR.update (aR, dt);
+            phL.step (accL.x, accL.y, dt); phR.step (accR.x, accR.y, dt);
+
+            juce::Image frame (juce::Image::RGB, cw, ch, true);
+            juce::Graphics g (frame);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2140), 0, 0, juce::Colour (0xff0d0b14), (float) cw, (float) ch, false));
+            g.fillAll();
+            auto vwin = win.toFloat() * vs;
+            g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (vwin.translated (0, 10).expanded (4), 12);
+            juce::Rectangle<float> title (vwin.getX(), vwin.getY(), vwin.getWidth(), 22);
+            g.setColour (juce::Colour (0xff1e1e22)); g.fillRoundedRectangle (vwin.withHeight (vwin.getHeight() + 22), 9);
+            int i = 0;
+            for (auto c : { 0xffff5f57u, 0xfffebc2eu, 0xff28c840u })
+            { g.setColour (juce::Colour (c)); g.fillEllipse (title.getX() + 10 + i * 18.0f, title.getY() + 6, 11, 11); ++i; }
+            g.setColour (juce::Colours::white.withAlpha (0.6f)); g.setFont (12.0f);
+            g.drawText ("OstlerTekkers FL Tool", title, juce::Justification::centred);
+            auto content = vwin.withTrimmedTop (22).withHeight (vwin.getHeight());
+            if (shot.isValid()) g.drawImage (shot, content);
+            // Anhaenger wie im echten Fenster unter der Unterkante (in der Vorschau mit verkleinert)
+            auto bottomL = juce::Point<float> (aL.x * vs, content.getBottom()), bottomR = juce::Point<float> (aR.x * vs, content.getBottom());
+            Charm::draw (g, bottomL, phL.theta, phL.phi, vs * Charm::Window::scale);
+            Charm::draw (g, bottomR, phR.theta, phR.phi, vs * Charm::Window::scale);
+            g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (15.0f);
+            g.drawText ("Vorschau: links und rechts angehaengt (einstellbar: aus / links / rechts)", 20, ch - 34, cw - 40, 24, juce::Justification::centredLeft);
+            auto out = dir.getChildFile ("f" + juce::String (f).paddedLeft ('0', 4) + ".png");
+            out.deleteFile(); juce::FileOutputStream os (out); juce::PNGImageFormat().writeImageToStream (frame, os);
+        }
+        // Grosse Einzelbilder (echte Groesse, 2x)
+        for (auto [name, th] : { std::pair<const char*, float> { "nah_ruhe.png", 0.0f }, { "nah_schwung.png", 0.55f } })
+        {
+            juce::Image img (juce::Image::ARGB, Charm::Window::W * 2, Charm::Window::H * 2, true);
+            juce::Graphics g (img);
+            g.fillAll (juce::Colour (0xff15151a));
+            g.setColour (juce::Colour (0xff222228)); g.fillRect (0, 0, img.getWidth(), 12);
+            g.setColour (juce::Colour (0xff3a3a44)); g.fillRect (0, 11, img.getWidth(), 2);
+            Charm::draw (g, { (float) Charm::Window::W, 12.0f }, th, th * 0.6f, 2.0f * Charm::Window::scale * 0.8f);
+            auto out = dir.getChildFile (name);
+            out.deleteFile(); juce::FileOutputStream os (out); juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+    }
+};
+static WindowCharmTests windowCharmTests;
 
 struct SetupShareTests : juce::UnitTest
 {

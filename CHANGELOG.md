@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.61 – Fenster-Anhänger
+
+- **Neu: Fenster-Anhänger.** Ein Cartoon-Doublecup mit lila Füllung hängt an einer Kugelkette unten am
+  Programmfenster. Wird das Fenster verschoben, schwingt er physikalisch nach und kommt in ein paar Sekunden
+  zur Ruhe. Einstellbar unter Übersicht → Allgemein → „Fenster-Anhänger“: Rechts (Standard), Links oder Aus.
+  Klicks gehen durch ihn hindurch, im Vollbild, minimiert und während FL läuft ist er ausgeblendet.
+
 ## 2.0.60 – Release-Prüfung: Stabilität, nanoKONTROL2, Windows/macOS, englische Oberfläche
 
 - **Kein Absturz beim Schließen:** Der lokale Server (liefert Videos für Startbildschirm und Overlay) wartet

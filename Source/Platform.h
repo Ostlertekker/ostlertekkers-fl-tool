@@ -19,4 +19,8 @@ namespace Platform
     // Fenster durchsichtig + klick-durchlaessig machen. Rueckgabe: true, wenn alle Web-Ansichten darin
     // nachweislich ohne eigenen (weissen) Hintergrund zeichnen - erst dann duerfen sie sichtbar werden.
     bool makeOverlayWindow (juce::Component& overlay);
+
+    // Fenster "child" haengt am Fenster "parent": bewegt sich mit, liegt immer direkt darueber und verschwindet
+    // mit ihm hinter anderen Programmen (Mac: Kind-Fenster, Windows: Besitzer-Fenster). Mehrfach aufrufbar.
+    void attachChildWindow (juce::Component& child, juce::Component& parent);
 }

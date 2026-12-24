@@ -1,0 +1,276 @@
+#pragma once
+#include <JuceHeader.h>
+#include <cmath>
+#include "Platform.h"
+
+// Fenster-Anhaenger: ein Cartoon-Doublecup an einer Kugelkette, der unten am Programmfenster haengt
+// und physikalisch mitschwingt, wenn das Fenster bewegt wird. Links, rechts oder aus (Einstellung).
+// Eigenes durchsichtiges, klick-durchlaessiges Fenster, das als Kind-Fenster am Hauptfenster haengt.
+namespace Charm
+{
+    // ---------------------------------------------------------------- Physik
+    // Pendel (Kette) mit nachfederndem Becher. Angetrieben von der Beschleunigung des Aufhaengepunkts:
+    // theta'' = (-a_x cos(theta) - (g - a_y) sin(theta)) / L - d * theta'   (y nach unten, theta = 0 haengt gerade)
+    struct Physics
+    {
+        float theta = 0.0f, omega = 0.0f;       // Kette
+        float phi = 0.0f, phiVel = 0.0f;        // Becher (federt der Kette nach - Cartoon-Wackeln)
+
+        static constexpr float length = 100.0f;     // Pixel bis zum Schwerpunkt
+        static constexpr float gravity = 2600.0f;   // Pixel/s^2 - etwas mehr als echt, wirkt lebendiger
+        static constexpr float damping = 2.2f;      // 1/s
+        static constexpr float spring = 320.0f, springDamping = 10.0f;
+        static constexpr float maxAccel = 60000.0f, maxAngle = 1.3f;    // hoechstens ~75 Grad: nie ueber die Fensterkante
+        static constexpr float inertia = 0.42f;     // wie stark Fensterbewegungen ziehen (schwerer Anhaenger)
+
+        void step (float ax, float ay, float dt)
+        {
+            ax = juce::jlimit (-maxAccel, maxAccel, ax) * inertia;
+            ay = juce::jlimit (-maxAccel, maxAccel, ay) * inertia;
+            const int sub = 4;                       // kleine Schritte: stabil auch bei 30 Hz
+            const float h = dt / (float) sub;
+            for (int i = 0; i < sub; ++i)
+            {
+                float alpha = (-ax * std::cos (theta) - (gravity - ay) * std::sin (theta)) / length - damping * omega;
+                omega += alpha * h;
+                theta += omega * h;
+                // weicher Anschlag: kurz vor dem Maximum stark bremsen, am Maximum zurueckfedern
+                if (std::abs (theta) > maxAngle * 0.8f && theta * omega > 0) omega *= 0.85f;
+                if (theta > maxAngle)  { theta = maxAngle;  omega = -std::abs (omega) * 0.25f; }
+                if (theta < -maxAngle) { theta = -maxAngle; omega =  std::abs (omega) * 0.25f; }
+                float beta = spring * (theta - phi) - springDamping * phiVel;
+                phiVel += beta * h;
+                phi += phiVel * h;
+            }
+            if (! std::isfinite (theta) || ! std::isfinite (omega) || ! std::isfinite (phi) || ! std::isfinite (phiVel))
+                reset();
+        }
+        void reset() { theta = omega = phi = phiVel = 0.0f; }
+        bool resting() const
+        {
+            return std::abs (theta) < 0.002f && std::abs (omega) < 0.01f && std::abs (phi - theta) < 0.002f && std::abs (phiVel) < 0.01f;
+        }
+    };
+
+    // Beschleunigung aus Fensterpositionen (geglaettet; ein Sprung, z. B. auf einen anderen Bildschirm, zaehlt nicht)
+    struct Tracker
+    {
+        bool has = false;
+        juce::Point<float> last, vel;
+        juce::Point<float> update (juce::Point<float> p, float dt)
+        {
+            if (! has || p.getDistanceFrom (last) > 600.0f) { has = true; last = p; vel = {}; return {}; }
+            auto v = (p - last) / dt;
+            last = p;
+            auto smooth = vel + (v - vel) * 0.55f;
+            auto a = (smooth - vel) / dt;
+            vel = smooth;
+            return a;
+        }
+    };
+
+    // ---------------------------------------------------------------- Zeichnung
+    static constexpr float chainLength = 58.0f;
+
+    // Kugelkette von der Oese bis zur Schlaufe (lokale Koordinaten: Oese bei 0/0, nach unten)
+    inline void drawChain (juce::Graphics& g, float s)
+    {
+        auto bead = [&] (juce::Point<float> c)
+        {
+            float r = 3.1f * s;
+            g.setColour (juce::Colour (0xff121214)); g.fillEllipse (c.x - r, c.y - r, r * 2, r * 2);
+            g.setColour (juce::Colour (0xff9a9aa8)); g.drawEllipse (c.x - r, c.y - r, r * 2, r * 2, 0.9f * s);   // heller Rand: auch auf dunklem Grund sichtbar
+            g.setColour (juce::Colours::white.withAlpha (0.7f)); g.fillEllipse (c.x - r * 0.45f, c.y - r * 0.65f, r * 0.7f, r * 0.7f);
+        };
+        // zwei Straenge, unten durch die Schlaufe des Strohhalms
+        for (float side : { -1.0f, 1.0f })
+        {
+            juce::Point<float> a (side * 1.5f * s, 4.0f * s), b (side * 5.5f * s, chainLength * s);
+            int n = (int) (a.getDistanceFrom (b) / (6.9f * s));
+            for (int i = 0; i <= n; ++i) bead (a + (b - a) * ((float) i / (float) juce::jmax (1, n)));
+        }
+    }
+
+    // Oese (Klammer an der Fensterkante)
+    inline void drawClip (juce::Graphics& g, float s)
+    {
+        juce::Rectangle<float> r (-8.0f * s, -5.0f * s, 16.0f * s, 10.0f * s);
+        g.setColour (juce::Colour (0xff1a1a1e)); g.fillRoundedRectangle (r, 3.5f * s);
+        g.setColour (juce::Colours::white.withAlpha (0.25f)); g.fillRoundedRectangle (r.withHeight (3.0f * s).translated (0, 1.0f * s).reduced (2.5f * s, 0), 1.5f * s);
+        g.setColour (juce::Colour (0xff0b0b0d)); g.drawEllipse (-3.0f * s, 1.0f * s, 6.0f * s, 6.0f * s, 1.6f * s);
+    }
+
+    // Becher (lokale Koordinaten: Schlaufe oben bei 0/0)
+    inline void drawCup (juce::Graphics& g, float s)
+    {
+        const juce::Colour ink (0xff141418), white (0xfff6f6f8), shade (0xffd3d3dc), purple (0xff8b3ff0), purpleDark (0xff5b17b8), purpleLight (0xffc7a2ff);
+        const float ow = 2.6f * s;                                       // Umrisslinie
+        auto P = [s] (float x, float y) { return juce::Point<float> (x * s, y * s); };
+
+        // weicher Schatten
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
+        g.fillEllipse (-24.0f * s, 86.0f * s, 48.0f * s, 9.0f * s);
+
+        // Koerper (unterer Becher): Trapez mit runder Unterkante
+        juce::Path body;
+        body.startNewSubPath (P (-27, 34));
+        body.lineTo (P (27, 34));
+        body.lineTo (P (19, 86));
+        body.quadraticTo (P (0, 91), P (-19, 86));
+        body.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (white, P (-12, 0), shade, P (26, 0), false));
+        g.fillPath (body);
+        // Glanzstreifen
+        juce::Path shine;
+        shine.startNewSubPath (P (-18, 40)); shine.lineTo (P (-13.5f, 80));
+        g.setColour (juce::Colours::white.withAlpha (0.95f));
+        g.strokePath (shine, juce::PathStrokeType (4.0f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (ink); g.strokePath (body, juce::PathStrokeType (ow, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // Rand des unteren Bechers (zweiter Becher steckt darin) - breiter Ring
+        juce::Path band;
+        band.addRoundedRectangle (-30.0f * s, 25.0f * s, 60.0f * s, 11.0f * s, 4.0f * s);
+        g.setGradientFill (juce::ColourGradient (white, P (-10, 0), shade, P (30, 0), false));
+        g.fillPath (band);
+        g.setColour (ink); g.strokePath (band, juce::PathStrokeType (ow));
+
+        // oberer Becher
+        juce::Path top;
+        top.startNewSubPath (P (-28, 12)); top.lineTo (P (28, 12)); top.lineTo (P (27, 25)); top.lineTo (P (-27, 25)); top.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (white, P (-10, 0), shade, P (28, 0), false));
+        g.fillPath (top);
+        g.setColour (ink); g.strokePath (top, juce::PathStrokeType (ow, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // Oeffnung mit lila Fuellung
+        juce::Rectangle<float> rim (-28.0f * s, 6.0f * s, 56.0f * s, 13.0f * s);
+        g.setColour (white); g.fillEllipse (rim);
+        auto liquid = rim.reduced (4.0f * s, 2.6f * s);
+        g.setGradientFill (juce::ColourGradient (purple, liquid.getTopLeft(), purpleDark, liquid.getBottomRight(), false));
+        g.fillEllipse (liquid);
+        // Eiswuerfel
+        for (auto [x, y, w, a] : { std::tuple<float, float, float, float> { -16, 8.6f, 9, -0.25f }, { 9, 8.8f, 8, 0.3f } })
+        {
+            juce::Path cube;
+            cube.addRoundedRectangle (-w * 0.5f * s, -w * 0.35f * s, w * s, w * 0.7f * s, 1.8f * s);
+            cube.applyTransform (juce::AffineTransform::rotation (a).translated (x * s + w * 0.5f * s, y * s + 2.0f * s));
+            g.setColour (purpleLight.withAlpha (0.9f)); g.fillPath (cube);
+            g.setColour (purpleDark); g.strokePath (cube, juce::PathStrokeType (1.2f * s));
+        }
+        // Glanz auf der Fluessigkeit
+        g.setColour (juce::Colours::white.withAlpha (0.45f));
+        g.fillEllipse (liquid.getX() + liquid.getWidth() * 0.55f, liquid.getY() + 1.0f * s, liquid.getWidth() * 0.22f, 2.2f * s);
+        g.setColour (ink); g.drawEllipse (rim, ow);
+
+        // Strohhalm-Schlaufe (die Kette laeuft hindurch)
+        juce::Path loop;
+        loop.startNewSubPath (P (-6, 12));
+        loop.cubicTo (P (-7, 2), P (-4, -3), P (0, -3));
+        loop.cubicTo (P (4, -3), P (7, 2), P (6, 12));
+        g.setColour (ink);         g.strokePath (loop, juce::PathStrokeType (6.4f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (purple);      g.strokePath (loop, juce::PathStrokeType (3.8f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (purpleLight); g.strokePath (loop, juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // Ganzer Anhaenger: Oese bei pivot, Kette um theta gedreht, Becher um phi
+    inline void draw (juce::Graphics& g, juce::Point<float> pivot, float theta, float phi, float s = 1.0f)
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        auto chainRot = juce::AffineTransform::rotation (-theta).translated (pivot);    // theta > 0 = Becher schwingt nach rechts
+        auto cupAt = juce::Point<float> (0.0f, chainLength * s).transformedBy (chainRot);
+        {
+            juce::Graphics::ScopedSaveState s2 (g);
+            g.addTransform (juce::AffineTransform::rotation (-phi).translated (cupAt));
+            drawCup (g, s);
+        }
+        {
+            juce::Graphics::ScopedSaveState s2 (g);
+            g.addTransform (chainRot);
+            drawChain (g, s);
+        }
+        {
+            juce::Graphics::ScopedSaveState s2 (g);
+            g.addTransform (juce::AffineTransform::translation (pivot));
+            drawClip (g, s);
+        }
+    }
+
+    // ---------------------------------------------------------------- Fenster
+    // Haengt unten am Fenster "owner". side: 0 aus, 1 links, 2 rechts (wird laufend aus getSide() gelesen).
+    class Window : public juce::Component, private juce::Timer
+    {
+    public:
+        static constexpr int W = 320, H = 240, pivotY = 6, inset = 90;
+        static constexpr float scale = 1.25f;                            // Groesse des Anhaengers
+
+        Window (juce::Component& ownerWindow, std::function<int()> side) : owner (ownerWindow), getSide (std::move (side))
+        {
+            setOpaque (false);
+            setInterceptsMouseClicks (false, false);
+            setWantsKeyboardFocus (false);
+            setSize (W, H);
+            startTimerHz (30);
+        }
+        ~Window() override { stopTimer(); if (isOnDesktop()) removeFromDesktop(); }
+
+        void paint (juce::Graphics& g) override
+        {
+            draw (g, { (float) W * 0.5f, (float) pivotY }, phys.theta, phys.phi, scale);
+        }
+
+        // Aufhaengepunkt in Bildschirm-Koordinaten (Unterkante des Fensters)
+        static juce::Point<int> anchorFor (juce::Rectangle<int> ownerBounds, int side)
+        {
+            int x = side == 1 ? ownerBounds.getX() + inset : ownerBounds.getRight() - inset;
+            return { x, ownerBounds.getBottom() };
+        }
+        Physics phys;                                    // fuer Tests sichtbar
+        void tickForTest (float dt) { tick (dt); }
+
+    private:
+        bool ownerVisible() const
+        {
+            auto* dw = dynamic_cast<const juce::DocumentWindow*> (&owner);
+            return owner.isOnDesktop() && owner.isVisible() && ! (dw != nullptr && (dw->isMinimised() || dw->isFullScreen()));
+        }
+
+        void timerCallback() override { tick (juce::jlimit (0.005f, 0.1f, (float) getTimerInterval() / 1000.0f)); }
+
+        void tick (float dt)
+        {
+            int side = getSide ? getSide() : 0;
+            if (side == 0 || ! ownerVisible())
+            {
+                if (isVisible()) setVisible (false);
+                tracker.has = false; phys.reset();
+                if (getTimerInterval() < 100) startTimer (250);          // ruhend: selten nachsehen
+                return;
+            }
+            auto anchor = anchorFor (owner.getScreenBounds(), side);
+            if (! isOnDesktop())
+                addToDesktop (juce::ComponentPeer::windowIgnoresMouseClicks
+                             #if ! JUCE_MAC
+                              | juce::ComponentPeer::windowIsTemporary       // Windows/Linux: nicht in Taskleiste/Alt-Tab
+                             #endif
+                              );
+            auto a = tracker.update (anchor.toFloat(), dt);
+            phys.step (a.x, a.y, dt);
+            juce::Rectangle<int> b (anchor.x - W / 2, anchor.y - pivotY, W, H);
+            if (getScreenBounds() != b) setBounds (b);
+            if (! isVisible()) { setVisible (true); Platform::attachChildWindow (*this, owner); }
+            Platform::attachChildWindow (*this, owner);                 // wieder anhaengen (z. B. nach Minimieren)
+            bool moving = ! phys.resting() || a.getDistanceFromOrigin() > 1.0f;
+            if (moving || std::abs (phys.theta - drawnTheta) > 0.0005f || std::abs (phys.phi - drawnPhi) > 0.0005f)
+            {
+                drawnTheta = phys.theta; drawnPhi = phys.phi;
+                repaint();
+            }
+            int want = moving ? 16 : 40;                                 // ~60 Bilder/s beim Schwingen, sonst 25/s
+            if (getTimerInterval() != want) startTimer (want);
+        }
+
+        juce::Component& owner;
+        std::function<int()> getSide;
+        Tracker tracker;
+        float drawnTheta = 1.0f, drawnPhi = 1.0f;
+    };
+}

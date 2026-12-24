@@ -86,3 +86,13 @@ bool Platform::makeOverlayWindow (juce::Component&)
     // Klick-Durchlass und "immer oben" erledigt JUCE ueber die Fenster-Flags
     return true;
 }
+
+void Platform::attachChildWindow (juce::Component& child, juce::Component& parent)
+{
+    // Besitzer-Fenster: liegt immer ueber dem Hauptfenster, wird mit ihm verdeckt und minimiert
+    auto c = (HWND) child.getWindowHandle();
+    auto p = (HWND) parent.getWindowHandle();
+    if (c == nullptr || p == nullptr || c == p) return;
+    if ((HWND) GetWindowLongPtrW (c, GWLP_HWNDPARENT) != p)
+        SetWindowLongPtrW (c, GWLP_HWNDPARENT, (LONG_PTR) p);
+}
