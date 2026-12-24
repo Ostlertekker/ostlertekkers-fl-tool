@@ -26,6 +26,16 @@ public:
 
     void refresh() { kick.refresh(); update(); }
 
+    // Bibliothek fuer die linke Leiste (nur wenn KICK PRO freigeschaltet ist und gerade gezeigt wird)
+    juce::Component* sideBrowser()
+    {
+       #if OTFL_KICKPRO
+        if (pro != nullptr && ! showAccount) return &pro->sideBrowser();
+       #endif
+        return nullptr;
+    }
+    std::function<void()> onLayoutChanged;                 // Hauptfenster soll die linke Leiste neu anordnen
+
     void visibilityChanged() override
     {
        #if OTFL_KICKPRO
@@ -54,6 +64,7 @@ private:
         {
             pro = std::make_unique<KickPro::Page>();
             pro->onAccount = [this] { showAccount = true; update(); };
+            pro->setSideBrowserHosted (true);
             addChildComponent (*pro);
             resized();
         }
@@ -63,6 +74,7 @@ private:
         kick.setVisible (! showPro);
         backBtn.setVisible (pro != nullptr && showAccount);
         backBtn.toFront (false);
+        if (onLayoutChanged) onLayoutChanged();
        #endif
     }
 

@@ -177,7 +177,7 @@ namespace Nano::Midi
         auto st = installState();
         r.push_back ({ "FL-Skript installiert", st == InstallState::current ? juce::String::fromUTF8 ("Aktuelle Version im FL-Hardware-Ordner.")
                                                : st == InstallState::outdated ? juce::String::fromUTF8 ("Ältere Version – unter „Übersicht“ neu installieren.")
-                                               : juce::String::fromUTF8 ("Fehlt – unter „Übersicht“ installieren, dann in FL unter MIDI-Einstellungen auswählen."),
+                                               : juce::String::fromUTF8 ("Fehlt – unter „Übersicht“ installieren, den Rest stellt das FL Tool in FL automatisch ein."),
                        st == InstallState::current ? 0 : st == InstallState::outdated ? 1 : 2 });
         auto cfg = scriptFolder().getChildFile (cfgName);
         bool cfgOk = cfg.existsAsFile() && cfg.loadFileAsString() == s.cfgText();

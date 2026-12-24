@@ -10,6 +10,7 @@
 #include "LocalServer.h"
 #include "ScaledHost.h"
 #include "WindowCharm.h"
+#include "FLMidiSetup.h"
 
 class FLToolApplication : public juce::JUCEApplication
 {
@@ -38,6 +39,7 @@ public:
         // Neue Programmversion: eine schon installierte, aeltere NanoKonfig gleich mit erneuern
         if (Nano::installState() == Nano::InstallState::outdated)          // immer: neue Einstellungen brauchen das neue Skript
             juce::Logger::writeToLog (juce::String ("NanoKonfig aktualisiert: ") + (Nano::install() ? "ja" : "nein"));
+        setupFLMidi ("Start");                            // Windows: nanoKONTROL2 in FL automatisch eintragen
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         showSettings();                                   // immer zuerst die Einstellungen
         if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)
@@ -95,7 +97,7 @@ public:
     }
 
 private:
-    class MainWindow : public juce::DocumentWindow
+    class MainWindow : public juce::DocumentWindow, private juce::Timer
     {
     public:
         MainWindow (juce::Component* content)
@@ -108,8 +110,25 @@ private:
             setResizeLimits (900, 600, 8000, 5000);         // die Oberflaeche skaliert mit, siehe ScaledHost
             setBounds (ScaledHost::initialBounds());
             setVisible (true);
+            startTimer (1000);                              // passt sich an Bildschirmwechsel / neue Aufloesung an
         }
-        ~MainWindow() override { clearContentComponent(); }
+        ~MainWindow() override { stopTimer(); clearContentComponent(); }
+
+        // Fenster immer ganz auf dem Bildschirm, auf dem es gerade ist (kleiner Laptop, zweiter Monitor,
+        // Aufloesung geaendert). Die Oberflaeche skaliert dabei mit (ScaledHost). Nicht waehrend der Nutzer zieht.
+        void fitToScreen()
+        {
+            if (! isOnDesktop() || isFullScreen() || isMinimised() || juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) return;
+            auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+            if (d == nullptr) return;
+            juce::BorderSize<int> frame;
+            if (auto* p = getPeer()) if (auto f = p->getFrameSizeIfPresent()) frame = *f;
+            auto mins = ScaledHost::minimumFor (d->userArea, frame);
+            if (mins != lastMin) { lastMin = mins; setResizeLimits (mins.x, mins.y, 8000, 5000); }
+            auto nb = ScaledHost::fitInto (getBounds(), d->userArea, frame);
+            if (nb != getBounds()) setBounds (nb);
+        }
+        void timerCallback() override { fitToScreen(); }
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
         // Vollbild-Kuerzel auch, wenn gerade nichts im Fenster den Fokus hat
         bool keyPressed (const juce::KeyPress& k) override
@@ -121,6 +140,7 @@ private:
     private:
         std::unique_ptr<juce::Component> main;              // MainComponent, gehoert dem Fenster
         ScaledHost host;
+        juce::Point<int> lastMin;
     };
 
     void showSettings()
@@ -146,10 +166,22 @@ private:
     }
 
     // NanoKonfig aktuell halten, Einstellungen schreiben, dann Startscreen + FL
+    // FL-MIDI-Einstellungen fuer den nanoKONTROL2 setzen (nur Windows, nur wenn FL nicht laeuft)
+    void setupFLMidi (const char* when)
+    {
+        if (Nano::installState() == Nano::InstallState::missing) return;
+        auto r = FLMidiSetup::applyNow (Nano::scriptFolder().getFileName());
+        if (r.versions > 0 || r.log.size() > 0)
+            juce::Logger::writeToLog (juce::String ("FL-MIDI (") + when + "): " + (r.changed ? "gesetzt" : "schon richtig")
+                                      + " | " + r.log.joinIntoString (" | "));
+    }
+
     void launch()
     {
+        if (content != nullptr) content->releaseMidi();          // Windows: MIDI-Anschluss der nano fuer FL freigeben
         if (settings->keepScriptUpdated && Nano::installState() != Nano::InstallState::current)
             Nano::install();
+        setupFLMidi ("FL-Start");
         if (Nano::installState() != Nano::InstallState::missing)
             Nano::writeCfg (settings->nano);
         if (settings->themeAutoInstall)

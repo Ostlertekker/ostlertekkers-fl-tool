@@ -2,6 +2,37 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.62 – Bibliothek in der Leiste, Fade-out, nanoKONTROL2 ohne Einstellen
+
+- **nanoKONTROL2 ohne Einstellen (Windows und Mac):** Das FL Tool trägt die nano beim Start und vor jedem
+  FL-Start selbst in FLs MIDI-Einstellungen ein: Eingang an, Controller type „OstlerTekkers NanoKonfig“,
+  freier Port und der passende Ausgang mit demselben Port. Den Ausgang brauchen Beat-Sync und das Blinken der
+  LEDs. Auch eine alte Zuordnung (z. B. „nanoKONTROL2 BeatSync“ oder Generic) wird ersetzt. Das passiert nur,
+  solange FL nicht läuft. Beim FL-Start gibt das Tool außerdem den MIDI-Anschluss der nano frei, denn unter
+  Windows kann ihn nur ein Programm gleichzeitig benutzen.
+- **Kick Builder: Bibliothek in der linken Leiste.** Im Kick Builder zeigt die linke Leiste jetzt die
+  Bibliothek statt des Menüs (über ☰ geht es zurück zum Menü). Sie ist aufgebaut wie der Browser in FL Studio:
+  Ordner klappen auf, Ordner stehen oben, alles ist alphabetisch sortiert („Kick 2“ vor „Kick 10“). Mit
+  „+ Ordner“ fügst du eigene Ordner aus Finder bzw. Explorer hinzu. Ein Klick auf einen Sound spielt ihn ab,
+  ein Doppelklick legt ihn auf die Sample-Ebene, und du kannst ihn auf eine Ebene oder nach FL ziehen. Presets
+  lädst du mit Doppelklick. Ein Rechtsklick bietet alle Aktionen: Favorit, Duplizieren, Umbenennen,
+  Kategorie, Export, Löschen, Importieren und „Im Finder/Explorer zeigen“. Die Suche durchsucht auch deine
+  eigenen Ordner.
+- **Pitch-Regler auf den Ebenen-Karten wirkt jetzt:** Spielt eine Ebene ein Sample, regelt er die Tonhöhe
+  des Samples in Halbtönen. Vorher stellte er den Synth ein, der dann gar nicht zu hören war.
+- **„Länge“ kürzt jetzt:** Bei Samples schneidet der Regler nach der eingestellten Zeit ab, mit kurzem
+  Ausblenden und ohne die Tonhöhe zu ändern. Ganz rechts steht „Voll“. Das Strecken bleibt im
+  Sample-Bereich erhalten.
+- **Neu: Fade-out wie in FL.** Oben rechts in der Wellenform jeder Ebene sitzt ein Dreieck. Ziehst du es
+  nach links, wird das Ende ausgeblendet, die Kurve ist zu sehen. Ein Doppelklick schaltet den Fade aus. Das
+  geht für Samples und für Synth-Ebenen und wird im Preset gespeichert. Der Griff zum Rausziehen als WAV sitzt
+  jetzt unten rechts.
+- **Fenster-Anhänger hängt jetzt oben im Programm** (links oder rechts) und schwingt dort mit, wenn du das
+  Fenster bewegst. Klicks gehen weiter durch ihn hindurch.
+- **Passt sich jedem Bildschirm an:** Das Fenster bleibt immer ganz auf dem Bildschirm, auf dem es gerade ist,
+  z. B. auf einem kleinen Laptop, nach dem Wechsel auf einen anderen Monitor oder einer geänderten Auflösung.
+  Die Oberfläche skaliert mit. Auch auf sehr kleinen Bildschirmen lässt sich das Fenster passend verkleinern.
+
 ## 2.0.61 – Fenster-Anhänger
 
 - **Neu: Fenster-Anhänger.** Ein Cartoon-Doublecup mit lila Füllung hängt an einer Kugelkette unten am

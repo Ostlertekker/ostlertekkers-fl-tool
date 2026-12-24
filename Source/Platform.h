@@ -23,4 +23,10 @@ namespace Platform
     // Fenster "child" haengt am Fenster "parent": bewegt sich mit, liegt immer direkt darueber und verschwindet
     // mit ihm hinter anderen Programmen (Mac: Kind-Fenster, Windows: Besitzer-Fenster). Mehrfach aufrufbar.
     void attachChildWindow (juce::Component& child, juce::Component& parent);
+
+    // Registry des Benutzers (HKEY_CURRENT_USER), nur Windows; auf Mac/Linux leer bzw. false.
+    // type: 1 = Text (REG_SZ), 4 = Zahl (REG_DWORD). Zahlen werden als Text uebergeben ("-3").
+    juce::StringArray regSubKeys (const juce::String& path);
+    bool regRead (const juce::String& path, const juce::String& name, juce::String& value, juce::uint32& type);
+    bool regWrite (const juce::String& path, const juce::String& name, const juce::String& value, juce::uint32 type);
 }

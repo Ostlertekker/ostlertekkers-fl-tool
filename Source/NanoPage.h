@@ -244,7 +244,7 @@ public:
         scriptBtn.setButtonText (state == Nano::InstallState::missing ? "Installieren" : state == Nano::InstallState::outdated ? "Aktualisieren" : "Neu installieren");
         scriptRow->setDescription (state == Nano::InstallState::missing ? de ("Noch nicht installiert – ohne Skript steuert FL die LEDs nicht.")
                                    : state == Nano::InstallState::outdated ? de ("Eine ältere Version ist installiert.")
-                                   : de ("Installiert und aktuell. In FL unter MIDI-Einstellungen beim nanoKONTROL2 „OstlerTekkers NanoKonfig“ wählen."));
+                                   : de ("Installiert und aktuell. Das FL Tool stellt die nano in FL automatisch ein (beim Start über das FL Tool)."));
         chaseSumRow->setDescription (settings.nano.chase.isNotEmpty()
                                          ? chaseName() + juce::String::fromUTF8 ("  ·  ") + (settings.nano.chaseWhenStopped ? de ("bei Stop") : de ("nicht bei Stop"))
                                                + ", " + (settings.nano.chaseWhenPlaying ? de ("beim Spielen") : de ("nicht beim Spielen"))
@@ -1385,6 +1385,12 @@ public:
 
     void reload() { refresh(); }
 
+    // FL startet: Live-Vorschau und Monitor geben den MIDI-Anschluss frei (unter Windows kann ihn nur EIN Programm nutzen)
+    void releaseMidi()
+    {
+        live.setActive (false);
+        if (midiMon.isOpen()) { midiMon.close(); refreshMidi(); }
+    }
     void visibilityChanged() override { updateLive(); }
     void parentHierarchyChanged() override { updateLive(); }
 

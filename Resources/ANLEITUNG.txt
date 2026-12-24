@@ -11,9 +11,10 @@ EINRICHTEN (2 Minuten)
 THEME IN FL EINSCHALTEN (einmalig)
 FL Studio: Options -> Theme settings -> OSTLERTEKKER-Theme anklicken -> Accept.
 
-NANOKONTROL2 EINSCHALTEN (einmalig)
-1. nano per USB anstecken, KORG KONTROL Editor schliessen.
-2. FL Studio: Options -> MIDI settings
+NANOKONTROL2
+Wird automatisch eingestellt: nano per USB anstecken, KORG KONTROL Editor schliessen und
+FL Studio ueber das FL Tool starten. Das Tool traegt die nano selbst in FLs MIDI-Einstellungen ein.
+Nur falls es doch einmal nicht klappt (FL Studio: Options -> MIDI settings):
    Input:  nanoKONTROL2 anklicken, "Enable" an,
            Controller type: "OstlerTekkers NanoKonfig", Port: 1
    Output: nanoKONTROL2 anklicken, Port: 1

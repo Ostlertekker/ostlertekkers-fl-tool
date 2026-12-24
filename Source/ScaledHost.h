@@ -48,6 +48,23 @@ struct ScaledHost : juce::Component
         return area.withSizeKeepingCentre (w, h);
     }
 
+    // Fenster (mit Rahmen/Titelleiste "frame") so verkleinern/verschieben, dass es ganz auf den Bildschirm passt.
+    // Nichts zu tun -> dieselben Grenzen zurueck. Fuer kleine Laptops, Bildschirmwechsel und Aufloesungsaenderungen.
+    static juce::Rectangle<int> fitInto (juce::Rectangle<int> b, juce::Rectangle<int> area, juce::BorderSize<int> frame = {})
+    {
+        if (area.isEmpty()) return b;
+        auto outer = frame.addedTo (b);
+        auto fitted = outer.withSize (juce::jmin (outer.getWidth(), area.getWidth()), juce::jmin (outer.getHeight(), area.getHeight()))
+                           .constrainedWithin (area);
+        return fitted == outer ? b : frame.subtractedFrom (fitted);
+    }
+    // kleinste Fenstergroesse: 900 x 600, auf kleineren Bildschirmen entsprechend weniger
+    static juce::Point<int> minimumFor (juce::Rectangle<int> area, juce::BorderSize<int> frame = {})
+    {
+        return { juce::jmax (400, juce::jmin (900, area.getWidth() - frame.getLeftAndRight())),
+                 juce::jmax (300, juce::jmin (600, area.getHeight() - frame.getTopAndBottom())) };
+    }
+
 private:
     juce::Component& content;
     float scale = 1.0f;

@@ -24,6 +24,7 @@
 #include "../../Source/NanoPage.h"
 #include "../../Source/ScaledHost.h"
 #include "LicenseFixtures.h"
+#include "../../Source/FLMidiSetup.h"
 
 struct VersionTests : juce::UnitTest
 {
@@ -156,10 +157,34 @@ struct WindowCharmTests : juce::UnitTest
         auto a = tr.update ({ 2500, 100 }, 1.0f / 60.0f);
         expect (a.getDistanceFromOrigin() == 0.0f, "Sprung = keine Beschleunigung");
 
-        beginTest ("Aufhaengepunkt links/rechts an der Unterkante");
+        beginTest ("Aufhaengepunkt links/rechts oben innen");
         juce::Rectangle<int> win (200, 100, 1180, 780);
-        expect (Charm::Window::anchorFor (win, 1) == juce::Point<int> (200 + Charm::Window::inset, 880));
-        expect (Charm::Window::anchorFor (win, 2) == juce::Point<int> (200 + 1180 - Charm::Window::inset, 880));
+        expect (Charm::Window::anchorFor (win, 1) == juce::Point<int> (200 + Charm::Window::inset, 100));
+        expect (Charm::Window::anchorFor (win, 2) == juce::Point<int> (200 + 1180 - Charm::Window::inset, 100));
+
+        beginTest ("Anhaenger haengt im Fenster oben, ueber dem Inhalt, Klicks gehen durch");
+        {
+            juce::Component owner, content;
+            owner.setSize (1180, 780);
+            owner.addAndMakeVisible (content); content.setBounds (owner.getLocalBounds());
+            int side = 2;
+            Charm::Window w (owner, [&side] { return side; });
+            expect (w.getParentComponent() == &owner, "Kind des Programmfensters, kein eigenes Fenster");
+            expect (! w.isOnDesktop());
+            owner.setVisible (true); w.assumeShowingForTest = true;
+            w.tickForTest (1.0f / 60.0f);
+            expect (w.isVisible(), "sichtbar");
+            expect (w.getBounds() == juce::Rectangle<int> (1180 - Charm::Window::inset - Charm::Window::W / 2, 0, Charm::Window::W, Charm::Window::H),
+                    "rechts oben: " + w.getBounds().toString());
+            expect (owner.getIndexOfChildComponent (&w) == owner.getNumChildComponents() - 1, "liegt ueber dem Inhalt");
+            bool selfClick = true, childClick = true; w.getInterceptsMouseClicks (selfClick, childClick);
+            expect (! selfClick && ! childClick, "Mausklicks gehen durch");
+            expect (owner.getComponentAt (1180 - Charm::Window::inset, 100) == &content, "Klick auf den Becher landet im Programm");
+            side = 1; w.tickForTest (1.0f / 60.0f);
+            expect (w.getX() == Charm::Window::inset - Charm::Window::W / 2 && w.getY() == 0, "links oben");
+            side = 0; w.tickForTest (1.0f / 60.0f);
+            expect (! w.isVisible(), "aus = unsichtbar");
+        }
 
         beginTest ("Zeichnung: Becher sichtbar, Hintergrund durchsichtig");
         juce::Image img (juce::Image::ARGB, Charm::Window::W, Charm::Window::H, true);
@@ -227,10 +252,11 @@ struct WindowCharmTests : juce::UnitTest
             g.drawText ("OstlerTekkers FL Tool", title, juce::Justification::centred);
             auto content = vwin.withTrimmedTop (22).withHeight (vwin.getHeight());
             if (shot.isValid()) g.drawImage (shot, content);
-            // Anhaenger wie im echten Fenster unter der Unterkante (in der Vorschau mit verkleinert)
-            auto bottomL = juce::Point<float> (aL.x * vs, content.getBottom()), bottomR = juce::Point<float> (aR.x * vs, content.getBottom());
-            Charm::draw (g, bottomL, phL.theta, phL.phi, vs * Charm::Window::scale);
-            Charm::draw (g, bottomR, phR.theta, phR.phi, vs * Charm::Window::scale);
+            // Anhaenger wie im echten Fenster: oben innen am Rand (in der Vorschau mit verkleinert)
+            auto bottomL = juce::Point<float> (aL.x * vs, content.getY() + 1), bottomR = juce::Point<float> (aR.x * vs, content.getY() + 1);
+            { juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (content.toNearestInt());
+              Charm::draw (g, bottomL, phL.theta, phL.phi, vs * Charm::Window::scale);
+              Charm::draw (g, bottomR, phR.theta, phR.phi, vs * Charm::Window::scale); }
             g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (15.0f);
             g.drawText ("Vorschau: links und rechts angehaengt (einstellbar: aus / links / rechts)", 20, ch - 34, cw - 40, 24, juce::Justification::centredLeft);
             auto out = dir.getChildFile ("f" + juce::String (f).paddedLeft ('0', 4) + ".png");
@@ -251,6 +277,148 @@ struct WindowCharmTests : juce::UnitTest
     }
 };
 static WindowCharmTests windowCharmTests;
+
+// nanoKONTROL2 in FL automatisch eintragen (Struktur wie in FLs reg.xml auf dem Mac nachgesehen)
+struct FLMidiSetupTests : juce::UnitTest
+{
+    FLMidiSetupTests() : juce::UnitTest ("FL-MIDI automatisch", "OTFL") {}
+    using MS = FLMidiSetup::MemoryStore;
+    static constexpr juce::uint32 SZ = FLMidiSetup::typeString, DW = FLMidiSetup::typeDword;
+    static juce::String in (const char* v) { return juce::String ("Software\\Image-Line\\FL Studio ") + v + "\\Devices\\MIDI input"; }
+    static juce::String out (const char* v) { return juce::String ("Software\\Image-Line\\FL Studio ") + v + "\\Devices\\MIDI output"; }
+    static void device (MS& m, const juce::String& p, juce::uint32 t, const char* port, const char* en, const char* type, const char* cc = "0")
+    {
+        m.write (p, "Type", type, t); m.write (p, "IDString", "-", SZ); m.write (p, "ConnectionCounter", cc, t);
+        m.write (p, "Port", port, t); m.write (p, "Enabled", en, t);
+    }
+    static juce::String val (MS& m, const juce::String& p, const char* n) { juce::String v; juce::uint32 t; return m.read (p, n, v, t) ? v : juce::String ("<fehlt>"); }
+    static juce::uint32 typ (MS& m, const juce::String& p, const char* n) { juce::String v; juce::uint32 t = 0; m.read (p, n, v, t); return t; }
+
+    void runTest() override
+    {
+        beginTest ("Windows mit KORG-Treiber: Generic -> NanoKonfig, gleicher Port am Ausgang");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\nanoKONTROL2 1 SLIDER/KNOB", DW, "-1", "0", "0", "3");
+            device (m, I + "\\Akai MPK", DW, "1", "1", "0", "5");                      // Port 1 schon belegt
+            m.write (O + "\\nanoKONTROL2 1 CTRL", "Port", "-1", DW); m.write (O + "\\nanoKONTROL2 1 CTRL", "Sync", "0", DW);
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig");
+            auto d = I + "\\nanoKONTROL2 1 SLIDER/KNOB";
+            expect (r.changed && r.inputs == 1 && r.outputs == 1);
+            expectEquals (val (m, d, "Enabled"), juce::String ("1"));
+            expectEquals (val (m, d, "Type"), juce::String ("-3"));
+            expectEquals (val (m, d, "ScriptFolder"), juce::String ("OstlerTekkers NanoKonfig"));
+            expectEquals (val (m, d, "LinkedOutName"), juce::String ("nanoKONTROL2 1 CTRL"));
+            expectEquals (val (m, d, "Port"), juce::String ("2"), "freier Port, nicht der vom Akai");
+            expectEquals (val (m, O + "\\nanoKONTROL2 1 CTRL", "Port"), juce::String ("2"), "Ausgang gleicher Port (LEDs)");
+            expect (typ (m, d, "Port") == DW && typ (m, d, "ScriptFolder") == SZ, "Datentypen von FL uebernommen");
+            auto again = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig");
+            expect (! again.changed, "zweiter Lauf aendert nichts");
+        }
+        beginTest ("Windows ohne Treiber: Ein- und Ausgang heissen gleich; alte Zuordnung (BeatSync) wird ersetzt");
+        {
+            MS m; auto I = in ("2025"), O = out ("2025");
+            device (m, I + "\\nanoKONTROL2", SZ, "5", "1", "-3", "9");
+            m.write (I + "\\nanoKONTROL2", "ScriptFolder", "nanoKONTROL2 BeatSync", SZ);
+            m.write (O + "\\nanoKONTROL2", "Port", "-1", SZ);
+            FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig");
+            expectEquals (val (m, I + "\\nanoKONTROL2", "ScriptFolder"), juce::String ("OstlerTekkers NanoKonfig"));
+            expectEquals (val (m, I + "\\nanoKONTROL2", "Port"), juce::String ("5"), "vorhandener freier Port bleibt");
+            expectEquals (val (m, O + "\\nanoKONTROL2", "Port"), juce::String ("5"));
+            expectEquals (val (m, I + "\\nanoKONTROL2", "LinkedOutName"), juce::String ("nanoKONTROL2"));
+        }
+        beginTest ("Mac-Struktur (SLIDER\\KNOB als zwei Ebenen) und Kopie #2 bleibt in Ruhe");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\nanoKONTROL2 SLIDER\\KNOB", SZ, "1", "1", "0", "140");
+            device (m, I + "\\nanoKONTROL2 SLIDER\\KNOB #2", SZ, "1", "1", "0", "0");
+            m.write (O + "\\nanoKONTROL2 CTRL", "Port", "1", SZ); m.write (O + "\\nanoKONTROL2 CTRL", "Sync", "1", SZ);
+            m.write (O + "\\nanoKONTROL2 CTRL #2", "Port", "1", SZ);
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig");
+            expectEquals (r.inputs, 1);
+            expectEquals (val (m, I + "\\nanoKONTROL2 SLIDER\\KNOB", "LinkedOutName"), juce::String ("nanoKONTROL2 CTRL"));
+            expectEquals (val (m, I + "\\nanoKONTROL2 SLIDER\\KNOB", "Type"), juce::String ("-3"));
+            expectEquals (val (m, I + "\\nanoKONTROL2 SLIDER\\KNOB #2", "Type"), juce::String ("0"), "nie verbundene Kopie unveraendert");
+        }
+        beginTest ("FL hat den nano noch nie gesehen: Eintrag wird angelegt, wenn er angeschlossen ist");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\Akai MPK", DW, "-1", "0", "0");
+            m.write (O + "\\Akai MPK", "Port", "-1", DW); m.write (O + "\\Akai MPK", "Sync", "0", DW);
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig", { "Akai MPK", "nanoKONTROL2" }, { "Akai MPK", "nanoKONTROL2" });
+            expectEquals (r.created, 2);
+            expectEquals (val (m, I + "\\nanoKONTROL2", "Enabled"), juce::String ("1"));
+            expectEquals (val (m, I + "\\nanoKONTROL2", "Port"), juce::String ("1"));
+            expectEquals (val (m, O + "\\nanoKONTROL2", "Port"), juce::String ("1"));
+            expect (typ (m, I + "\\nanoKONTROL2", "Port") == DW);
+        }
+        beginTest ("Keine FL-Einstellungen / kein Typ bekannt: nichts erfunden");
+        {
+            MS m;
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig", { "nanoKONTROL2" }, { "nanoKONTROL2" });
+            expect (! r.changed && r.versions == 0 && m.keys.empty());
+        }
+        beginTest ("reg.xml (Mac): lesen, setzen, schreiben, Sicherung");
+        {
+            auto dir = juce::File::createTempFile ("otfl-reg"); dir.createDirectory();
+            auto f = dir.getChildFile ("reg.xml");
+            f.replaceWithText (R"(<?xml version="1.0" encoding="utf-8"?>
+<XMLReg><Key Name="Key1"><Key Name="HKEY_CURRENT_USER"><Key Name="Software"><Key Name="Image-Line"><Key Name="FL Studio 26"><Key Name="Devices">
+<Key Name="MIDI input"><Key Name="nanoKONTROL2 SLIDER"><Key Name="KNOB"><Value Name="Type" Type="2">0</Value><Value Name="ConnectionCounter" Type="2">3</Value><Value Name="Port" Type="2">-1</Value><Value Name="Enabled" Type="2">0</Value></Key></Key></Key>
+<Key Name="MIDI output"><Key Name="nanoKONTROL2 CTRL"><Value Name="Port" Type="2">-1</Value><Value Name="Sync" Type="2">0</Value></Key></Key>
+</Key></Key></Key></Key></Key></Key></XMLReg>)");
+            auto r = FLMidiSetup::applyToXmlFile (f, "OstlerTekkers NanoKonfig", {}, {});
+            expect (r.changed && r.inputs == 1 && r.outputs == 1);
+            auto xml = juce::XmlDocument::parse (f);
+            expect (xml != nullptr, "Datei bleibt gueltiges XML");
+            FLMidiSetup::XmlStore st (std::move (xml));
+            juce::String v; juce::uint32 t;
+            auto p = juce::String ("Software\\Image-Line\\FL Studio 26\\Devices\\MIDI input\\nanoKONTROL2 SLIDER\\KNOB");
+            expect (st.read (p, "ScriptFolder", v, t) && v == "OstlerTekkers NanoKonfig" && t == 2);
+            expect (st.read (p, "Port", v, t) && v == "1");
+            expect (st.read (p, "LinkedOutName", v, t) && v == "nanoKONTROL2 CTRL");
+            expect (st.read ("Software\\Image-Line\\FL Studio 26\\Devices\\MIDI output\\nanoKONTROL2 CTRL", "Port", v, t) && v == "1");
+            expect (f.getSiblingFile ("reg.xml.fltool-backup").existsAsFile(), "Sicherung angelegt");
+            auto r2 = FLMidiSetup::applyToXmlFile (f, "OstlerTekkers NanoKonfig", {}, {});
+            expect (! r2.changed, "zweiter Lauf: nichts mehr zu tun");
+            dir.deleteRecursively();
+        }
+        if (auto real = juce::SystemStats::getEnvironmentVariable ("OTFL_REAL_REGXML", {}); real.isNotEmpty())
+        {
+            beginTest ("echte reg.xml (Kopie): schon richtig eingestellt -> keine Aenderung");
+            auto tmp = juce::File::createTempFile (".xml");
+            juce::File (real).copyFileTo (tmp);
+            auto snapshot = [&tmp]
+            {
+                FLMidiSetup::XmlStore st (juce::XmlDocument::parse (tmp));
+                juce::StringArray out;
+                const juce::String base26 = "Software\\Image-Line\\FL Studio 26\\Devices\\";
+                for (auto* dev : { "MIDI input\\nanoKONTROL2 SLIDER\\KNOB", "MIDI output\\nanoKONTROL2 CTRL" })
+                    for (auto* n : { "Type", "Port", "Enabled", "ScriptFolder", "LinkedOutName", "Sync" })
+                    { juce::String v; juce::uint32 t = 0; st.read (base26 + dev, n, v, t); out.add (juce::String (n) + "=" + v); }
+                return out.joinIntoString (",");
+            };
+            auto before = snapshot();
+            auto r = FLMidiSetup::applyToXmlFile (tmp, "OstlerTekkers NanoKonfig", {}, {});
+            logMessage ("  " + r.log.joinIntoString (" | "));
+            expect (r.inputs >= 1, "nano gefunden");
+            expectEquals (snapshot(), before, "funktionierende Einstellung (FL 26) bleibt unveraendert");
+            auto r2 = FLMidiSetup::applyToXmlFile (tmp, "OstlerTekkers NanoKonfig", {}, {});
+            expect (! r2.changed, "danach stabil");
+            tmp.deleteFile(); tmp.getSiblingFile (tmp.getFileName() + ".fltool-backup").deleteFile();
+        }
+        beginTest ("MIDIIN2-Zweitanschluss wird nicht angefasst");
+        {
+            MS m; auto I = in ("26");
+            device (m, I + "\\MIDIIN2 (nanoKONTROL2)", DW, "-1", "0", "0");
+            device (m, I + "\\nanoKONTROL2", DW, "-1", "0", "0");
+            FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig");
+            expectEquals (val (m, I + "\\MIDIIN2 (nanoKONTROL2)", "Enabled"), juce::String ("0"));
+            expectEquals (val (m, I + "\\nanoKONTROL2", "Enabled"), juce::String ("1"));
+        }
+    }
+};
+static FLMidiSetupTests flMidiSetupTests;
 
 struct SetupShareTests : juce::UnitTest
 {
@@ -1685,6 +1853,29 @@ struct BootNameTests : juce::UnitTest
             expectWithinAbsoluteError (ScaledHost::scaleFor (1920, 780), 1.0f, 0.001f);          // Hoehe begrenzt
             expectWithinAbsoluteError (ScaledHost::scaleFor (6000, 4000), ScaledHost::maxScale, 0.001f);
             expectWithinAbsoluteError (ScaledHost::scaleFor (600, 400), ScaledHost::minScale, 0.001f);
+            // jede Bildschirmgroesse: Fenster passt immer ganz drauf (Rahmen/Titelleiste mitgerechnet)
+            juce::BorderSize<int> frame (28, 0, 0, 0);
+            auto laptop = juce::Rectangle<int> (0, 25, 1366, 743);                       // kleiner Laptop mit Menueleiste
+            auto big = juce::Rectangle<int> (100, 100, 1600, 1000);
+            auto fit = ScaledHost::fitInto (big, laptop, frame);
+            expect (laptop.contains (frame.addedTo (fit)), "auf kleinen Bildschirm verkleinert: " + fit.toString());
+            auto inside = juce::Rectangle<int> (100, 100, 1000, 600);
+            expect (ScaledHost::fitInto (inside, laptop, frame) == inside, "passt schon: bleibt wie es ist");
+            auto offscreen = juce::Rectangle<int> (3000, 200, 1180, 700);                 // Monitor abgezogen
+            expect (laptop.contains (frame.addedTo (ScaledHost::fitInto (offscreen, laptop, frame))), "zurueck auf den Bildschirm");
+            auto tiny = juce::Rectangle<int> (0, 0, 1024, 560);
+            auto mn = ScaledHost::minimumFor (tiny, frame);
+            expect (mn.x <= 1024 && mn.y + 28 <= 560, "Mindestgroesse passt auch auf winzige Bildschirme");
+            expect (ScaledHost::minimumFor ({ 0, 0, 2560, 1440 }) == juce::Point<int> (900, 600));
+            for (auto [w, h] : { std::pair<int, int> { 1024, 560 }, { 1280, 720 }, { 1366, 740 }, { 1920, 1050 }, { 2560, 1400 }, { 3840, 2100 }, { 3440, 1400 } })
+            {
+                ScaledHost host (*new juce::Component());                                 // Inhalt bekommt immer mind. Entwurfsgroesse
+                host.setSize (w, h);
+                auto* c = host.getChildComponent (0);
+                expect (c->getWidth() >= 1180 * 0.99f || c->getHeight() >= 780 * 0.99f, juce::String (w) + "x" + juce::String (h));
+                expect (c->getWidth() * host.currentScale() <= w + 1 && c->getHeight() * host.currentScale() <= h + 1, "nichts abgeschnitten bei " + juce::String (w) + "x" + juce::String (h));
+                delete c;
+            }
             juce::Component inner;
             ScaledHost host (inner);
             for (auto [w, h] : { std::pair<int,int> { 1512, 945 }, { 2560, 1440 }, { 1920, 1080 }, { 1000, 640 } })

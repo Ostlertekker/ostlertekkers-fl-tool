@@ -4,3 +4,10 @@
 Platform::FLWindow Platform::findFL() { return {}; }
 bool Platform::makeOverlayWindow (juce::Component&) { return true; }
 void Platform::attachChildWindow (juce::Component&, juce::Component&) {}
+
+namespace Platform
+{
+    juce::StringArray regSubKeys (const juce::String&) { return {}; }
+    bool regRead (const juce::String&, const juce::String&, juce::String&, juce::uint32&) { return false; }
+    bool regWrite (const juce::String&, const juce::String&, const juce::String&, juce::uint32) { return false; }
+}

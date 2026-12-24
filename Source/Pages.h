@@ -113,7 +113,7 @@ public:
         charmBox.addItem (de ("Links"), 2);
         charmBox.addItem (de ("Aus"), 1);
         charmBox.setSelectedId (settings.charmSide + 1, juce::dontSendNotification);
-        lang.add (de ("Fenster-Anhänger"), de ("Cartoon-Becher, der unten am Fenster hängt und beim Verschieben mitschwingt."), &charmBox, 240);
+        lang.add (de ("Fenster-Anhänger"), de ("Cartoon-Becher, der oben im Programm hängt und beim Verschieben des Fensters mitschwingt."), &charmBox, 240);
         charmBox.onChange = [this]
         {
             settings.charmSide = juce::jlimit (0, 2, charmBox.getSelectedId() - 1);
@@ -731,6 +731,7 @@ public:
             nav[kickPage]->setTag (licenses.unlocked ("kickbuilder") ? juce::String() : juce::String ("PAID"));
         };
         kick.onStateChanged();
+        kickHost.onLayoutChanged = [this] { if (currentPage == kickPage) { resized(); repaint(); } };
         nav[korgPage]->setTag ("BETA", true);              // KORG Custom Lab: Beta, leuchtet sanft auf und ab
         show (0);
         setSize (1180, 780);
@@ -770,6 +771,7 @@ public:
     }
 
     void refresh() { start.refresh(); }
+    void releaseMidi() { nano.releaseMidi(); }
     // Pruefmodus (--audit-shots <ordner>): jede Seite als Bild, dazu der ganze Inhalt jeder Seite (gescrollt)
     int numPages() const { return (int) pages.size(); }
     void auditShot (int index, const juce::File& dir)
@@ -820,7 +822,9 @@ public:
     }
     // linke Leiste ausgeblendet? (Kick Builder)
     bool sidebarHidden() const { return sidebarCollapsed && currentPage == kickPage; }
-    int sideW() const { return sidebarHidden() ? railWidth : sidebarWidth; }
+    // im Kick Builder ersetzt die Bibliothek das Menue in der linken Leiste
+    juce::Component* browserForSidebar() { return sidebarHidden() ? kickHost.sideBrowser() : nullptr; }
+    int sideW() { return sidebarHidden() ? (kickHost.sideBrowser() != nullptr ? browserWidth : railWidth) : sidebarWidth; }
 
     void paint (juce::Graphics& g) override
     {
@@ -828,7 +832,7 @@ public:
         if (sidebarHidden())
         {
             g.setColour (juce::Colours::white.withAlpha (0.08f));
-            g.fillRect (railWidth - 1, 0, 1, getHeight());
+            g.fillRect (sideW() - 1, 0, 1, getHeight());
             return;
         }
         auto side = getLocalBounds().removeFromLeft (sidebarWidth);
@@ -861,10 +865,21 @@ public:
         for (auto* b : nav) b->setVisible (! hidden);
         for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen }) c->setVisible (! hidden);
         menuBtn.setVisible (hidden);
+        auto* browser = kickHost.sideBrowser();
+        if (browser != nullptr && browser->getParentComponent() != this) addChildComponent (browser);
+        if (browser != nullptr) browser->setVisible (hidden);
         if (hidden)
         {
-            r.removeFromLeft (railWidth);
-            menuBtn.setBounds (6, 10, railWidth - 12, railWidth - 12);
+            r.removeFromLeft (sideW());
+            if (browser != nullptr)
+            {
+                browser->setBounds (0, 0, browserWidth, getHeight());
+               #if OTFL_KICKPRO
+                if (auto* sb = dynamic_cast<KickPro::SideBrowser*> (browser)) sb->setLeftReserve (railWidth - 6);
+               #endif
+            }
+            menuBtn.setBounds (6, 6, railWidth - 12, railWidth - 12);
+            menuBtn.toFront (false);
             for (auto* p : pages) p->setBounds (r);
             return;
         }
@@ -1072,7 +1087,7 @@ private:
             installWhenReady = false;
     }
 
-    static constexpr int sidebarWidth = 210, railWidth = 44;
+    static constexpr int sidebarWidth = 210, railWidth = 44, browserWidth = 250;
     int currentPage = 0;
     bool sidebarCollapsed = false;
     // Menue-Knopf in der schmalen Leiste (Kick Builder im Vollbild): Vollbild aus, linke Leiste wieder da

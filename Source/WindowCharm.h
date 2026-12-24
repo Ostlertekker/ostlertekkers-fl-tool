@@ -195,11 +195,13 @@ namespace Charm
     }
 
     // ---------------------------------------------------------------- Fenster
-    // Haengt unten am Fenster "owner". side: 0 aus, 1 links, 2 rechts (wird laufend aus getSide() gelesen).
+    // Haengt oben im Fenster "owner" (innen). side: 0 aus, 1 links, 2 rechts (wird laufend aus getSide() gelesen).
+    // Anhaenger INNERHALB des Programmfensters: haengt oben am Rand (links oder rechts) und schwingt,
+    // wenn das Fenster bewegt wird. Eigene Kind-Komponente ganz oben, laesst alle Mausklicks durch.
     class Window : public juce::Component, private juce::Timer
     {
     public:
-        static constexpr int W = 320, H = 240, pivotY = 6, inset = 90;
+        static constexpr int W = 320, H = 240, pivotY = 0, inset = 90;
         static constexpr float scale = 1.25f;                            // Groesse des Anhaengers
 
         Window (juce::Component& ownerWindow, std::function<int()> side) : owner (ownerWindow), getSide (std::move (side))
@@ -208,29 +210,32 @@ namespace Charm
             setInterceptsMouseClicks (false, false);
             setWantsKeyboardFocus (false);
             setSize (W, H);
+            owner.addChildComponent (this);
             startTimerHz (30);
         }
-        ~Window() override { stopTimer(); if (isOnDesktop()) removeFromDesktop(); }
+        ~Window() override { stopTimer(); if (auto* p = getParentComponent()) p->removeChildComponent (this); }
 
         void paint (juce::Graphics& g) override
         {
-            draw (g, { (float) W * 0.5f, (float) pivotY }, phys.theta, phys.phi, scale);
+            draw (g, { (float) W * 0.5f, (float) pivotY + 1.0f }, phys.theta, phys.phi, scale);
         }
 
-        // Aufhaengepunkt in Bildschirm-Koordinaten (Unterkante des Fensters)
-        static juce::Point<int> anchorFor (juce::Rectangle<int> ownerBounds, int side)
+        // Aufhaengepunkt im Fenster (oberer Rand innen), in Fenster-Koordinaten
+        static juce::Point<int> anchorFor (juce::Rectangle<int> ownerLocal, int side)
         {
-            int x = side == 1 ? ownerBounds.getX() + inset : ownerBounds.getRight() - inset;
-            return { x, ownerBounds.getBottom() };
+            int x = side == 1 ? ownerLocal.getX() + inset : ownerLocal.getRight() - inset;
+            return { x, ownerLocal.getY() };
         }
         Physics phys;                                    // fuer Tests sichtbar
         void tickForTest (float dt) { tick (dt); }
+        bool assumeShowingForTest = false;                // Tests ohne echtes Fenster
 
     private:
         bool ownerVisible() const
         {
+            if (assumeShowingForTest) return true;
             auto* dw = dynamic_cast<const juce::DocumentWindow*> (&owner);
-            return owner.isOnDesktop() && owner.isVisible() && ! (dw != nullptr && (dw->isMinimised() || dw->isFullScreen()));
+            return owner.isShowing() && ! (dw != nullptr && dw->isMinimised());
         }
 
         void timerCallback() override { tick (juce::jlimit (0.005f, 0.1f, (float) getTimerInterval() / 1000.0f)); }
@@ -238,26 +243,22 @@ namespace Charm
         void tick (float dt)
         {
             int side = getSide ? getSide() : 0;
-            if (side == 0 || ! ownerVisible())
+            if (side == 0 || ! ownerVisible() || owner.getWidth() < inset * 2 + 40)
             {
                 if (isVisible()) setVisible (false);
                 tracker.has = false; phys.reset();
                 if (getTimerInterval() < 100) startTimer (250);          // ruhend: selten nachsehen
                 return;
             }
-            auto anchor = anchorFor (owner.getScreenBounds(), side);
-            if (! isOnDesktop())
-                addToDesktop (juce::ComponentPeer::windowIgnoresMouseClicks
-                             #if ! JUCE_MAC
-                              | juce::ComponentPeer::windowIsTemporary       // Windows/Linux: nicht in Taskleiste/Alt-Tab
-                             #endif
-                              );
-            auto a = tracker.update (anchor.toFloat(), dt);
+            auto local = anchorFor (owner.getLocalBounds(), side);
+            // Bewegung des Fensters auf dem Bildschirm treibt das Pendel an
+            auto screenAnchor = owner.getScreenPosition() + local;
+            auto a = tracker.update (screenAnchor.toFloat(), dt);
             phys.step (a.x, a.y, dt);
-            juce::Rectangle<int> b (anchor.x - W / 2, anchor.y - pivotY, W, H);
-            if (getScreenBounds() != b) setBounds (b);
-            if (! isVisible()) { setVisible (true); Platform::attachChildWindow (*this, owner); }
-            Platform::attachChildWindow (*this, owner);                 // wieder anhaengen (z. B. nach Minimieren)
+            juce::Rectangle<int> b (local.x - W / 2, local.y - pivotY, W, H);
+            if (getBounds() != b) setBounds (b);
+            if (owner.getIndexOfChildComponent (this) != owner.getNumChildComponents() - 1) toFront (false);   // immer ueber dem Inhalt
+            if (! isVisible()) setVisible (true);
             bool moving = ! phys.resting() || a.getDistanceFromOrigin() > 1.0f;
             if (moving || std::abs (phys.theta - drawnTheta) > 0.0005f || std::abs (phys.phi - drawnPhi) > 0.0005f)
             {

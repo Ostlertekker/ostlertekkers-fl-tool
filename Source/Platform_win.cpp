@@ -96,3 +96,63 @@ void Platform::attachChildWindow (juce::Component& child, juce::Component& paren
     if ((HWND) GetWindowLongPtrW (c, GWLP_HWNDPARENT) != p)
         SetWindowLongPtrW (c, GWLP_HWNDPARENT, (LONG_PTR) p);
 }
+
+namespace Platform
+{
+    juce::StringArray regSubKeys (const juce::String& path)
+    {
+        juce::StringArray out;
+        HKEY k = nullptr;
+        if (RegOpenKeyExW (HKEY_CURRENT_USER, path.toWideCharPointer(), 0, KEY_READ, &k) != ERROR_SUCCESS) return out;
+        for (DWORD i = 0;; ++i)
+        {
+            wchar_t name[512]; DWORD len = 512;
+            if (RegEnumKeyExW (k, i, name, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            out.add (juce::String (name, (size_t) len));
+        }
+        RegCloseKey (k);
+        return out;
+    }
+
+    bool regRead (const juce::String& path, const juce::String& name, juce::String& value, juce::uint32& type)
+    {
+        HKEY k = nullptr;
+        if (RegOpenKeyExW (HKEY_CURRENT_USER, path.toWideCharPointer(), 0, KEY_READ, &k) != ERROR_SUCCESS) return false;
+        DWORD t = 0, size = 0;
+        bool ok = RegQueryValueExW (k, name.toWideCharPointer(), nullptr, &t, nullptr, &size) == ERROR_SUCCESS;
+        if (ok)
+        {
+            juce::HeapBlock<BYTE> buf (size + 4, true);
+            ok = RegQueryValueExW (k, name.toWideCharPointer(), nullptr, &t, buf, &size) == ERROR_SUCCESS;
+            if (ok)
+            {
+                type = (juce::uint32) t;
+                if (t == REG_DWORD && size >= 4) value = juce::String ((int) *reinterpret_cast<DWORD*> (buf.get()));
+                else if (t == REG_SZ || t == REG_EXPAND_SZ) value = juce::String (reinterpret_cast<const wchar_t*> (buf.get()));
+                else value = {};
+            }
+        }
+        RegCloseKey (k);
+        return ok;
+    }
+
+    bool regWrite (const juce::String& path, const juce::String& name, const juce::String& value, juce::uint32 type)
+    {
+        HKEY k = nullptr;
+        if (RegCreateKeyExW (HKEY_CURRENT_USER, path.toWideCharPointer(), 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
+        LONG res;
+        if (type == REG_DWORD)
+        {
+            DWORD d = (DWORD) value.getIntValue();
+            res = RegSetValueExW (k, name.toWideCharPointer(), 0, REG_DWORD, reinterpret_cast<const BYTE*> (&d), sizeof (d));
+        }
+        else
+        {
+            auto w = value.toWideCharPointer();
+            res = RegSetValueExW (k, name.toWideCharPointer(), 0, type == REG_EXPAND_SZ ? REG_EXPAND_SZ : REG_SZ,
+                                  reinterpret_cast<const BYTE*> (w), (DWORD) ((wcslen (w) + 1) * sizeof (wchar_t)));
+        }
+        RegCloseKey (k);
+        return res == ERROR_SUCCESS;
+    }
+}
