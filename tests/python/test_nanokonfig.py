@@ -30,6 +30,25 @@ class NanoKonfigTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(getattr(self, "dir", ""), ignore_errors=True)
 
+    def test_two_nanos_same_show(self):
+        """Zwei nanoKONTROL2 = zwei Skript-Instanzen: gleiche Effekt-Reihenfolge der Lichtshow (Gaming)"""
+        import time
+        a = self.load(None)
+        time.sleep(0.05)                       # zweites Geraet startet etwas spaeter
+        b = self.load(None)
+        self.assertIsNot(a, b)
+        seqs = []
+        for m in (a, b):
+            m.ShowDice.reset()
+            g = m.Gaming()
+            names = []
+            for _ in range(12):
+                g.next_effect()
+                names.append(type(g.effect).__name__)
+            seqs.append(names)
+        self.assertEqual(seqs[0], seqs[1])
+        self.assertGreater(len(set(seqs[0])), 2, "trotzdem abwechslungsreich")
+
     def test_studio_matches_reference(self):
         """Lichtstudio: Skript rechnet exakt wie die Referenz (gegen die auch das FL Tool geprueft wird)"""
         import json

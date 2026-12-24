@@ -443,6 +443,21 @@ class Dice:
         return (cls.value >> 12) % count
 
 
+class ShowDice:
+    """Waehlt die Effekte der Lichtshow. Fester Startwert: Mit zwei (oder mehr) angeschlossenen
+    nanoKONTROL2 laeuft auf jedem Geraet dieselbe Effekt-Reihenfolge im selben Takt."""
+    value = 20261224
+
+    @classmethod
+    def reset(cls):
+        cls.value = 20261224
+
+    @classmethod
+    def roll(cls, count):
+        cls.value = (cls.value * 1103515245 + 12345) & 0x7FFFFFFF
+        return (cls.value >> 12) % count
+
+
 def clamp(x):
     return 0.0 if x < 0.0 else 1.0 if x > 1.0 else x
 
@@ -613,7 +628,7 @@ class Gaming:
 
     def next_effect(self):
         others = [e for e in self.effects if not isinstance(self.effect, e)]
-        self.effect = others[Dice.roll(len(others))]()
+        self.effect = others[ShowDice.roll(len(others))]()
         self.age = 0.0
         self.length = EYE_SECONDS if isinstance(self.effect, Eye) else GAMING_BEATS
 
@@ -1680,6 +1695,7 @@ def update_buttons():
 
 def OnInit():
     global refresh_at, look_up_at, intro
+    ShowDice.reset()
     engine.reset()
     setup.start()
     if not INTRO:

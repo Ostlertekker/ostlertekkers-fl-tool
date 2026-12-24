@@ -110,8 +110,21 @@ namespace FLMidiSetup
             juce::uint32 tp = 0;
             const bool typesKnown = ! inSamples.empty() && typeFor (s, inSamples.front(), "Port", inSamples, tp)
                                  && typeFor (s, inSamples.front(), "Enabled", inSamples, tp) && typeFor (s, inSamples.front(), "Type", inSamples, tp);
-            for (auto& n : connectedIns)
-                if (isNano (n) && ! n.containsIgnoreCase ("CTRL") && ! hasName (ins, n) && typesKnown)
+            // mehrere gleiche Geraete: FL nennt das zweite "<Name> #2", das dritte "#3" ...
+            auto withCopies = [] (const juce::StringArray& names, bool inputs)
+            {
+                juce::StringArray result; std::map<juce::String, int> count;
+                for (auto& n : names)
+                {
+                    if (! isNano (n) || (inputs && n.containsIgnoreCase ("CTRL"))) continue;
+                    int k = ++count[n];
+                    result.add (k == 1 ? n : n + " #" + juce::String (k));
+                }
+                return result;
+            };
+            const auto nanoInNames = withCopies (connectedIns, true), nanoOutNames = withCopies (connectedOuts, false);
+            for (auto& n : nanoInNames)
+                if (! hasName (ins, n) && typesKnown)
                 {
                     auto key = s.slashNests() ? n.replace ("/", "\\") : n;
                     juce::uint32 t = 0;
@@ -125,8 +138,8 @@ namespace FLMidiSetup
                     }
                 }
             if (! outSamples.empty())
-                for (auto& n : connectedOuts)
-                    if (isNano (n) && ! hasName (outs, n))
+                for (auto& n : nanoOutNames)
+                    if (! hasName (outs, n))
                     {
                         juce::uint32 t = 0;
                         auto key = s.slashNests() ? n.replace ("/", "\\") : n;
@@ -158,7 +171,8 @@ namespace FLMidiSetup
                 juce::String cc; juce::uint32 t;
                 const bool copy = copySuffix (d.name).isNotEmpty();
                 const bool wasConnected = s.read (inPath + "\\" + d.key, "ConnectionCounter", cc, t) && cc.getIntValue() > 0;
-                if (! copy || wasConnected) nanoIns.push_back (d);
+                const bool connectedNow = nanoInNames.contains (d.name);        // z. B. zweite nano gerade angesteckt
+                if (! copy || wasConnected || connectedNow) nanoIns.push_back (d);
             }
 
             for (auto& d : nanoIns)

@@ -407,6 +407,36 @@ struct FLMidiSetupTests : juce::UnitTest
             expect (! r2.changed, "danach stabil");
             tmp.deleteFile(); tmp.getSiblingFile (tmp.getFileName() + ".fltool-backup").deleteFile();
         }
+        beginTest ("Zwei nanoKONTROL2: beide bekommen das Skript, eigene Ports, jeweils eigener Ausgang");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\nanoKONTROL2 1 SLIDER/KNOB", DW, "1", "1", "-3", "4");
+            device (m, I + "\\nanoKONTROL2 1 SLIDER/KNOB #2", DW, "1", "1", "0", "2");   // zweite nano, war schon dran
+            device (m, I + "\\Akai MPK", DW, "2", "1", "0", "5");
+            m.write (O + "\\nanoKONTROL2 1 CTRL", "Port", "1", DW); m.write (O + "\\nanoKONTROL2 1 CTRL", "Sync", "1", DW);
+            m.write (O + "\\nanoKONTROL2 1 CTRL #2", "Port", "-1", DW);
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig");
+            expectEquals (r.inputs, 2);
+            auto a1 = I + "\\nanoKONTROL2 1 SLIDER/KNOB", a2 = I + "\\nanoKONTROL2 1 SLIDER/KNOB #2";
+            expectEquals (val (m, a2, "Type"), juce::String ("-3"), "zweite nano: Skript");
+            expectEquals (val (m, a2, "LinkedOutName"), juce::String ("nanoKONTROL2 1 CTRL #2"), "zweite nano: eigener Ausgang");
+            expect (val (m, a1, "Port") != val (m, a2, "Port"), "verschiedene Ports");
+            expect (val (m, a2, "Port") != "2", "nicht der Port vom Akai");
+            expectEquals (val (m, O + "\\nanoKONTROL2 1 CTRL #2", "Port"), val (m, a2, "Port"), "Ausgang #2 = Port der zweiten nano");
+            expectEquals (val (m, O + "\\nanoKONTROL2 1 CTRL", "Port"), val (m, a1, "Port"));
+            expect (! FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig").changed, "stabil");
+        }
+        beginTest ("Zwei nanos gleichzeitig neu angesteckt (gleicher Name): FL-Name '#2' wird angelegt");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\Akai MPK", DW, "-1", "0", "0");
+            m.write (O + "\\Akai MPK", "Port", "-1", DW); m.write (O + "\\Akai MPK", "Sync", "0", DW);
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig", { "nanoKONTROL2", "nanoKONTROL2" }, { "nanoKONTROL2", "nanoKONTROL2" });
+            expectEquals (r.inputs, 2);
+            expectEquals (val (m, I + "\\nanoKONTROL2 #2", "ScriptFolder"), juce::String ("OstlerTekkers NanoKonfig"));
+            expectEquals (val (m, I + "\\nanoKONTROL2 #2", "LinkedOutName"), juce::String ("nanoKONTROL2 #2"));
+            expect (val (m, I + "\\nanoKONTROL2", "Port") != val (m, I + "\\nanoKONTROL2 #2", "Port"));
+        }
         beginTest ("MIDIIN2-Zweitanschluss wird nicht angefasst");
         {
             MS m; auto I = in ("26");

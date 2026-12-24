@@ -92,7 +92,11 @@ private:
         return out;
     }
 
-    void sendScene (int deviceChannel)
+    void sendScene (int deviceChannel) { sendScene (deviceChannel, *output); }
+    // weitere angeschlossene nanos (zweites, drittes Geraet): gleiche Einstellung auf allen Kanaelen, gleiche LEDs
+    void configureExtras() { for (auto& x : extras) for (int ch = 0; ch < 16; ++ch) sendScene (ch, *x); }
+    void sendLed (const juce::MidiMessage& m) { output->sendMessageNow (m); for (auto& x : extras) x->sendMessageNow (m); }
+    void sendScene (int deviceChannel, juce::MidiOutput& out)
     {
         juce::MemoryBlock msg;
         const juce::uint8 head[] = { 0xF0, 0x42, (juce::uint8) (0x40 | (deviceChannel & 15)), 0x00, 0x01, 0x13, 0x00,
@@ -101,7 +105,7 @@ private:
         msg.append (sceneData().getData(), sceneData().getSize());
         const juce::uint8 end = 0xF7;
         msg.append (&end, 1);
-        output->sendMessageNow (juce::MidiMessage (msg.getData(), (int) msg.getSize()));
+        out.sendMessageNow (juce::MidiMessage (msg.getData(), (int) msg.getSize()));
     }
 
     // ---------- Verbindung
@@ -118,6 +122,10 @@ private:
         if (outId.isEmpty()) { setStatus (Status::notFound); return; }
         output = juce::MidiOutput::openDevice (outId);
         if (output == nullptr) { setStatus (Status::notFound); return; }
+        extras.clear();
+        for (auto& d : juce::MidiOutput::getAvailableDevices())
+            if (d.identifier != outId && d.name.containsIgnoreCase ("nanoKONTROL2"))
+                if (auto o = juce::MidiOutput::openDevice (d.identifier)) extras.push_back (std::move (o));
 
         auto inId = findDevice (juce::MidiInput::getAvailableDevices());
         if (inId.isNotEmpty())
@@ -146,9 +154,10 @@ private:
         pwm.stopTimer();
         const juce::ScopedLock sl (outputLock);
         if (output != nullptr && status == Status::connected)
-            for (int i = 0; i < 30; ++i) output->sendMessageNow (ledMessage (i, false));    // alles aus
+            for (int i = 0; i < 30; ++i) sendLed (ledMessage (i, false));    // alles aus (alle nanos)
         if (input != nullptr) input->stop();
         input.reset();
+        extras.clear();
         output.reset();
         configured = false;
     }
@@ -174,6 +183,7 @@ private:
     {
         if (output == nullptr || configured) return;
         sendScene (channel);
+        configureExtras();
         configured = true;
         sent.fill (-1);
         setStatus (Status::connected);
@@ -211,6 +221,7 @@ private:
                 else
                 {
                     for (int ch = 0; ch < 16; ++ch) sendScene (ch);
+                    configureExtras();
                     configured = true;
                     sent.fill (-1);
                     pwmSent.fill (-1);
@@ -254,7 +265,7 @@ private:
             int v = on ? 1 : 0;
             if (pwmSent[(size_t) i] != v)
             {
-                output->sendMessageNow (ledMessage (i, on));
+                sendLed (ledMessage (i, on));
                 pwmSent[(size_t) i] = v;
             }
         }
@@ -270,6 +281,7 @@ private:
     bool active = false, configured = false;
     Status status = Status::off;
     std::unique_ptr<juce::MidiOutput> output;
+    std::vector<std::unique_ptr<juce::MidiOutput>> extras;     // zweite, dritte ... nano bekommen dieselben LEDs
     std::unique_ptr<juce::MidiInput> input;
     std::array<int, 30> sent {};
     std::array<int, 30> pwmSent {};

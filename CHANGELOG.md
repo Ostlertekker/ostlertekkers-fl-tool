@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.63 – Zwei nanoKONTROL2 gleichzeitig
+
+- **Zwei (oder mehr) nanoKONTROL2:** Das FL Tool trägt jede angeschlossene nano in FL ein. Jede bekommt das
+  Skript „OstlerTekkers NanoKonfig“, einen eigenen Port und ihren eigenen Ausgang (FL nennt die zweite
+  „… #2“). Damit laufen Lichtshow, Beat-Sync, Blinken und die Tasten auf allen nanos.
+- **Gleiche Lichtshow auf allen nanos:** Die Effekte der Lichtshow kommen auf jeder nano in derselben
+  Reihenfolge und im selben Takt.
+- **Live-Vorschau im Tool** (wenn FL nicht läuft) leuchtet jetzt auf allen angeschlossenen nanos.
+
 ## 2.0.62 – Bibliothek in der Leiste, Fade-out, nanoKONTROL2 ohne Einstellen
 
 - **nanoKONTROL2 ohne Einstellen (Windows und Mac):** Das FL Tool trägt die nano beim Start und vor jedem
