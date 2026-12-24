@@ -277,7 +277,11 @@ open "$APP"
         juce::DynamicObject::Ptr o = new juce::DynamicObject();
         o->setProperty ("kind", "update");
         o->setProperty ("version", version);
-        o->setProperty ("os", JUCE_WINDOWS ? "windows" : "mac");
+       #if JUCE_WINDOWS
+        o->setProperty ("os", "windows");
+       #else
+        o->setProperty ("os", "mac");
+       #endif
         auto body = juce::JSON::toString (juce::var (o.get()), true);
         auto in = juce::URL (endpoint).withPOSTData (body).createInputStream (
             juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
