@@ -49,6 +49,42 @@ class NanoKonfigTests(unittest.TestCase):
         self.assertEqual(seqs[0], seqs[1])
         self.assertGreater(len(set(seqs[0])), 2, "trotzdem abwechslungsreich")
 
+    def test_two_nanos_share_links(self):
+        """Zwei nanos auf Port 1 und 2: Verknuepfungen der einen gelten auch auf der anderen"""
+        import channels, device, general, midi
+        old = (device.getPortNumber, device.findEventID)
+        old_rec = getattr(general, "processRECEvent", None)
+        try:
+            for cfg_ports, shared in (("1,2", True), (None, False), ("1,3", False)):
+                m = self.load([("PORTS", cfg_ports)] if cfg_ports else [("CHASE", "TEXT")])
+                import channels
+                fader, snare = m.FADER_CC[0], m.SOLO_CC[6]
+                ch = m.GROUP_CH - 1
+                mute = (1 << 16) | midi.REC_Chan_Mute
+                links = {(1, ch, fader): 777, (1, ch, snare): mute, (7, ch, m.FADER_CC[1]): 999}   # Port 7 = fremder Controller
+                midi.EncodeRemoteControlID = lambda p, c, cc: (p, c, cc)
+                device.findEventID = lambda code, f: links.get(code, 0xFFFFFFFF)
+                device.getPortNumber = lambda: 2                     # dieses Skript laeuft auf der zweiten nano
+                calls = []
+                general.processRECEvent = lambda e, v, f: calls.append((e, v))
+                m.OnInit()
+                def move(cc, value):
+                    ev = E(0xB0 | ch, cc, value); ev.pmeFlags = midi.PME_System_Safe
+                    m.OnMidiMsg(ev)
+                move(fader, 127)
+                self.assertEqual(calls, [(777, midi.FromMIDI_Max)] if shared else [], "Fader 1, PORTS=%s" % cfg_ports)
+                self.assertEqual(m.linked_event(ch, snare), mute if shared else None, "LED-Taste folgt derselben Verknuepfung")
+                del calls[:]
+                move(m.FADER_CC[1], 64)
+                self.assertEqual(calls, [], "Verknuepfungen fremder Controller bleiben unberuehrt")
+                links[(2, ch, fader)] = 555                          # eigene Verknuepfung auf Port 2 geht vor (macht FL selbst)
+                self.assertEqual(m.linked_event(ch, fader), 555)
+                move(fader, 10)
+                self.assertEqual(calls, [])
+        finally:
+            device.getPortNumber, device.findEventID = old
+            if old_rec is not None: general.processRECEvent = old_rec
+
     def test_studio_matches_reference(self):
         """Lichtstudio: Skript rechnet exakt wie die Referenz (gegen die auch das FL Tool geprueft wird)"""
         import json

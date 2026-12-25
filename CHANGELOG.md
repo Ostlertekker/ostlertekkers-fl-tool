@@ -2,6 +2,22 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.67 – Zwei nanoKONTROL2 mit denselben Funktionen, Partikel-Effekte entfernt
+
+- **Zwei nanos tun dasselbe:** FL merkt sich bei „Link to controller“ immer den Port. Was auf der ersten nano
+  verknüpft war, ging auf der zweiten (anderer Port) deshalb nicht, und auch das Blinken im Beat fehlte dort.
+  Jetzt gelten die Verknüpfungen für alle nanos, obwohl jede in FL ihren eigenen Port hat. Einmal verknüpfen
+  reicht. Ist ein Regler auf der zweiten nano eigens verknüpft, gilt dort weiter die eigene Verknüpfung.
+  Verknüpfungen anderer Controller bleiben unberührt.
+- **Windows:** Zwei gleiche nanos werden jetzt richtig eingetragen (vorher bekam die zweite einen Gerätenamen,
+  den FL nicht kennt).
+- **LEDs:** Findet das Tool für die zweite nano keinen eigenen Ausgang, nimmt es der ersten ihren nicht mehr weg.
+
+- **Partikel-Effekte am Fenster-Anhänger wieder entfernt.** Der Anhänger (Becher oder eigenes Bild) bleibt.
+- **Download-Server:** Lehnt GitHub eine Abfrage ab (Abfragelimit oder ungültiger Schlüssel), liefern die
+  Discord-Links trotzdem die neueste Datei, statt mit Fehler 500 abzubrechen. Das Einrichtungsskript prüft den
+  GitHub-Schlüssel vor dem Speichern.
+
 ## 2.0.66 – Partikel-Effekte am Fenster-Anhänger
 
 - **Neue Effekte beim Bewegen des Fensters:** Blut, Lean, Funken, Glut, Konfetti, Rauch, Blitze und Glitzer

@@ -195,9 +195,14 @@ namespace Nano
             return l;
         }
 
-        juce::String cfgText() const
+        juce::String cfgText (const std::vector<int>& ports = {}) const
         {
             auto l = lines();
+            if (ports.size() > 1)                       // mehrere nanos: Verknuepfungen gelten fuer alle
+            {
+                juce::StringArray p; for (int x : ports) p.add (juce::String (x));
+                l.add ("PORTS=" + p.joinIntoString (","));
+            }
             return "# Geschrieben von OstlerTekkers FL Tool. Nicht von Hand aendern.\n"
                    + l.joinIntoString ("\n") + "\nSIGNATUR=" + signature (l) + "\n";
         }
@@ -357,9 +362,10 @@ namespace Nano
     {
         bool ok = false;
         auto dirs = scriptFolders();
+        const auto text = s.cfgText (FLMidiSetup::nanoPortsNow (scriptFolder().getFileName()));
         for (int i = 0; i < dirs.size(); ++i)
         {
-            bool done = dirs[i].isDirectory() && dirs[i].getChildFile (cfgName).replaceWithText (s.cfgText(), false, false, "\n");
+            bool done = dirs[i].isDirectory() && dirs[i].getChildFile (cfgName).replaceWithText (text, false, false, "\n");
             if (i == 0) ok = done;
         }
         return ok;

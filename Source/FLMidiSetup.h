@@ -114,8 +114,12 @@ namespace FLMidiSetup
             auto withCopies = [] (const juce::StringArray& names, bool inputs)
             {
                 juce::StringArray result; std::map<juce::String, int> count;
-                for (auto& n : names)
+                for (auto n : names)
                 {
+                    // JUCE haengt unter Windows an gleiche Namen "-2", "-3" an; FL kennt den echten Namen und "#2"
+                    const auto dash = n.lastIndexOfChar ('-');
+                    if (dash > 0 && n.substring (dash + 1).isNotEmpty() && n.substring (dash + 1).containsOnly ("0123456789") && names.contains (n.substring (0, dash)))
+                        n = n.substring (0, dash);
                     if (! isNano (n) || (inputs && n.containsIgnoreCase ("CTRL"))) continue;
                     int k = ++count[n];
                     result.add (k == 1 ? n : n + " #" + juce::String (k));
@@ -175,6 +179,7 @@ namespace FLMidiSetup
                 if (! copy || wasConnected || connectedNow) nanoIns.push_back (d);
             }
 
+            std::set<juce::String> usedOuts;                    // jeder Ausgang gehoert genau einer nano
             for (auto& d : nanoIns)
             {
                 const auto path = inPath + "\\" + d.key;
@@ -185,13 +190,14 @@ namespace FLMidiSetup
                 // passender Ausgang: gleicher Name, sonst "SLIDER/KNOB" -> "CTRL", sonst der einzige nano-Ausgang
                 juce::String outName;
                 auto findOut = [&outs] (const juce::String& n) -> const Device* { for (auto& o : outs) if (o.name.equalsIgnoreCase (n)) return &o; return nullptr; };
+                auto isFree = [&usedOuts] (const Device* o) { return o != nullptr && usedOuts.count (o->key) == 0; };
                 const Device* od = findOut (d.name);
                 if (od == nullptr)
                 {
                     auto base2 = stripCopy (d.name), suffix = copySuffix (d.name);
                     auto ctrl = base2.replace ("SLIDER/KNOB", "CTRL", true);
                     od = findOut (ctrl + suffix);
-                    if (od == nullptr) od = findOut (ctrl);
+                    if (od == nullptr && isFree (findOut (ctrl))) od = findOut (ctrl);
                 }
                 if (od == nullptr)
                 {
@@ -199,7 +205,8 @@ namespace FLMidiSetup
                     for (auto& o : outs) if (isNano (o.name) && copySuffix (o.name).isEmpty()) nanoOuts.push_back (&o);
                     if (nanoOuts.size() == 1) od = nanoOuts.front();
                 }
-                if (od != nullptr) outName = od->name;
+                if (! isFree (od)) od = nullptr;                // sonst bekaeme die erste nano den falschen Port und bliebe dunkel
+                if (od != nullptr) { outName = od->name; usedOuts.insert (od->key); }
 
                 setValue (s, r, path, "Enabled", "1", inSamples);
                 setValue (s, r, path, "Port", juce::String (port), inSamples);
@@ -419,6 +426,47 @@ namespace FLMidiSetup
         }
        #endif
         return documentsUserDataFolder();
+    }
+
+    // Ports aller nanos, die in FL mit unserem Skript eingetragen sind (fuer "alle nanos tun dasselbe")
+    inline std::vector<int> nanoPorts (Store& s, const juce::String& scriptFolder)
+    {
+        std::set<int> ports;
+        for (auto& ver : s.subKeys (base()))
+        {
+            if (! ver.startsWith ("FL Studio")) continue;
+            const auto inPath = base() + "\\" + ver + "\\Devices\\MIDI input";
+            for (auto& d : devices (s, inPath))
+            {
+                const auto path = inPath + "\\" + d.key;
+                auto get = [&] (const char* n) { juce::String v; juce::uint32 t = 0; return s.read (path, n, v, t) ? v : juce::String(); };
+                if (isNano (d.name) && get ("Enabled").getIntValue() != 0 && get ("Type").getIntValue() == -3 && get ("ScriptFolder") == scriptFolder
+                    && get ("Port").getIntValue() >= 0 && get ("Port").getIntValue() <= 255 && ports.size() < 16)
+                    ports.insert (get ("Port").getIntValue());
+            }
+        }
+        return { ports.begin(), ports.end() };
+    }
+    inline std::vector<int> nanoPortsNow (const juce::String& scriptFolder)
+    {
+       #if JUCE_WINDOWS
+        RegistryStore store;
+        return nanoPorts (store, scriptFolder);
+       #elif JUCE_MAC
+        static std::vector<int> cached; static juce::Time cachedFor;      // reg.xml nur neu lesen, wenn sie sich geaendert hat
+        auto reg = macRegFile();
+        if (! reg.existsAsFile()) return {};
+        if (reg.getLastModificationTime() != cachedFor)
+        {
+            cachedFor = reg.getLastModificationTime();
+            XmlStore store (juce::XmlDocument::parse (reg));
+            cached = nanoPorts (store, scriptFolder);
+        }
+        return cached;
+       #else
+        juce::ignoreUnused (scriptFolder);
+        return {};
+       #endif
     }
 
     // Diagnose: Zustand von FLs MIDI-Einstellungen fuer die nano, ohne etwas zu aendern

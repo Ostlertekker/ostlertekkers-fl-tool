@@ -1,6 +1,5 @@
 #pragma once
 #include <JuceHeader.h>
-#include "CharmParticles.h"
 #include "NanoConfig.h"
 #include "FLLocator.h"
 #include "Text.h"
@@ -64,10 +63,6 @@ struct AppSettings
     int charmSide = 2;               // Fenster-Anhaenger: 0 aus, 1 links, 2 rechts
     int charmMotif = 0;              // 0 Original-Becher, 1 eigenes Bild
     juce::String charmImage;         // freigestelltes eigenes Motiv (PNG im App-Ordner)
-    int charmFxMask = 1;             // Partikel-Effekte am Anhaenger (Bit je Effekt, 1 = Blut)
-    bool charmFxRandom = false;      // zufaellig zwischen den gewaehlten wechseln
-    int charmFxIntensity = 1;        // 0 wenig, 1 normal, 2 viel
-    CharmFx::Settings charmFx() const { CharmFx::Settings s; s.mask = charmFxMask; s.randomMix = charmFxRandom; s.intensity = charmFxIntensity; return s; }
     juce::File charmImageFile() const { return charmMotif == 1 && charmImage.isNotEmpty() ? juce::File (charmImage) : juce::File(); }
     juce::String language = "auto";  // "auto" (Systemsprache), "de", "en"
 
@@ -146,9 +141,6 @@ struct AppSettings
         charmSide = juce::jlimit (0, 2, p.getIntValue ("charm.side", charmSide));
         charmMotif = juce::jlimit (0, 1, p.getIntValue ("charm.motif", charmMotif));
         charmImage = p.getValue ("charm.image", charmImage);
-        charmFxMask = p.getIntValue ("charm.fx", charmFxMask) & ((1 << CharmFx::kKinds) - 1);
-        charmFxRandom = p.getBoolValue ("charm.fxRandom", charmFxRandom);
-        charmFxIntensity = juce::jlimit (0, 2, p.getIntValue ("charm.fxIntensity", charmFxIntensity));
         language = p.getValue ("language", language);
 
         auto& o = overlay;
@@ -221,9 +213,6 @@ struct AppSettings
         p.setValue ("charm.side", charmSide);
         p.setValue ("charm.motif", charmMotif);
         p.setValue ("charm.image", charmImage);
-        p.setValue ("charm.fx", charmFxMask);
-        p.setValue ("charm.fxRandom", charmFxRandom);
-        p.setValue ("charm.fxIntensity", charmFxIntensity);
         p.setValue ("language", language);
 
         auto& o = overlay;

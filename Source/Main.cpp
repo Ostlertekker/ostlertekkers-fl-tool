@@ -158,8 +158,7 @@ private:
         window = std::make_unique<MainWindow> (content);
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
         charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; },
-                                                 [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); },
-                                                 [this] { return settings != nullptr ? settings->charmFx() : CharmFx::Settings { 0 }; });
+                                                 [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
     }
 
     void bringBack()
@@ -182,9 +181,9 @@ private:
                                   + ", Zustand " + (st == Nano::InstallState::current ? "aktuell" : st == Nano::InstallState::outdated ? "veraltet" : "fehlt"));
         if (st == Nano::InstallState::outdated || (st == Nano::InstallState::missing && settings->keepScriptUpdated))
             juce::Logger::writeToLog (juce::String ("NanoKonfig installiert: ") + (Nano::install() ? "ja" : "NEIN"));
+        setupFLMidi (when);
         if (Nano::installState() != Nano::InstallState::missing)
             Nano::writeCfg (settings->nano);
-        setupFLMidi (when);
     }
 
     // Meldet, wenn sich die angeschlossenen MIDI-Geraete aendern
@@ -211,6 +210,7 @@ private:
         if (r.versions > 0 || r.log.size() > 0)
             juce::Logger::writeToLog (juce::String ("FL-MIDI (") + when + "): " + (r.changed ? "gesetzt" : "schon richtig")
                                       + " | " + r.log.joinIntoString (" | "));
+        if (r.changed && settings != nullptr) Nano::writeCfg (settings->nano);      // neue Ports an das Skript weitergeben (mehrere nanos)
     }
 
     void launch()

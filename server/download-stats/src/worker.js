@@ -119,9 +119,14 @@ async function githubReleases(env) {
   const headers = { "user-agent": "fltool-downloads", accept: "application/vnd.github+json" };
   if (env.GITHUB_TOKEN) headers.authorization = "Bearer " + env.GITHUB_TOKEN;
   const all = [];
+  let useToken = !!env.GITHUB_TOKEN;
   for (let page = 1; page <= 10; page++) {
     const api = env.GITHUB_API || "https://api.github.com";       // GITHUB_API nur fuer Tests
-    const r = await fetch(`${api}/repos/${env.GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers });
+    let r = await fetch(`${api}/repos/${env.GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers });
+    if (useToken && [401, 403, 404].includes(r.status)) {          // Schluessel falsch/abgelaufen: solange das Repo oeffentlich ist, geht es ohne
+      useToken = false; delete headers.authorization;
+      r = await fetch(`${api}/repos/${env.GITHUB_REPO}/releases?per_page=100&page=${page}`, { headers });
+    }
     if (!r.ok) throw new Error("GitHub antwortet " + r.status);
     const list = await r.json();
     all.push(...list);
@@ -138,7 +143,13 @@ async function latestRelease(env, wanted) {
   const at = +(await meta(env, "latest_at")) || 0;
   let releases = null;
   if (!wanted && cached && now() - at < 300) return JSON.parse(cached);
-  releases = await githubReleases(env);
+  try { releases = await githubReleases(env); }
+  catch (e) {                                    // GitHub lehnt ab (z. B. Abfragelimit): Downloads muessen trotzdem gehen
+    const web = await latestFromWeb(env);
+    if (web && (!wanted || versionOf(wanted) === web.version)) return web;
+    if (!wanted && cached) return JSON.parse(cached);
+    throw e;
+  }
   const stable = releases.filter(r => !r.prerelease);
   const pick = wanted ? releases.find(r => versionOf(r.tag_name) === versionOf(wanted)) : stable[0];
   if (!pick) return null;
@@ -146,6 +157,36 @@ async function latestRelease(env, wanted) {
                  assets: pick.assets.map(a => ({ name: a.name, url: a.browser_download_url, id: a.id, size: a.size })) };
   if (!wanted) { await meta(env, "latest_json", JSON.stringify(slim)); await meta(env, "latest_at", now()); }
   return slim;
+}
+
+// Neueste Version ohne GitHub-API (kein Abfragelimit): github.com/<repo>/releases/latest leitet auf die Version um.
+// Geht nur, solange das Repo oeffentlich ist.
+async function latestFromWeb(env) {
+  try {
+    const web = (env.GITHUB_WEB || "https://github.com") + "/" + env.GITHUB_REPO;      // GITHUB_WEB nur fuer Tests
+    const r = await fetch(web + "/releases/latest", { redirect: "manual", headers: { "user-agent": "fltool-downloads" } });
+    const m = (r.headers.get("location") || "").match(/\/releases\/tag\/([^/?#]+)$/);
+    if (!m) return null;
+    const names = ["OstlerTekkers-FL-Tool-Windows-Setup.exe", "OstlerTekkers-FL-Tool-Mac.dmg", "OstlerTekkers-FL-Tool-Mac.pkg", "SHA256SUMS.txt"];
+    return { version: versionOf(m[1]), notes: "", url: `${web}/releases/tag/${m[1]}`, fallback: true,
+             assets: names.map(name => ({ name, url: `${web}/releases/download/${m[1]}/${name}` })) };
+  } catch { return null; }
+}
+
+// Zustand fuer das Deploy-Skript: verraet nur, ob der GitHub-Schluessel funktioniert, nie den Schluessel
+async function handleHealth(env) {
+  const cached = await meta(env, "health_json");
+  if (cached && now() - (+(await meta(env, "health_at")) || 0) < 30) return json(JSON.parse(cached));
+  const api = env.GITHUB_API || "https://api.github.com";
+  const ask = async auth => {
+    const headers = { "user-agent": "fltool-downloads", accept: "application/vnd.github+json" };
+    if (auth) headers.authorization = "Bearer " + env.GITHUB_TOKEN;
+    try { return (await fetch(`${api}/repos/${env.GITHUB_REPO}/releases?per_page=1&page=1`, { headers })).status; } catch { return 0; }
+  };
+  const res = { ok: true, github_ohne_schluessel: await ask(false), schluessel: "fehlt" };
+  if (env.GITHUB_TOKEN) { const st = await ask(true); res.schluessel = st === 200 ? "ok" : "ungueltig"; res.github_mit_schluessel = st; }
+  await meta(env, "health_json", JSON.stringify(res)); await meta(env, "health_at", now());
+  return json(res);
 }
 
 // Zaehler aller Release-Dateien holen und speichern
@@ -277,6 +318,8 @@ async function handleFile(request, env, id, name) {
   const r = await fetch(`${api}/repos/${env.GITHUB_REPO}/releases/assets/${id}`, {
     headers: { "user-agent": "fltool-downloads", accept: "application/octet-stream", authorization: "Bearer " + env.GITHUB_TOKEN },
     redirect: "follow" });
+  if (!r.ok && [401, 403, 404].includes(r.status))               // Schluessel geht nicht: direkt zu GitHub (oeffentliches Repo)
+    return new Response(null, { status: 302, headers: { location: asset.url, "cache-control": "no-store" } });
   if (!r.ok || !r.body) return html("Download gerade nicht moeglich (GitHub " + r.status + "). Bitte gleich nochmal versuchen.", 502);
   const h = new Headers({ "content-type": "application/octet-stream", "cache-control": "no-store",
                           "content-disposition": `attachment; filename="${asset.name.replace(/[^A-Za-z0-9._-]/g, "_")}"` });
@@ -289,6 +332,7 @@ async function handleFile(request, env, id, name) {
 async function handleUpdateInfo(env, url) {
   const rel = await latestRelease(env);
   if (!rel) return json({ error: "keine Version" }, 404);
+  if (rel.fallback) return json({ error: "GitHub-Abfrage gerade nicht moeglich" }, 503);      // das Tool fragt dann selbst bei GitHub
   return new Response(JSON.stringify({
     tag_name: "v" + rel.version, name: rel.version, body: rel.notes,
     assets: rel.assets.map(a => ({ name: a.name, size: a.size || 0, browser_download_url: fileUrl(url, a) })) }),
@@ -657,6 +701,7 @@ export default {
     try {
       if (path === "/") return html(publicPage(url.search.replace(/[^A-Za-z0-9_=&%.\-?]/g, "")));
       { const m = url.pathname.match(/^\/file\/(\d+)\/([^/]+)$/); if (m) return await handleFile(request, env, m[1], decodeURIComponent(m[2])); }
+      if (path === "/api/health" && request.method === "GET") return await handleHealth(env);
       if (path === "/api/update/latest" && request.method === "GET") return await handleUpdateInfo(env, url);
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
       if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }

@@ -3,7 +3,6 @@
 #include <cmath>
 #include "Platform.h"
 #include "CharmImage.h"
-#include "CharmParticles.h"
 
 // Fenster-Anhaenger: ein Cartoon-Doublecup an einer Kugelkette, der unten am Programmfenster haengt
 // und physikalisch mitschwingt, wenn das Fenster bewegt wird. Links, rechts oder aus (Einstellung).
@@ -258,12 +257,9 @@ namespace Charm
         static constexpr int W = 320, H = 240, pivotY = 0, inset = 90;
         static constexpr float scale = 1.25f;                            // Groesse des Anhaengers
 
-        Window (juce::Component& ownerWindow, std::function<int()> side, std::function<juce::File()> image = {},
-                std::function<CharmFx::Settings()> effects = {})
-            : owner (ownerWindow), getSide (std::move (side)), getImage (std::move (image)), getFx (std::move (effects))
+        Window (juce::Component& ownerWindow, std::function<int()> side, std::function<juce::File()> image = {})
+            : owner (ownerWindow), getSide (std::move (side)), getImage (std::move (image))
         {
-            fxLayer.sys = &fx;
-            owner.addChildComponent (fxLayer);
             setOpaque (false);
             setInterceptsMouseClicks (false, false);
             setWantsKeyboardFocus (false);
@@ -271,12 +267,7 @@ namespace Charm
             owner.addChildComponent (this);
             startTimerHz (30);
         }
-        ~Window() override
-        {
-            stopTimer();
-            if (auto* p = fxLayer.getParentComponent()) p->removeChildComponent (&fxLayer);
-            if (auto* p = getParentComponent()) p->removeChildComponent (this);
-        }
+        ~Window() override { stopTimer(); if (auto* p = getParentComponent()) p->removeChildComponent (this); }
 
         void paint (juce::Graphics& g) override
         {
@@ -291,15 +282,6 @@ namespace Charm
         }
         Physics phys;                                    // fuer Tests sichtbar
         const CharmImage::Pendant& currentPendant() const { return pendant; }
-        const CharmFx::System& effects() const { return fx; }
-        const juce::Component& effectsLayer() const { return fxLayer; }
-        // Mitte des Anhaengers im Fenster (lokal) fuer die Partikel
-        static juce::Point<float> pendantCentre (juce::Point<int> anchor, float theta, float phi)
-        {
-            auto chainEnd = juce::Point<float> (0.0f, chainLength * scale).transformedBy (juce::AffineTransform::rotation (-theta));
-            auto body = juce::Point<float> (0.0f, 42.0f * scale).transformedBy (juce::AffineTransform::rotation (-phi));
-            return anchor.toFloat() + chainEnd + body;
-        }
         void tickForTest (float dt) { tick (dt); }
         bool assumeShowingForTest = false;                // Tests ohne echtes Fenster
 
@@ -319,7 +301,6 @@ namespace Charm
             if (side == 0 || ! ownerVisible() || owner.getWidth() < inset * 2 + 40)
             {
                 if (isVisible()) setVisible (false);
-                if (fxLayer.isVisible()) { fx.clear(); fxLayer.setVisible (false); }
                 tracker.has = false; phys.reset();
                 if (getTimerInterval() < 100) startTimer (250);          // ruhend: selten nachsehen
                 return;
@@ -334,26 +315,7 @@ namespace Charm
             if (getBounds() != b) setBounds (b);
             if (owner.getIndexOfChildComponent (this) != owner.getNumChildComponents() - 1) toFront (false);   // immer ueber dem Inhalt
             if (! isVisible()) setVisible (true);
-            // Partikel: fliegen bei Bewegung vom Anhaenger durch das ganze Fenster
-            const auto fxs = getFx ? getFx() : CharmFx::Settings { 0 };
-            const auto pc = pendantCentre (local, phys.theta, phys.phi);
-            const auto pv = hadPendant ? (pc - lastPendant) / dt : juce::Point<float>();
-            lastPendant = pc; hadPendant = true;
-            if (fxs.any() || ! fx.idle())
-            {
-                if (fxLayer.getBounds() != owner.getLocalBounds()) fxLayer.setBounds (owner.getLocalBounds());
-                fx.update (dt, owner.getLocalBounds().toFloat(), pc, pv, a, tracker.vel.getDistanceFromOrigin(), fxs);
-                if (! fxLayer.isVisible()) fxLayer.setVisible (true);
-                const int myIndex = owner.getIndexOfChildComponent (this);
-                if (owner.getIndexOfChildComponent (&fxLayer) != myIndex - 1) { fxLayer.toFront (false); toFront (false); }   // Partikel ueber dem Inhalt, unter dem Anhaenger
-                auto now = fx.visibleArea().getSmallestIntegerContainer();
-                auto dirty = lastFxArea.isEmpty() ? now : (now.isEmpty() ? lastFxArea : now.getUnion (lastFxArea));
-                if (! dirty.isEmpty()) fxLayer.repaint (dirty.expanded (2));
-                lastFxArea = now;
-            }
-            else if (fxLayer.isVisible()) fxLayer.setVisible (false);
-
-            bool moving = ! phys.resting() || a.getDistanceFromOrigin() > 1.0f || ! fx.idle();
+            bool moving = ! phys.resting() || a.getDistanceFromOrigin() > 1.0f;
             if (moving || std::abs (phys.theta - drawnTheta) > 0.0005f || std::abs (phys.phi - drawnPhi) > 0.0005f)
             {
                 drawnTheta = phys.theta; drawnPhi = phys.phi;
@@ -376,11 +338,6 @@ namespace Charm
         juce::Component& owner;
         std::function<int()> getSide;
         std::function<juce::File()> getImage;
-        std::function<CharmFx::Settings()> getFx;
-        CharmFx::System fx;
-        CharmFx::Layer fxLayer;
-        juce::Point<float> lastPendant; bool hadPendant = false;
-        juce::Rectangle<int> lastFxArea;
         CharmImage::Pendant pendant;
         juce::File loadedFile; juce::int64 loadedStamp = -1;
         Tracker tracker;

@@ -35,8 +35,7 @@ inline void chooseFile (std::unique_ptr<juce::FileChooser>& chooser, const juce:
 }
 
 // ================================================================ UEBERSICHT
-// Vorschau des Fenster-Anhaengers (Original-Becher oder eigenes Motiv) mit den gewaehlten Partikel-Effekten.
-// Das "Fenster" ruckt alle paar Sekunden kurz hin und her - mit der echten Physik und den echten Partikeln.
+// Vorschau des Fenster-Anhaengers (Original-Becher oder eigenes Motiv), schwingt sanft
 class CharmPreview : public juce::Component, private juce::Timer
 {
 public:
@@ -48,90 +47,28 @@ public:
         status = pendant.isValid() ? CharmImage::describe (CharmImage::storedMode (f), settings.wantsEnglish()) : de ("Original-Becher");
         repaint();
     }
-    // simuliert dt Sekunden (Timer, Tests, Standbilder)
-    void advance (float dt)
-    {
-        time += dt;
-        const float period = 3.2f, ph = std::fmod ((float) time, period);
-        const float jolt = ph < 0.45f ? std::sin (ph / 0.45f * juce::MathConstants<float>::twoPi) : 0.0f;   // kurz hin und her
-        const float wx = jolt * 140.0f;
-        auto a = tracker.update ({ wx, 0.0f }, dt);
-        phys.step (a.x, a.y, dt);
-        auto box = boxArea();
-        const auto pc = pivot() + juce::Point<float> (0.0f, Charm::chainLength * kScale).transformedBy (juce::AffineTransform::rotation (-phys.theta))
-                                + juce::Point<float> (0.0f, 42.0f * kScale).transformedBy (juce::AffineTransform::rotation (-phys.phi));
-        const auto pv = hasLast ? (pc - lastPc) / dt : juce::Point<float>();
-        lastPc = pc; hasLast = true;
-        fx.update (dt, box, pc, pv, a, tracker.vel.getDistanceFromOrigin(), settings.charmFx());
-        repaint();
-    }
+    void setTime (double t) { time = t; repaint(); }                     // fuer Tests / Standbilder
     const CharmImage::Pendant& currentPendant() const { return pendant; }
-    const CharmFx::System& effects() const { return fx; }
     juce::String getStatus() const { return status; }
     void paint (juce::Graphics& g) override
     {
-        auto r = boxArea();
+        auto r = getLocalBounds().toFloat().reduced (16.0f, 6.0f);
         g.setColour (juce::Colour (0xff111114)); g.fillRoundedRectangle (r, 12.0f);
         g.setColour (juce::Colour (0xff1c1c20)); g.fillRect (r.withHeight (4.0f));          // Fensterkante, an der er haengt
-        {
-            juce::Graphics::ScopedSaveState ss (g);
-            juce::Path clip; clip.addRoundedRectangle (r, 12.0f); g.reduceClipRegion (clip);
-            fx.draw (g);
-            Charm::draw (g, pivot(), phys.theta, phys.phi, kScale, pendant.isValid() ? &pendant : nullptr);
-        }
+        const float s = 1.1f;
+        const float theta = 0.22f * (float) std::sin (time * 2.1), phi = 0.30f * (float) std::sin (time * 2.1 - 0.5);
+        Charm::draw (g, { r.getCentreX(), r.getY() + 3.0f }, theta, phi, s, pendant.isValid() ? &pendant : nullptr);
         g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (juce::FontOptions (12.0f));
         g.drawText (status, r.removeFromBottom (22.0f).reduced (12.0f, 0), juce::Justification::centredRight);
     }
-    void visibilityChanged() override { if (isShowing()) { refresh(); startTimerHz (60); } else stopTimer(); }
+    void visibilityChanged() override { if (isShowing()) { refresh(); startTimerHz (30); } else stopTimer(); }
     void parentHierarchyChanged() override { visibilityChanged(); }
 private:
-    static constexpr float kScale = 1.0f;
-    juce::Rectangle<float> boxArea() const { return getLocalBounds().toFloat().reduced (16.0f, 6.0f); }
-    juce::Point<float> pivot() const { auto r = boxArea(); return { r.getCentreX(), r.getY() + 3.0f }; }
-    void timerCallback() override { if (! isShowing()) { stopTimer(); return; } advance (1.0f / 60.0f); }
+    void timerCallback() override { if (! isShowing()) { stopTimer(); return; } time += 1.0 / 30.0; repaint(); }
     AppSettings& settings;
     CharmImage::Pendant pendant;
     juce::String status;
-    double time = 0.0;
-    Charm::Physics phys; Charm::Tracker tracker;
-    CharmFx::System fx;
-    juce::Point<float> lastPc; bool hasLast = false;
-};
-
-// Auswahl der Partikel-Effekte: ein Knopf je Effekt (an/aus), in Zeilen umbrechend
-class FxChips : public juce::Component
-{
-public:
-    explicit FxChips (AppSettings& s) : settings (s)
-    {
-        for (int k = 0; k < CharmFx::kKinds; ++k)
-        {
-            auto* b = buttons.add (new juce::TextButton (CharmFx::kindName (k, settings.wantsEnglish())));
-            b->setClickingTogglesState (true);
-            b->setToggleState (settings.charmFxMask & (1 << k), juce::dontSendNotification);
-            b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe0157a));
-            b->onClick = [this, k, b]
-            {
-                if (b->getToggleState()) settings.charmFxMask |= (1 << k); else settings.charmFxMask &= ~(1 << k);
-                settings.save();
-                if (onChange) onChange();
-            };
-            addAndMakeVisible (b);
-        }
-        setSize (360, 64);
-    }
-    void resized() override
-    {
-        const int cols = 4, gap = 6;
-        const int bw = (getWidth() - gap * (cols - 1)) / cols, bh = (getHeight() - gap) / 2;
-        for (int i = 0; i < buttons.size(); ++i)
-            buttons[i]->setBounds ((i % cols) * (bw + gap), (i / cols) * (bh + gap), bw, bh);
-    }
-    juce::TextButton* button (int k) { return buttons[k]; }
-    std::function<void()> onChange;
-private:
-    AppSettings& settings;
-    juce::OwnedArray<juce::TextButton> buttons;
+    double time = 0.4;
 };
 
 class StartPage : public Ui::Page
@@ -246,29 +183,7 @@ public:
             charmPreview.refresh();
         };
         pickImage.onClick = [this] { chooseCharmImage(); };
-        // Partikel-Effekte
-        lang.add (de ("Anhänger-Effekte"), de ("Fliegen beim Bewegen des Fensters vom Anhänger durch das ganze Bild. Mehrere gleichzeitig möglich."),
-                  &fxChips, 360, 92);
-        fxIntensity.addItem (de ("Wenig"), 1);
-        fxIntensity.addItem (de ("Normal"), 2);
-        fxIntensity.addItem (de ("Viel"), 3);
-        fxIntensity.setSelectedId (settings.charmFxIntensity + 1, juce::dontSendNotification);
-        fxIntensity.onChange = [this] { settings.charmFxIntensity = juce::jlimit (0, 2, fxIntensity.getSelectedId() - 1); settings.save(); };
-        fxRandom.setButtonText (de ("Zufällig wechseln"));
-        fxRandom.setToggleState (settings.charmFxRandom, juce::dontSendNotification);
-        fxRandom.onClick = [this] { settings.charmFxRandom = fxRandom.getToggleState(); settings.save(); };
-        fxOptions.addAndMakeVisible (fxIntensity);
-        fxOptions.addAndMakeVisible (fxRandom);
-        fxOptions.setSize (300, 34);
-        fxOptions.onResize = [this]
-        {
-            auto r = fxOptions.getLocalBounds();
-            fxIntensity.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4));
-            r.removeFromLeft (8);
-            fxRandom.setBounds (r);
-        };
-        lang.add (de ("Effekt-Stärke"), de ("„Zufällig wechseln“: immer nur einer der gewählten Effekte, der alle paar Sekunden wechselt."), &fxOptions, 300);
-        lang.addCustom (&charmPreview, 300);
+        lang.addCustom (&charmPreview, 250);
 
         lang.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
                   &autoUpdate, 44);
@@ -481,15 +396,6 @@ private:
     Footer motifButtons;
     juce::TextButton pickImage;
     CharmPreview charmPreview { settings };
-    FxChips fxChips { settings };
-    Footer fxOptions;
-    juce::ComboBox fxIntensity;
-    juce::ToggleButton fxRandom;
-public:
-    FxChips& getFxChips() { return fxChips; }
-    juce::ComboBox& getFxIntensity() { return fxIntensity; }
-    juce::ToggleButton& getFxRandom() { return fxRandom; }
-private:
     std::unique_ptr<juce::FileChooser> charmChooser;
     bool themeInstalled = false;
     std::unique_ptr<juce::FileChooser> chooser, shareChooser;

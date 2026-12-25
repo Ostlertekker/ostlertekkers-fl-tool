@@ -1,5 +1,5 @@
 # name=OstlerTekkers NanoKonfig
-# supportedDevices=nanoKONTROL2,nanoKONTROL2 SLIDER/KNOB,nanoKONTROL2 CTRL,nanoKONTROL2 1 SLIDER/KNOB,nanoKONTROL2 1 CTRL
+# supportedDevices=nanoKONTROL2,nanoKONTROL2 SLIDER/KNOB,nanoKONTROL2 CTRL,nanoKONTROL2 1 SLIDER/KNOB,nanoKONTROL2 1 CTRL,nanoKONTROL2 2 SLIDER/KNOB,nanoKONTROL2 2 CTRL,2- nanoKONTROL2
 # supportedHardwareIds=42 13 01
 #
 # OstlerTekkers NanoKonfig - (c) 2026 OstlerTekker. Alle Rechte vorbehalten.
@@ -144,6 +144,7 @@ FN_FADER = ["LINK"] * 8     # Fader: LINK, MXVOL:n, MXPAN:n, CHVOL:n, CHPAN:n
 FN_KNOB = ["LINK"] * 8      # Drehregler: wie Fader
 FN_CYCLE = FN_REW = FN_FF = FN_STOP = FN_PLAY = FN_RECORD = "LINK"
 FN_TRACK_L = FN_TRACK_R = FN_SET = FN_MARKER_L = FN_MARKER_R = "LINK"
+PORTS = []                  # vom FL Tool: Ports aller angeschlossenen nanos (Verknuepfungen gelten fuer alle)
 PATTERN_MODE = False        # True: TRACK <  > springen zum vorherigen / naechsten Pattern
 
 # =====================================================================
@@ -270,6 +271,10 @@ def apply_config(text, target):
             number = min(max(number, low), high)
             target[key] = int(number) if key in ("LED_EARLY_MS", "FADE_BEATS",
                                                  "GAMING_BEATS", "EYE_SECONDS", "SEQ_LEN", "AUDIO_TRACK") else number
+        elif key == "PORTS":
+            parts = [p.strip() for p in value.split(",") if p.strip()]
+            if len(parts) <= 16 and all(p.isdigit() and int(p) <= 255 for p in parts):
+                target[key] = [int(p) for p in parts]
         elif key == "AUDIO_MODE" and value.upper() in AUDIO_MODES:
             target[key] = value.upper()
         elif key == "STUDIO_FX" and value.upper() in STUDIO_EFFECTS:
@@ -1737,8 +1742,14 @@ def find_link(port, channel, cc):
 
 
 def linked_event(channel, cc):
-    """Verknuepfung einer Taste: erst neue (aktueller Port), dann alte (ohne Port)"""
-    event_id = find_link(device.getPortNumber(), channel, cc)
+    """Verknuepfung einer Taste: erst die eigene (aktueller Port), dann die der anderen
+    nanos (jede hat in FL ihren eigenen Port), dann alte (ohne Port)"""
+    own = device.getPortNumber()
+    event_id = find_link(own, channel, cc)
+    if own in PORTS:
+        for port in PORTS:
+            if event_id is None and port != own:
+                event_id = find_link(port, channel, cc)
     for old in [cc] + OLD_CCS.get((channel, cc), []):
         if event_id is None:
             event_id = find_link(-1, channel, old)
@@ -1746,8 +1757,9 @@ def linked_event(channel, cc):
 
 
 def follow_old_link(event):
-    """FL merkt sich bei jeder Verknuepfung die Portnummer. Verknuepfungen aus
-    der Zeit ohne Port (Input "---") findet FL nicht mehr, darum hier nachholen.
+    """FL merkt sich bei jeder Verknuepfung die Portnummer. Verknuepfungen einer
+    zweiten nano (anderer Port) und solche aus der Zeit ohne Port (Input "---")
+    fuehrt FL hier nicht aus, darum hier nachholen: So tun alle nanos dasselbe.
     Gibt es eine neue Verknuepfung, gilt nur die, und FL erledigt sie selbst."""
     if event.status & 0xF0 != 0xB0:
         return

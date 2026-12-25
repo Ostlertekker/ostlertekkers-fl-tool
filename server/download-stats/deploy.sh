@@ -110,17 +110,32 @@ if ! echo "$SECRETS" | grep -q REPORT_WEBHOOK_URL; then
 fi
 
 # GitHub-Zugang fuer den Server: noetig, sobald das Repo privat ist (Downloads + Updates laufen dann ueber diesen Server).
-# Der Schluessel wird nur hier im Terminal eingegeben (unsichtbar) und bei Cloudflare gespeichert - nie im Chat, nie im Repo.
-if ! echo "$SECRETS" | grep -q GITHUB_TOKEN || [ "${NEW_GITHUB_TOKEN:-}" = "1" ]; then
+# Der Schluessel wird nur hier im Terminal eingegeben (unsichtbar), kurz geprueft und bei Cloudflare gespeichert - nie im Chat, nie im Repo.
+KEYSTATE=""
+if echo "$SECRETS" | grep -q GITHUB_TOKEN && [ -n "$URL" ]; then
+  sleep 5; KEYSTATE=$(curl -s -m 20 "$URL/api/health" | grep -o '"schluessel":"[a-z]*"' || true)
+fi
+if ! echo "$SECRETS" | grep -q GITHUB_TOKEN || echo "$KEYSTATE" | grep -q ungueltig || [ "${NEW_GITHUB_TOKEN:-}" = "1" ]; then
   echo ""
-  echo "GitHub-Schluessel fuer private Downloads (noetig, wenn das Repo privat wird):"
+  echo "$KEYSTATE" | grep -q ungueltig && echo "Der gespeicherte GitHub-Schluessel funktioniert nicht."
+  echo "GitHub-Schluessel (erst noetig, wenn das Repo privat wird - einfach Enter druecken = spaeter):"
   echo "  1. https://github.com/settings/personal-access-tokens/new oeffnen"
-  echo "  2. Name: fltool-downloads, Ablauf: 1 Jahr (oder 'No expiration', falls angeboten)"
-  echo "  3. Repository access: 'Only select repositories' -> ostlertekkers-fl-tool"
-  echo "  4. Permissions -> Repository permissions -> Contents: 'Read-only'  (sonst nichts)"
-  echo "  5. 'Generate token', kopieren und hier einfuegen (wird nicht angezeigt; leer = spaeter)"
-  read -r -s -p "GitHub-Schluessel: " GHT; echo
-  if [ -n "$GHT" ]; then printf '%s' "$GHT" | $W secret put GITHUB_TOKEN >/dev/null && echo "GitHub-Schluessel bei Cloudflare hinterlegt."; fi
+  echo "  2. Repository access: 'Only select repositories' -> ostlertekkers-fl-tool"
+  echo "  3. Permissions -> Contents: 'Read-only'  (sonst nichts)"
+  echo "  4. 'Generate token', kopieren und hier einfuegen (wird nicht angezeigt)"
+  while true; do
+    read -r -s -p "GitHub-Schluessel: " GHT; echo
+    if [ -z "$GHT" ]; then
+      if echo "$KEYSTATE" | grep -q ungueltig; then echo y | $W secret delete GITHUB_TOKEN >/dev/null 2>&1 && echo "Ungueltigen Schluessel entfernt."; fi
+      break
+    fi
+    case "$GHT" in github_pat_*) ;; *) echo "Das ist kein GitHub-Schluessel (faengt mit github_pat_ an). Nochmal, oder Enter = spaeter."; continue;; esac
+    # Schluessel ueber stdin an curl, damit er nicht in der Prozessliste steht
+    CODE=$(printf 'header = "Authorization: Bearer %s"\n' "$GHT" | curl -s -m 20 -o /dev/null -w '%{http_code}' -K - "https://api.github.com/repos/Ostlertekker/ostlertekkers-fl-tool/releases?per_page=1" || true)
+    if [ "$CODE" = "200" ]; then printf '%s' "$GHT" | $W secret put GITHUB_TOKEN >/dev/null && echo "GitHub-Schluessel geprueft und bei Cloudflare hinterlegt."; break; fi
+    echo "GitHub nimmt den Schluessel nicht an (Antwort $CODE). Nochmal, oder Enter = spaeter."
+  done
+  GHT=""
 fi
 
 if [ -n "$URL" ]; then
