@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.72 – ESX-1 Builder: eine kompakte Werkzeugleiste
+
+- **ESX-1 Builder:** Aus drei Zeilen über der Wellenform wird eine, geordnet nach Transport, Part, Ansicht, Werkzeugen
+  und Ausgabe. Der gewonnene Platz geht an Wellenform und Mixer.
+- Bei schmalem Fenster zeigen die selteneren Knöpfe nur ihr Symbol, die Bezeichnung steht im Tooltip.
+- **Nach FL ziehen** geht im ESX-1 Builder jetzt auch mit gedrückter Maus.
+
 ## 2.0.71 – Mehrere nanoKONTROL2: Tasten getrennt, Lichtshow auf allen
 
 - **Mehrere nanoKONTROL2:** Jedes Gerät hat wieder seine eigenen Tasten, Fader und Verknüpfungen in FL. Ein Druck auf dem
