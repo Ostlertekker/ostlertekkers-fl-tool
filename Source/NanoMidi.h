@@ -210,7 +210,7 @@ namespace Nano::Midi
            #endif
         }
         auto cfg = scriptFolder().getChildFile (cfgName);
-        bool cfgOk = cfg.existsAsFile() && cfg.loadFileAsString() == s.cfgText (FLMidiSetup::nanoPortsNow (scriptFolder().getFileName()));
+        bool cfgOk = cfgCurrent (s);
         r.push_back ({ "Einstellungen beim Skript", cfgOk ? juce::String::fromUTF8 ("Konfiguration geschrieben und signiert – entspricht dem Tool.")
                                                    : cfg.existsAsFile() ? juce::String::fromUTF8 ("Datei weicht ab – eine Änderung speichern schreibt sie neu.")
                                                                         : juce::String::fromUTF8 ("Noch keine Konfiguration geschrieben."),
@@ -228,6 +228,19 @@ namespace Nano::Midi
         }
         r.push_back ({ "FL Studio", fl ? juce::String::fromUTF8 ("Läuft – das Skript steuert die nano. Unter Windows ist der MIDI-Anschluss dann belegt (Monitor geht nicht).")
                                        : juce::String::fromUTF8 ("Läuft nicht – Monitor und Live-Vorschau können die nano benutzen."), fl ? 1 : 0 });
+        // Laeuft FL: meldet sich das Skript auf jeder nano, und antwortet das Geraet?
+        if (fl && st == InstallState::current)
+            for (int port : FLMidiSetup::nanoPortsNow (scriptFolder().getFileName()))
+            {
+                auto z = scriptState (port);
+                r.push_back ({ "nano auf Port " + juce::String (port),
+                               ! z.running ? juce::String::fromUTF8 ("Das Skript meldet sich nicht. Nach einem Update FL einmal neu starten; sonst ist diese nano nicht angesteckt.")
+                               : ! z.output ? juce::String::fromUTF8 ("Skript läuft, aber ohne MIDI-Ausgang – die LEDs bleiben dunkel. FL beenden, das FL Tool trägt ihn ein.")
+                               : ! z.answered ? juce::String::fromUTF8 ("Skript läuft, aber das Gerät antwortet nicht. Kabel neu einstecken, am besten direkt am Rechner statt am Hub.")
+                               : z.setup != "ok" && z.setup != "?" ? juce::String::fromUTF8 ("Skript läuft, Gerät nicht eingestellt: ") + z.setup
+                                                                   : juce::String::fromUTF8 ("Skript läuft, Ausgang verbunden, Gerät antwortet."),
+                               ! z.running ? 1 : ! z.output || ! z.answered ? 2 : z.setup != "ok" && z.setup != "?" ? 1 : 0 });
+            }
         int profile = matchingProfile (s);
         r.push_back ({ "Belegung", profile >= 0 ? juce::String::fromUTF8 ("Profil „") + profiles()[(size_t) profile].name + juce::String::fromUTF8 ("“")
                                                 : juce::String::fromUTF8 ("Eigene Belegung"), 0 });

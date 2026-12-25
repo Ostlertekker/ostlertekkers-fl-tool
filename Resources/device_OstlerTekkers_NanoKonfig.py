@@ -1,5 +1,5 @@
 # name=OstlerTekkers NanoKonfig
-# supportedDevices=nanoKONTROL2,nanoKONTROL2 SLIDER/KNOB,nanoKONTROL2 CTRL,nanoKONTROL2 1 SLIDER/KNOB,nanoKONTROL2 1 CTRL,nanoKONTROL2 2 SLIDER/KNOB,nanoKONTROL2 2 CTRL,2- nanoKONTROL2
+# supportedDevices=nanoKONTROL2,nanoKONTROL2 SLIDER/KNOB,nanoKONTROL2 CTRL,nanoKONTROL2 1 SLIDER/KNOB,nanoKONTROL2 1 CTRL,nanoKONTROL2 2 SLIDER/KNOB,nanoKONTROL2 2 CTRL,nanoKONTROL2 3 SLIDER/KNOB,nanoKONTROL2 3 CTRL,2- nanoKONTROL2,3- nanoKONTROL2
 # supportedHardwareIds=42 13 01
 #
 # OstlerTekkers NanoKonfig - (c) 2026 OstlerTekker. Alle Rechte vorbehalten.
@@ -304,12 +304,18 @@ def apply_config(text, target):
     return None
 
 
+config_dir = None       # Ordner der gefundenen Einstellungsdatei
+
+
 def read_config():
     """Inhalt der ersten vorhandenen Einstellungsdatei (oder None)"""
+    global config_dir
     for path in config_paths():
         try:
             with open(path, "rb") as handle:
-                return handle.read().decode("utf-8", "replace")
+                text = handle.read().decode("utf-8", "replace")
+            config_dir = path.rsplit("/", 1)[0]
+            return text
         except Exception:
             continue
     return None
@@ -427,6 +433,17 @@ def text_rows(text):
 OLD_CCS = {}
 for _new, _old, _factory in zip(REC_CC, [99, 98, 97, 96, 68, 69, 70, 71], range(64, 72)):
     OLD_CCS[(GROUP_CH - 1, _new)] = [_old, _factory]
+
+# Belegung, mit der der Nutzer die nano VOR der NanoKonfig in FL verknuepft hat:
+# {(Kanal, CC) von uns: (Kanal, CC) von frueher}. KORG-Werkseinstellung = alles auf MIDI-Kanal 1;
+# hat er das Geraet im KORG-Editor anders eingestellt, wird das beim Einrichten ausgelesen (Setup).
+FACTORY_CCS = {}
+for _new, _old in zip(SOLO_CC + MUTE_CC + REC_CC + FADER_CC + KNOB_CC,
+                      list(range(32, 40)) + list(range(48, 56)) + list(range(64, 72)) + list(range(0, 8)) + list(range(16, 24))):
+    FACTORY_CCS[(GROUP_CH - 1, _new)] = (0, _old)
+for _new in TRACK_CC + MARKER_CC + [CYCLE_CC, REW_CC, FF_CC, STOP_CC, PLAY_CC, RECORD_CC]:
+    FACTORY_CCS[(TRANSPORT_CH - 1, _new)] = (0, _new)
+own_old_ccs = {}        # aus dem Geraet gelesen (oder aus der Datei vom letzten Mal)
 
 # Feld der Effekte: 3 Zeilen, 13 Spalten. Spalte 0-4 ist der Transport-Teil,
 # dort gibt es nur unten (Zeile 2) und bei CYCLE eine LED. Spalte 5-12 = S, M, R.
@@ -1219,6 +1236,26 @@ def unpack(data):
     return bytes(out)
 
 
+def old_layout(scene):
+    """Welche Nummern hatten Tasten und Regler im Geraet, bevor es eingestellt wurde?"""
+    if len(scene) < 318 or scene[1] != 0:
+        return {}                               # DAW-Modus (Cubase, Live ...): keine CC-Nummern
+    result = {}
+
+    def take(at, channel, new):
+        channel = scene[0] if channel == 16 else channel
+        if scene[at] == 1 and channel < 16 and scene[at + 2] < 128 and (channel, scene[at + 2]) != new:
+            result[new] = (channel, scene[at + 2])
+
+    for i in range(8):
+        base = 3 + i * 31
+        for k, ccs in enumerate((FADER_CC, KNOB_CC, SOLO_CC, MUTE_CC, REC_CC)):
+            take(base + 1 + k * 6, scene[base], (GROUP_CH - 1, ccs[i]))
+    for k, cc in enumerate(TRACK_CC + [CYCLE_CC] + MARKER_CC + [REW_CC, FF_CC, STOP_CC, PLAY_CC, RECORD_CC]):
+        take(252 + k * 6, scene[251], (TRANSPORT_CH - 1, cc))
+    return result
+
+
 class Setup:
     """Stellt das Geraet ein: erkennen, auslesen, bei Abweichung senden, nachpruefen.
     Schreibt nur in den Arbeitsspeicher des Geraets, nie in den festen Speicher."""
@@ -1228,6 +1265,8 @@ class Setup:
 
     def __init__(self):
         self.scene = make_scene()
+        self.found = None                       # gerade ausgelesene fruehere Belegung (sichert OnIdle)
+        self.result = ""                        # "ok" oder was nicht ging (fuer die Diagnose im FL Tool)
         self.start()
 
     def start(self):
@@ -1265,6 +1304,7 @@ class Setup:
     def finish(self, problem=None):
         global refresh_at
         self.step = ""
+        self.result = problem or "ok"
         refresh_at = time.perf_counter() + 0.1  # alle LEDs neu senden
         if problem:
             print("OstlerTekkers NanoKonfig: Geraet nicht eingestellt, " + problem)
@@ -1282,7 +1322,10 @@ class Setup:
         elif data[1:2] != b"\x42" or data[3:7] != b"\x00\x01\x13\x00":
             return
         elif self.step == "read" and data[7:8] == b"\x7f" and data[12:13] == b"\x40":
-            if unpack(data[13:-1])[:self.USED] == self.scene[:self.USED]:
+            now_set = unpack(data[13:-1])
+            if now_set[:self.USED] != self.scene[:self.USED] and not self.sends:
+                self.found = old_layout(now_set)
+            if now_set[:self.USED] == self.scene[:self.USED]:
                 self.finish()
             elif self.sends < 3:
                 self.go("send", now)
@@ -1298,6 +1341,127 @@ class Setup:
 
 
 setup = Setup()
+
+
+class Team:
+    """Zwei oder drei nanos: Jede hat in FL ihr eigenes Skript, die voneinander nichts wissen.
+    Damit alle dasselbe tun, schreibt jede ihren Zustand (welche Tasten sind an) in eine kleine
+    Datei und liest die der anderen; die letzte Bedienung gilt. Die Datei zeigt dem FL Tool
+    ausserdem, ob das Skript laeuft und das Geraet antwortet (Diagnose)."""
+    ALIVE = 12.0            # so lange gilt eine Datei ohne Lebenszeichen
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.stamp = 0.0    # Zeitpunkt der letzten Bedienung, deren Zustand hier gilt
+        self.started = time.time()
+        self.pauses = 0     # wievielte Lichtshow seit dem Start (gleiche Effekte auf allen nanos)
+        self.dirty = True
+        self.save_at = 0.0
+        self.cache = {}
+
+    @staticmethod
+    def path(port, kind="state"):
+        return None if config_dir is None else "%s/OstlerTekkers_NanoKonfig.%d.%s" % (config_dir, port, kind)
+
+    @staticmethod
+    def others():
+        own = device.getPortNumber()
+        return [port for port in PORTS if port != own] if own in PORTS else []
+
+    def touched(self):
+        self.stamp = max(time.time(), self.stamp + 0.001)
+        self.dirty = True
+
+    def text(self, alive):
+        keys = " ".join("%d-%d" % key for key, button in buttons.items() if button.active)
+        return "\n".join(["NANO1", "%.3f" % self.stamp, "%.3f" % alive, "%.3f" % self.started, "%d" % self.pauses,
+                          "1" if device.isAssigned() else "0", "?" if setup.step else (setup.result or "ok"),
+                          "1" if engine.seen_at else "0", keys, "END"])
+
+    def save(self, alive=None):
+        path = self.path(device.getPortNumber())
+        if path is None or device.getPortNumber() < 0:
+            return
+        try:
+            with open(path, "w") as handle:
+                handle.write(self.text(time.time() if alive is None else alive))
+        except Exception:
+            pass                                # Ordner schreibgeschuetzt: jede nano laeuft fuer sich
+
+    def read(self, port):
+        """(stamp, started, pauses, Tasten) einer anderen, laufenden nano - sonst None"""
+        try:
+            with open(self.path(port), "r") as handle:
+                lines = handle.read().split("\n")
+            if len(lines) != 10 or lines[0] != "NANO1" or lines[9] != "END":
+                return None                     # wird gerade geschrieben
+            if abs(time.time() - float(lines[2])) > self.ALIVE:
+                return None
+            keys = set(tuple(int(n) for n in key.split("-")) for key in lines[8].split())
+            return float(lines[1]), float(lines[3]), int(lines[4]), keys
+        except Exception:
+            return None
+
+    def join(self):
+        """Beim Start: laeuft schon laenger eine andere nano, deren Lichtshow-Zaehler uebernehmen"""
+        for port in self.others():
+            state = self.read(port)
+            if state and time.time() - state[1] > 10.0:
+                self.pauses = max(self.pauses, state[2])
+
+    def idle(self, now):
+        global intro
+        if self.dirty or now >= self.save_at:
+            self.dirty = False
+            self.save_at = now + 4.0
+            self.save()
+        for port in self.others():
+            state = self.read(port)
+            if state is None or state[0] <= self.stamp:
+                continue
+            self.stamp = state[0]
+            for key, button in buttons.items():
+                button.active = key in state[3]
+            intro = None
+            self.save_at = 0.0
+
+    def next_show(self):
+        """Neue Lichtshow: auf allen nanos mit demselben Effekt beginnen"""
+        self.pauses += 1
+        ShowDice.value = (20261224 + self.pauses * 7919) & 0x7FFFFFFF
+
+
+team = Team()
+
+
+def keep_old_layout():
+    """Ausgelesene fruehere Belegung sichern: Beim naechsten FL-Start steht sie nicht mehr im Geraet"""
+    global own_old_ccs
+    found, setup.found = setup.found, None
+    if not found or found == own_old_ccs:
+        return
+    own_old_ccs = found
+    try:
+        with open(team.path(device.getPortNumber(), "alt"), "w") as handle:
+            handle.write("\n".join("%d %d %d %d" % (new + old) for new, old in sorted(found.items())) + "\nEND")
+    except Exception:
+        pass
+
+
+def load_old_layout():
+    global own_old_ccs
+    own_old_ccs = {}
+    try:
+        with open(team.path(device.getPortNumber(), "alt"), "r") as handle:
+            lines = handle.read().split("\n")
+        if lines[-1] == "END":
+            for line in lines[:-1]:
+                a, b, c, d = (int(n) for n in line.split())
+                own_old_ccs[(a, b)] = (c, d)
+    except Exception:
+        pass
 
 
 def play_outro():
@@ -1511,6 +1675,10 @@ class Button:
         code = functions.get((self.status, self.cc)) if "functions" in globals() else None
         own = fn_channel(code)
         count = channel_count()
+        insert = fn_insert(code)
+        if insert is not None:
+            self.track = insert                         # Funktion "Mixer-Spur stumm": LED zeigt den Insert
+            return
         if own is not None:
             if own >= count:
                 return
@@ -1683,6 +1851,7 @@ def update_buttons():
         button.follow_channel()
     scene = pick_scene(position)
     if scene is not None and scene is chase and scene is not engine.scene:
+        team.next_show()
         scene = chase = make_chase()        # nach jeder Pause ein neuer Effekt
     if scene is not engine.scene:
         engine.frame_at = 0.0
@@ -1703,6 +1872,9 @@ def OnInit():
     ShowDice.reset()
     engine.reset()
     setup.start()
+    load_old_layout()
+    team.reset()
+    team.join()
     if not INTRO:
         intro = None
     elif INTRO_MODE == "TEXT":
@@ -1721,6 +1893,7 @@ def OnInit():
 
 
 def OnDeInit():
+    team.save(0.0)                      # abgemeldet
     engine.scene, engine.faders = None, ()
     if device.isAssigned():
         if OUTRO:
@@ -1753,6 +1926,15 @@ def linked_event(channel, cc):
     for old in [cc] + OLD_CCS.get((channel, cc), []):
         if event_id is None:
             event_id = find_link(-1, channel, old)
+    # zuletzt: Verknuepfungen aus der Zeit vor der NanoKonfig (andere Nummern im Geraet)
+    if event_id is None and AUTO_SETUP:
+        ports = [own] + ([p for p in PORTS if p != own] if own in PORTS else []) + [-1]
+        layouts = [own_old_ccs] if own_old_ccs else [FACTORY_CCS]
+        for layout in layouts:
+            old = layout.get((channel, cc))
+            for port in ports:
+                if event_id is None and old is not None:
+                    event_id = find_link(port, old[0], old[1])
     return event_id
 
 
@@ -1802,6 +1984,12 @@ def fn_channel(code):
     if kind in ("CHMUTE", "CHSOLO") and number.isdigit():
         return int(number) - 1
     return None
+
+
+def fn_insert(code):
+    """Mixer-Spur, wenn die Taste sie stumm schaltet - fuer die LED (auf allen nanos gleich)"""
+    kind, _, number = (code or "").partition(":")
+    return int(number) if kind == "MXMUTE" and number.isdigit() else None
 
 
 def call(fn, *args):
@@ -1947,6 +2135,7 @@ def press(button, event):
             event.data2 = value
     elif event.data2 > 0:           # Transport: nur der Druck zaehlt
         button.active = not button.active
+    team.touched()
 
 
 def OnUpdateBeatIndicator(value):
@@ -1965,6 +2154,9 @@ def OnIdle():
             reload_if_changed()
         except Exception as error:
             print("OstlerTekkers NanoKonfig: Nachladen fehlgeschlagen (%s)" % error)
+    if setup.found is not None:
+        keep_old_layout()
+    team.idle(now)
     if refresh_at is not None and time.perf_counter() >= refresh_at:
         refresh_at = None
         for button in buttons.values():

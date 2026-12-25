@@ -156,15 +156,3 @@ namespace Platform
         return res == ERROR_SUCCESS;
     }
 }
-
-namespace Platform
-{
-    FLMainWindow findFLMainWindow() { return {}; }
-    std::unique_ptr<OverlayCanvas> createOverlayCanvas (juce::Component&) { return {}; }
-    std::unique_ptr<ScrollWatch> watchScrollWheel (std::function<void (juce::Point<int>)>) { return {}; }
-    bool windowCaptureSupported() { return false; }
-    bool screenCaptureAllowed() { return false; }
-    void requestScreenCapture() {}
-    void openScreenCaptureSettings() {}
-    std::unique_ptr<WindowCapture> captureWindow (juce::uint32, int, int, int, FrameCallback) { return {}; }
-}

@@ -85,6 +85,103 @@ class NanoKonfigTests(unittest.TestCase):
             device.getPortNumber, device.findEventID = old
             if old_rec is not None: general.processRECEvent = old_rec
 
+    def two(self, ports="1,2"):
+        """Zwei Instanzen im selben Ordner, jede mit eigenem device-Modul (eigener Port, eigener Ausgang)"""
+        import types, device
+        a = self.load([("PORTS", ports), ("INTRO", "false"), ("AUTO_CHANNELS", "false")] if ports else [("INTRO", "false"), ("AUTO_CHANNELS", "false")])
+        sys.modules.pop(a.__name__)
+        sys.path.insert(0, self.dir)
+        b = importlib.import_module(a.__name__)
+        sys.path.remove(self.dir)
+        for m, port in ((a, 1), (b, 2)):
+            d = types.SimpleNamespace(sent=[], getPortNumber=lambda port=port: port, isAssigned=lambda: True,
+                                      findEventID=lambda c, f: 0xFFFFFFFF, midiOutSysex=lambda x: None)
+            d.midiOutMsg = d.sent.append
+            m.device = d
+            m.OnInit()
+        return a, b
+
+    def test_two_nanos_same_buttons(self):
+        """Taste auf einer nano an: Beat-Blinken auf BEIDEN, Lichtshow haelt auf beiden an - und umgekehrt"""
+        a, b = self.two()
+        play = [False]
+        import transport
+        for m in (a, b): m.transport.isPlaying = lambda: play[0]
+        def idle():
+            for m in (a, b, a, b): m.OnIdle()
+        idle()
+        self.assertIsNotNone(a.engine.scene); self.assertIsNotNone(b.engine.scene)
+        self.assertEqual(type(a.engine.scene).__name__, type(b.engine.scene).__name__)
+        for first, second in ((a, b), (b, a)):
+            key = (0xB0 | (a.GROUP_CH - 1), a.MUTE_CC[2] if first is a else a.SOLO_CC[4])
+            first.OnMidiMsg(E(key[0], key[1], 127)); idle()
+            self.assertTrue(first.buttons[key].active and second.buttons[key].active)
+            self.assertIsNone(second.engine.scene, "Lichtshow ist auf der anderen nano auch aus")
+            self.assertEqual(second.buttons[key].sent, 127)
+            second.OnMidiMsg(E(key[0], key[1], 127)); idle()         # auf der ANDEREN wieder ausschalten
+            self.assertFalse(first.buttons[key].active or second.buttons[key].active)
+            self.assertIsNotNone(first.engine.scene); self.assertIsNotNone(second.engine.scene)
+        # nach vielen Pausen beginnt die Lichtshow auf beiden mit demselben Effekt
+        for _ in range(6):
+            play[0] = True; idle(); play[0] = False; idle()
+            if hasattr(a.chase, "next_effect"):
+                a.chase.next_effect(); b.chase.next_effect(); b_name = type(b.chase.effect).__name__
+                self.assertEqual(type(a.chase.effect).__name__, b_name)
+                a.chase.next_effect()                                # eine laeuft weiter als die andere
+        self.assertEqual(a.team.pauses, b.team.pauses)
+
+    def test_two_nanos_plugged_later_and_single(self):
+        a, b = self.two()
+        key = (0xB0 | (a.GROUP_CH - 1), a.SOLO_CC[0])
+        a.OnMidiMsg(E(key[0], key[1], 127)); a.OnIdle()
+        b.OnInit(); b.OnIdle()                                       # zweite nano neu angesteckt
+        self.assertTrue(b.buttons[key].active)
+        a.OnDeInit(); b.OnInit(); b.OnIdle()                         # FL neu gestartet: nichts Altes uebernehmen
+        self.assertFalse(b.buttons[key].active)
+        a, b = self.two(None)                                        # nicht als Gruppe eingetragen: jede fuer sich
+        a.OnMidiMsg(E(key[0], key[1], 127)); a.OnIdle(); b.OnIdle()
+        self.assertFalse(b.buttons[key].active)
+
+    def test_links_from_before(self):
+        """Verknuepfungen aus der Zeit vor der NanoKonfig gelten weiter (Werk und eigener KORG-Editor)"""
+        a, b = self.two()
+        gch, tch = a.GROUP_CH - 1, a.TRANSPORT_CH - 1
+        links = {(1, 0, 0): 11, (-1, 0, 41): 12, (1, 0, 64): 13, (1, 5, 90): 14, (9, 0, 1): 99}
+        for m in (a, b):
+            m.midi.EncodeRemoteControlID = lambda p, c, cc: (p, c, cc)
+            m.device.findEventID = lambda code, f: links.get(code, 0xFFFFFFFF)
+        for m in (a, b):
+            self.assertEqual(m.linked_event(gch, m.FADER_CC[0]), 11)
+            self.assertEqual(m.linked_event(tch, m.PLAY_CC), 12)
+            self.assertEqual(m.linked_event(gch, m.REC_CC[0]), 13)
+            self.assertIsNone(m.linked_event(gch, m.FADER_CC[1]), "Port 9 gehoert einem anderen Controller")
+            links[(2, gch, m.FADER_CC[0])] = 55
+            self.assertEqual(b.linked_event(gch, m.FADER_CC[0]), 55, "neue Verknuepfung geht vor")
+            del links[(2, gch, m.FADER_CC[0])]
+        # eigenes Layout: Fader 3 = Kanal 6, CC 90
+        scene = bytearray(a.make_scene())
+        at = 3 + 2 * 31
+        scene[at] = 5; scene[at + 3] = 90
+        self.assertEqual(a.old_layout(bytes(scene))[(gch, a.FADER_CC[2])], (5, 90))
+        self.assertEqual(a.old_layout(a.make_scene()), {})
+        # ueber den echten Ablauf: Geraet antwortet mit seinem Layout
+        a.setup.start(); a.setup.ask(1.0)
+        a.setup.answer(bytes([0xF0, 0x7E, 0, 6, 2, 0x42, 0x13, 1, 0, 0, 0xF7]), 1.1)
+        self.assertEqual(a.setup.step, "read")
+        a.setup.answer(a.setup.header + bytes([0x7F, 0x7F, 2, 3, 5, 0x40]) + a.pack(bytes(scene)) + b"\xf7", 1.2)
+        self.assertEqual(a.setup.step, "send")
+        a.OnIdle()
+        self.assertEqual(a.linked_event(gch, a.FADER_CC[2]), 14)
+        a.own_old_ccs = {}; a.OnInit()                               # naechster FL-Start: aus der Datei
+        self.assertEqual(a.linked_event(gch, a.FADER_CC[2]), 14)
+
+    def test_mixer_mute_function_led(self):
+        a, b = self.two()
+        for m in (a, b):
+            m.functions[(0xB0 | (m.GROUP_CH - 1), m.SOLO_CC[0])] = "MXMUTE:4"
+            btn = m.buttons[(0xB0 | (m.GROUP_CH - 1), m.SOLO_CC[0])]; btn.look_up()
+            self.assertEqual(btn.track, 4)
+
     def test_studio_matches_reference(self):
         """Lichtstudio: Skript rechnet exakt wie die Referenz (gegen die auch das FL Tool geprueft wird)"""
         import json

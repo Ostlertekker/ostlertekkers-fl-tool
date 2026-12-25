@@ -26,6 +26,7 @@ public:
                           "OstlerTekkers FL Tool " + getApplicationVersion(), 256 * 1024));
         juce::Logger::setCurrentLogger (logger.get());
         settings = std::make_unique<AppSettings>();
+        FLMidiSetup::wantedDevices() = settings->nanoDevices;
         Lang::english() = settings->wantsEnglish();       // Sprache vor dem Aufbau der Oberflaeche festlegen
         // Setup per Kommandozeile (z. B. Doppelklick auf .otfl): --import-setup <datei> / --export-setup <datei>
         {
@@ -42,6 +43,7 @@ public:
         ensureNano ("Start");
         // nano erst nach dem Start angesteckt (oder zweite nano): neu eintragen, solange FL nicht laeuft
         midiWatch.onChange = [this] { setupFLMidi ("MIDI-Geraete geaendert"); };
+        midiWatch.onTick = [this] { keepNanoRight(); };
         midiWatch.startTimer (3000);
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         showSettings();                                   // immer zuerst die Einstellungen
@@ -66,7 +68,6 @@ public:
     void shutdown() override
     {
         midiWatch.stopTimer();
-        rackBackground.reset();
         overlay.reset();
         bootSound.reset();
         splash.reset();
@@ -157,10 +158,6 @@ private:
                                      [this] { if (overlay) overlay->settingsChanged(); },
                                      [this] { previewOverlay(); });
         window = std::make_unique<MainWindow> (content);
-        // Bild im Channel Rack: laeuft mit, solange das FL Tool laeuft
-        if (rackBackground == nullptr) rackBackground = std::make_unique<RackBg::Controller> (*settings);
-        settings->onRackBackgroundChanged = [this] { if (rackBackground != nullptr) rackBackground->settingsChanged(); };
-        settings->rackBackgroundState = [this] { return rackBackground != nullptr ? (int) rackBackground->getState() : 0; };
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
         charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; },
                                                  [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
@@ -194,7 +191,7 @@ private:
     // Meldet, wenn sich die angeschlossenen MIDI-Geraete aendern
     struct MidiWatch : juce::Timer
     {
-        std::function<void()> onChange;
+        std::function<void()> onChange, onTick;
         juce::String last;
         void timerCallback() override
         {
@@ -203,9 +200,24 @@ private:
             for (auto& d : juce::MidiOutput::getAvailableDevices()) now << d.name << "|";
             if (last.isNotEmpty() && now != last && onChange) onChange();
             last = now;
+            if (onTick) onTick();
         }
     };
     MidiWatch midiWatch;
+
+    // Laeuft alle 3 Sekunden: Nach einem Update bei offenem FL (oder wenn FL ohne das FL Tool gestartet wurde) wird
+    // alles eingetragen, sobald FL zu ist. Weicht die Einstellungsdatei beim Skript ab, wird sie neu geschrieben.
+    bool flWasRunning = false;
+    void keepNanoRight()
+    {
+        if (settings == nullptr) return;
+        const bool running = Platform::findFL().running;
+        if (flWasRunning && ! running)      // FL schreibt seine Einstellungen beim Beenden, darum kurz warten
+            juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) ensureNano ("FL beendet"); });
+        flWasRunning = running;
+        if (Nano::installState() == Nano::InstallState::current && ! Nano::cfgCurrent (settings->nano))
+            Nano::writeCfg (settings->nano);
+    }
 
     // FL-MIDI-Einstellungen fuer den nanoKONTROL2 setzen (nur Windows, nur wenn FL nicht laeuft)
     void setupFLMidi (const char* when)
@@ -289,7 +301,6 @@ private:
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<AppSettings> settings;
     std::unique_ptr<MainWindow> window;
-    std::unique_ptr<RackBg::Controller> rackBackground;   // Bild im Channel Rack
     std::unique_ptr<Charm::Window> charm;                 // nach window: wird zuerst abgebaut
     struct Auditor : juce::Timer
     {

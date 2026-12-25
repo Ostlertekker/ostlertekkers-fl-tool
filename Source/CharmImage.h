@@ -13,7 +13,7 @@
 //     (durch ein Loch im Motiv oder - wenn oben kein Platz ist - eine Metall-Oese an der Oberkante).
 namespace CharmImage
 {
-    enum class Mode { Alpha, Removed, Whole };
+    enum class Mode { Alpha, Removed, Whole, Kept };       // Kept: Nutzer will den Hintergrund behalten
 
     struct Cutout
     {
@@ -28,6 +28,7 @@ namespace CharmImage
         {
             case Mode::Alpha:   return en ? "Transparency taken from the PNG" : juce::String::fromUTF8 ("Transparenz aus der PNG übernommen");
             case Mode::Removed: return en ? "Background removed automatically" : juce::String::fromUTF8 ("Hintergrund automatisch entfernt");
+            case Mode::Kept:    return en ? "Picture with its background" : juce::String ("Bild mit Hintergrund");
             default:            return en ? "No plain background found - whole picture used" : juce::String::fromUTF8 ("Kein einfarbiger Hintergrund erkannt – ganzes Bild verwendet");
         }
     }
@@ -81,7 +82,7 @@ namespace CharmImage
     }
 
     // ------------------------------------------------------------------ 1. Freistellen
-    inline Cutout cutout (const juce::Image& source, int maxSide = 420)
+    inline Cutout cutout (const juce::Image& source, int maxSide = 420, bool removeBackground = true)
     {
         Cutout out;
         auto img = toArgb (source, maxSide);
@@ -108,6 +109,8 @@ namespace CharmImage
             mask = alpha;
             out.mode = Mode::Alpha;
         }
+        else if (! removeBackground)
+            out.mode = Mode::Kept;
         else
         {
             // Randfarbe: Median aller Randpixel
@@ -206,7 +209,7 @@ namespace CharmImage
             }
         }
         // Ganzes Bild: weich gerundete Ecken, damit es wie ein Anhaenger wirkt (die Form bleibt das Bild selbst)
-        if (out.mode == Mode::Whole)
+        if (out.mode == Mode::Whole || out.mode == Mode::Kept)
         {
             juce::Image m (juce::Image::ARGB, cw, chh, true);
             { juce::Graphics g (m); g.setColour (juce::Colours::white); g.fillRoundedRectangle (0, 0, (float) cw, (float) chh, juce::jmin (cw, chh) * 0.12f); }
@@ -348,12 +351,13 @@ namespace CharmImage
     {
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("OstlerTekkers FL Tool").getChildFile ("Anhaenger");
     }
+    inline juce::File originalFile() { return folder().getChildFile ("original.png"); }
     // Bild freistellen und als PNG (mit Transparenz) ablegen. Das Original bleibt unangetastet.
-    inline juce::File importImage (const juce::File& source, Mode& mode, juce::String& error)
+    inline juce::File importImage (const juce::File& source, Mode& mode, juce::String& error, bool removeBackground = true)
     {
         auto src = juce::ImageFileFormat::loadFrom (source);
         if (! src.isValid()) { error = juce::String::fromUTF8 ("Bild konnte nicht gelesen werden (JPG oder PNG)."); return {}; }
-        auto cut = cutout (src);
+        auto cut = cutout (src, 420, removeBackground);
         if (! cut.image.isValid()) { error = juce::String::fromUTF8 ("Bild konnte nicht verarbeitet werden."); return {}; }
         mode = cut.mode;
         auto dir = folder(); dir.createDirectory();
@@ -362,7 +366,13 @@ namespace CharmImage
         auto f = dir.getChildFile ("motiv_" + hash + ".png");
         if (! f.replaceWithData (mem.getData(), mem.getDataSize())) { error = juce::String::fromUTF8 ("Konnte nicht speichern: ") + f.getFullPathName(); return {}; }
         // die Modus-Info (fuer die Anzeige) daneben merken
-        f.withFileExtension ("txt").replaceWithText (cut.mode == Mode::Alpha ? "alpha" : cut.mode == Mode::Removed ? "removed" : "whole");
+        f.withFileExtension ("txt").replaceWithText (cut.mode == Mode::Alpha ? "alpha" : cut.mode == Mode::Removed ? "removed" : cut.mode == Mode::Kept ? "kept" : "whole");
+        // das Bild mit Hintergrund dazu merken (verkleinert), damit "Hintergrund entfernen" jederzeit umschaltbar ist
+        if (source != originalFile())
+        {
+            juce::MemoryOutputStream o; juce::PNGImageFormat().writeImageToStream (toArgb (src, 840), o);
+            originalFile().replaceWithData (o.getData(), o.getDataSize());
+        }
         // alte Motive aufraeumen (nur in unserem eigenen Ordner)
         for (auto& old : dir.findChildFiles (juce::File::findFiles, false, "motiv_*"))
             if (old.getFileNameWithoutExtension() != f.getFileNameWithoutExtension()) old.deleteFile();
@@ -371,7 +381,7 @@ namespace CharmImage
     inline Mode storedMode (const juce::File& png)
     {
         auto t = png.withFileExtension ("txt").loadFileAsString().trim();
-        return t == "alpha" ? Mode::Alpha : t == "removed" ? Mode::Removed : Mode::Whole;
+        return t == "alpha" ? Mode::Alpha : t == "removed" ? Mode::Removed : t == "kept" ? Mode::Kept : Mode::Whole;
     }
     inline Pendant loadPendant (const juce::File& png)
     {

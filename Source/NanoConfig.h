@@ -371,6 +371,40 @@ namespace Nano
         return ok;
     }
 
+    // Passt die Datei beim Skript zu den Einstellungen? Eine gerade laufende Vorschau (PREVIEW) zaehlt nicht als Abweichung
+    inline bool sameCfg (const juce::String& onDisk, const juce::String& wanted)
+    {
+        auto lines = [] (const juce::String& t)
+        {
+            auto l = juce::StringArray::fromLines (t); juce::StringArray out;
+            for (auto& x : l) if (x.isNotEmpty() && ! x.startsWith ("PREVIEW=") && ! x.startsWith ("SIGNATUR=")) out.add (x);
+            return out;
+        };
+        return lines (onDisk) == lines (wanted) && onDisk.contains ("SIGNATUR=");
+    }
+    inline bool cfgCurrent (const Settings& s)
+    {
+        auto f = scriptFolder().getChildFile (cfgName);
+        return f.existsAsFile() && sameCfg (f.loadFileAsString(), s.cfgText (FLMidiSetup::nanoPortsNow (scriptFolder().getFileName())));
+    }
+
+    // Lebenszeichen des Skripts in FL, eine Datei je nano (schreibt das Skript, siehe class Team dort)
+    struct ScriptState { bool running = false, output = false, answered = false; juce::String setup; };
+    inline ScriptState parseScriptState (const juce::String& text, double nowSeconds)
+    {
+        ScriptState r;
+        auto l = juce::StringArray::fromLines (text);
+        if (l.size() < 10 || l[0] != "NANO1" || l[9] != "END") return r;
+        r.running = std::abs (nowSeconds - l[2].getDoubleValue()) < 12.0;
+        r.output = l[5] == "1"; r.setup = l[6]; r.answered = l[7] == "1";
+        return r;
+    }
+    inline ScriptState scriptState (int port)
+    {
+        auto f = scriptFolder().getChildFile ("OstlerTekkers_NanoKonfig." + juce::String (port) + ".state");
+        return parseScriptState (f.loadFileAsString(), (double) juce::Time::currentTimeMillis() / 1000.0);
+    }
+
     // Dieselbe Schrift wie im Skript (3 Zeilen hoch)
     inline juce::StringArray textRows (const juce::String& raw)
     {

@@ -5,17 +5,6 @@
 #include "Text.h"
 #include "FLTheme.h"
 
-// Eigenes Bild im Channel Rack (FL-Design -> Channel Rack Background)
-struct RackBackgroundSettings
-{
-    bool on = false;
-    juce::File image;                // Kopie im Ordner des FL Tools
-    juce::String imageName;          // Name der Originaldatei (Anzeige)
-    float transparency = 0.4f;       // 0 = voll sichtbar, 1 = unsichtbar
-    float size = 1.0f;               // 1 = fuellt das Rack
-    float posX = 0.5f, posY = 0.5f;  // 0..1
-};
-
 struct OverlaySettings
 {
     bool enabled = false;
@@ -70,12 +59,11 @@ struct AppSettings
     bool glitch = true;
     bool closeAfterLaunch = true;    // ohne Overlay: Tool nach dem FL-Start schliessen
     bool keepScriptUpdated = true;
+    int nanoDevices = 0;             // wie viele nanoKONTROL2: 0 automatisch, 1 bis 3
     bool nanoLive = true;            // Vorschau live auf dem echten nanoKONTROL2 (wenn FL nicht laeuft)
-    RackBackgroundSettings rackBackground;
-    std::function<void()> onRackBackgroundChanged;       // setzt Main.cpp (Verbindung zum laufenden Hintergrund)
-    std::function<int()> rackBackgroundState;            // RackBg::State als Zahl, fuer die Anzeige
     int charmSide = 2;               // Fenster-Anhaenger: 0 aus, 1 links, 2 rechts
     int charmMotif = 0;              // 0 Original-Becher, 1 eigenes Bild
+    bool charmRemoveBg = true;       // Hintergrund des eigenen Bilds entfernen
     juce::String charmImage;         // freigestelltes eigenes Motiv (PNG im App-Ordner)
     juce::File charmImageFile() const { return charmMotif == 1 && charmImage.isNotEmpty() ? juce::File (charmImage) : juce::File(); }
     juce::String language = "auto";  // "auto" (Systemsprache), "de", "en"
@@ -152,19 +140,11 @@ struct AppSettings
         closeAfterLaunch = p.getBoolValue ("closeAfterLaunch", closeAfterLaunch);
         keepScriptUpdated = p.getBoolValue ("nano.keepUpdated", keepScriptUpdated);
         nanoLive = p.getBoolValue ("nano.live", nanoLive);
+        nanoDevices = juce::jlimit (0, 3, p.getIntValue ("nano.devices", nanoDevices));
         charmSide = juce::jlimit (0, 2, p.getIntValue ("charm.side", charmSide));
-        {
-            auto& r = rackBackground;
-            r.on = p.getBoolValue ("rack.on", r.on);
-            r.image = juce::File::isAbsolutePath (p.getValue ("rack.image")) ? juce::File (p.getValue ("rack.image")) : juce::File();
-            r.imageName = p.getValue ("rack.imageName");
-            r.transparency = juce::jlimit (0.0f, 1.0f, (float) p.getDoubleValue ("rack.transparency", r.transparency));
-            r.size = juce::jlimit (0.25f, 3.0f, (float) p.getDoubleValue ("rack.size", r.size));
-            r.posX = juce::jlimit (0.0f, 1.0f, (float) p.getDoubleValue ("rack.posX", r.posX));
-            r.posY = juce::jlimit (0.0f, 1.0f, (float) p.getDoubleValue ("rack.posY", r.posY));
-        }
         charmMotif = juce::jlimit (0, 1, p.getIntValue ("charm.motif", charmMotif));
         charmImage = p.getValue ("charm.image", charmImage);
+        charmRemoveBg = p.getBoolValue ("charm.removeBg", charmRemoveBg);
         language = p.getValue ("language", language);
 
         auto& o = overlay;
@@ -234,16 +214,11 @@ struct AppSettings
         p.setValue ("closeAfterLaunch", closeAfterLaunch);
         p.setValue ("nano.keepUpdated", keepScriptUpdated);
         p.setValue ("nano.live", nanoLive);
+        p.setValue ("nano.devices", nanoDevices);
         p.setValue ("charm.side", charmSide);
-        p.setValue ("rack.on", rackBackground.on);
-        p.setValue ("rack.image", rackBackground.image.getFullPathName());
-        p.setValue ("rack.imageName", rackBackground.imageName);
-        p.setValue ("rack.transparency", (double) rackBackground.transparency);
-        p.setValue ("rack.size", (double) rackBackground.size);
-        p.setValue ("rack.posX", (double) rackBackground.posX);
-        p.setValue ("rack.posY", (double) rackBackground.posY);
         p.setValue ("charm.motif", charmMotif);
         p.setValue ("charm.image", charmImage);
+        p.setValue ("charm.removeBg", charmRemoveBg);
         p.setValue ("language", language);
 
         auto& o = overlay;

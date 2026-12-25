@@ -2,6 +2,23 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.70 – Zwei oder drei nanoKONTROL2 laufen gemeinsam, alte Belegungen gelten weiter
+
+- **Mehrere nanoKONTROL2:** Eine Taste auf einem Gerät gilt sofort auch auf den anderen, mit Beat Sync und LEDs. Die
+  Lichtshow bei Pause geht auf allen gemeinsam an und aus und beginnt mit demselben Effekt.
+- **NanoKonfig → Übersicht:** Auswahl „Wie viele nanoKONTROL2 hast du?“ mit Automatisch, 1, 2 oder 3 Geräten. Weitere
+  Geräte werden in FL schon vorbereitet, auch wenn sie noch nicht angesteckt sind.
+- **Alte Belegungen:** Was vorher mit „Link to controller“ verknüpft war, gilt weiter, solange die Taste keine neue
+  Verknüpfung oder Funktion hat. Auch eine eigene Belegung aus dem KORG KONTROL Editor wird übernommen.
+- **Einrichtung nach einem Update:** Läuft FL gerade, trägt das FL Tool alles ein, sobald FL beendet ist. Unter Windows
+  startet es nach dem Update im Konto des angemeldeten Nutzers.
+- **Diagnose:** zeigt bei laufendem FL für jede nano, ob das Skript läuft und das Gerät antwortet. „Datei weicht ab“
+  erscheint nicht mehr wegen einer Vorschau, eine echte Abweichung wird von selbst behoben.
+- **Mixer-Spur stumm:** Die LED zeigt den echten Zustand der Spur.
+- **Fenster-Anhänger:** kleinere, modernere Vorschau. Beim eigenen Bild lässt sich wählen, ob der Hintergrund entfernt
+  wird oder bleibt.
+- **Channel Rack Background** ist wieder entfernt, samt der Freigabe „Bildschirmaufnahme“, die es gebraucht hat.
+
 ## 2.0.69 – Rack-Bild steht still, leere Inserts sind still, Samples auf die Ebenen ziehen
 
 - **Channel Rack Background:** Das Bild erscheint nur noch im Channel Rack. Liegt der Sampler oder ein anderes

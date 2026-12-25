@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.69"
+  #define AppVersion "2.0.70"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
@@ -107,7 +107,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:WebView}"; Flags: waituntilterminated skipifdoesntexist; Check: NeedsWebView2
 ; nach einem automatischen Update (leise Installation) das FL Tool wieder starten
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
+; (als der angemeldete Nutzer, nicht als Admin - sonst landen die FL-Einstellungen beim falschen Konto)
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WizardSilent
 Filename: "{app}\{#AppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 ; Deinstallation: Programm + Verknuepfungen werden entfernt. Deine Einstellungen (AppData) und die

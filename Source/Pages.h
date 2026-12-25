@@ -53,13 +53,26 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (16.0f, 6.0f);
-        g.setColour (juce::Colour (0xff111114)); g.fillRoundedRectangle (r, 12.0f);
-        g.setColour (juce::Colour (0xff1c1c20)); g.fillRect (r.withHeight (4.0f));          // Fensterkante, an der er haengt
-        const float s = 1.1f;
-        const float theta = 0.22f * (float) std::sin (time * 2.1), phi = 0.30f * (float) std::sin (time * 2.1 - 0.5);
-        Charm::draw (g, { r.getCentreX(), r.getY() + 3.0f }, theta, phi, s, pendant.isValid() ? &pendant : nullptr);
-        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (juce::FontOptions (12.0f));
-        g.drawText (status, r.removeFromBottom (22.0f).reduced (12.0f, 0), juce::Justification::centredRight);
+        juce::Path clip; clip.addRoundedRectangle (r, 14.0f);
+        g.setGradientFill ({ juce::Colour (0xff1b1b20), r.getX(), r.getY(), juce::Colour (0xff101013), r.getX(), r.getBottom(), false });
+        g.fillPath (clip);
+        const auto at = juce::Point<float> (r.getRight() - 74.0f, r.getY());
+        {
+            juce::Graphics::ScopedSaveState keep (g);
+            g.reduceClipRegion (clip);
+            juce::ColourGradient glow (juce::Colours::white.withAlpha (0.07f), at.x, r.getCentreY() + 8.0f, juce::Colours::transparentWhite, at.x + 90.0f, r.getCentreY() + 8.0f, true);
+            g.setGradientFill (glow); g.fillRect (r);
+            const float s = (r.getHeight() - 10.0f) / 158.0f;              // Kette + Anhaenger passen immer ganz hinein
+            const float theta = 0.16f * (float) std::sin (time * 2.1), phi = 0.22f * (float) std::sin (time * 2.1 - 0.5);
+            Charm::draw (g, { at.x, at.y }, theta, phi, s, pendant.isValid() ? &pendant : nullptr);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
+        auto text = r.reduced (18.0f, 0).withTrimmedRight (140.0f).withSizeKeepingCentre (r.getWidth() - 176.0f, 40.0f);
+        text.setX (r.getX() + 18.0f);
+        g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        g.drawText (de ("Vorschau"), text.removeFromTop (20.0f), juce::Justification::centredLeft);
+        g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f));
+        g.drawText (status, text, juce::Justification::centredLeft);
     }
     void visibilityChanged() override { if (isShowing()) { refresh(); startTimerHz (30); } else stopTimer(); }
     void parentHierarchyChanged() override { visibilityChanged(); }
@@ -172,7 +185,7 @@ public:
             r.removeFromLeft (8);
             pickImage.setBounds (r);
         };
-        lang.add (de ("Anhänger-Motiv"), de ("Eigenes JPG oder PNG: Der Hintergrund wird automatisch entfernt, das Motiv hängt in seiner eigenen Form an der Kette."),
+        lang.add (de ("Anhänger-Motiv"), de ("Eigenes JPG oder PNG, hängt an derselben Kette."),
                   &motifButtons, 300);
         motifBox.onChange = [this]
         {
@@ -180,10 +193,21 @@ public:
             if (m == 1 && ! juce::File (settings.charmImage).existsAsFile()) { chooseCharmImage(); return; }   // noch kein Bild: gleich auswaehlen
             settings.charmMotif = m;
             settings.save();
+            showCharmRows();
             charmPreview.refresh();
         };
         pickImage.onClick = [this] { chooseCharmImage(); };
-        lang.addCustom (&charmPreview, 250);
+        charmBgRow = lang.add (de ("Bildhintergrund entfernen"), de ("An: Nur das Motiv hängt an der Kette. Aus: Das ganze Bild mit Hintergrund."), &charmBg, 44);
+        charmBg.setToggleState (settings.charmRemoveBg, juce::dontSendNotification);
+        charmBg.onClick = [this]
+        {
+            settings.charmRemoveBg = charmBg.getToggleState();
+            settings.save();
+            if (CharmImage::originalFile().existsAsFile()) useCharmImage (CharmImage::originalFile());
+            else chooseCharmImage();                                        // Bild aus einer aelteren Version: Original fehlt
+        };
+        lang.addCustom (&charmPreview, 128);
+        showCharmRows();
 
         lang.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
                   &autoUpdate, 44);
@@ -278,7 +302,16 @@ public:
         {
             if (safe == nullptr) return;
             auto f = fc.getResult();
-            if (f == juce::File()) { safe->motifBox.setSelectedId (safe->settings.charmMotif + 1, juce::dontSendNotification); return; }
+            if (f == juce::File())
+            {
+                safe->motifBox.setSelectedId (safe->settings.charmMotif + 1, juce::dontSendNotification);
+                if (! CharmImage::originalFile().existsAsFile())            // ohne Original bleibt es beim freigestellten Bild
+                {
+                    safe->settings.charmRemoveBg = true; safe->settings.save();
+                    safe->charmBg.setToggleState (true, juce::dontSendNotification);
+                }
+                return;
+            }
             safe->useCharmImage (f);
         });
     }
@@ -287,7 +320,7 @@ public:
     bool useCharmImage (const juce::File& f)
     {
         CharmImage::Mode mode; juce::String err;
-        auto stored = CharmImage::importImage (f, mode, err);
+        auto stored = CharmImage::importImage (f, mode, err, settings.charmRemoveBg);
         if (stored == juce::File())
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Fenster-Anhänger"), err);
@@ -298,10 +331,13 @@ public:
         settings.charmMotif = 1;
         settings.save();
         motifBox.setSelectedId (2, juce::dontSendNotification);
+        showCharmRows();
         charmPreview.refresh();
         return true;
     }
     CharmPreview& getCharmPreview() { return charmPreview; }
+    juce::ToggleButton& getCharmBackgroundSwitch() { return charmBg; }
+    void showCharmRows() { if (charmBgRow != nullptr) { charmBgRow->setVisible (settings.charmMotif == 1); relayout(); } }
     void exportSetup()
     {
         auto suggested = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
@@ -386,9 +422,9 @@ private:
     Ui::Card* updateCard = nullptr;
     Ui::Row* updateRow = nullptr;
     juce::TextButton later, now;
-    Ui::Row *flRow = nullptr, *nanoRow = nullptr, *themeRow = nullptr;
+    Ui::Row *flRow = nullptr, *nanoRow = nullptr, *themeRow = nullptr, *charmBgRow = nullptr;
     juce::TextButton flButton, nanoButton, themeButton, go, test;
-    juce::ToggleButton autoUpdate;
+    juce::ToggleButton autoUpdate, charmBg;
     juce::Label note;
     Footer footer, updateButtons, shareButtons;
     juce::TextButton exportBtn, importBtn;

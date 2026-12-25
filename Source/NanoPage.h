@@ -235,6 +235,16 @@ public:
         cardTab[&st] = tabOverview;
         scriptRow = st.add ("Skript in FL Studio", {}, &scriptBtn, 160);
         scriptBtn.onClick = [this] { Nano::install(); writeCfg(); refreshOverview(); };
+        devicesRow = st.add ("Wie viele nanoKONTROL2 hast du?", {}, &devicesBar, 400);
+        devicesBar.setSelected (settings.nanoDevices, false);
+        devicesBar.onChange = [this] (int n)
+        {
+            settings.nanoDevices = FLMidiSetup::wantedDevices() = n;
+            settings.save();
+            FLMidiSetup::applyNow (Nano::scriptFolder().getFileName());      // nur wenn FL nicht laeuft, sonst sobald FL zu ist
+            writeCfg();
+            refreshOverview();
+        };
         chaseSumRow = st.add ("Lauflicht", {}, &toShowBtn, 160);
         toShowBtn.setButtonText (de ("Lichtshow öffnen"));
         toShowBtn.onClick = [this] { showTab (tabShow); };
@@ -256,6 +266,16 @@ public:
         scriptRow->setDescription (state == Nano::InstallState::missing ? de ("Noch nicht installiert – ohne Skript steuert FL die LEDs nicht.")
                                    : state == Nano::InstallState::outdated ? de ("Eine ältere Version ist installiert.")
                                    : de ("Installiert und aktuell. Das FL Tool stellt die nano in FL automatisch ein (beim Start über das FL Tool)."));
+        {
+            juce::StringArray names; for (auto& d : juce::MidiOutput::getAvailableDevices()) names.add (d.name);
+            int found = 0; for (auto& n : names) found += n.containsIgnoreCase ("nanoKONTROL2") ? 1 : 0;
+            juce::String text = found == 0 ? de ("Gerade keins angesteckt.") : found == 1 ? de ("Gerade ist 1 Gerät angesteckt.") : de ("Gerade angesteckte Geräte: ") + juce::String (found) + ".";
+            text << " " << (settings.nanoDevices == 0 ? de ("Alle angesteckten machen dasselbe: Tasten, Beat Sync und Lichtshow.")
+                          : settings.nanoDevices == 1 ? de ("Nur ein Gerät wird in FL eingetragen.")
+                                                      : de ("Jedes bekommt in FL einen eigenen Port, alle machen dasselbe: Tasten, Beat Sync und Lichtshow."));
+            if (Platform::findFL().running) text << " " << de ("Eine Änderung gilt, sobald FL neu gestartet ist.");
+            devicesRow->setDescription (text);
+        }
         chaseSumRow->setDescription (settings.nano.chase.isNotEmpty()
                                          ? chaseName() + juce::String::fromUTF8 ("  ·  ") + (settings.nano.chaseWhenStopped ? de ("bei Stop") : de ("nicht bei Stop"))
                                                + ", " + (settings.nano.chaseWhenPlaying ? de ("beim Spielen") : de ("nicht beim Spielen"))
@@ -1792,8 +1812,9 @@ private:
     NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Sequencer", "Presets", "Audio", "MIDI" } };
     std::map<Ui::Card*, int> cardTab;
     // Uebersicht
+    NanoUi::SegmentBar devicesBar { { "Automatisch", juce::String::fromUTF8 ("1 Gerät"), juce::String::fromUTF8 ("2 Geräte"), juce::String::fromUTF8 ("3 Geräte") } };
     juce::TextButton scriptBtn, toShowBtn, toStudioBtn, toPresetsBtn;
-    Ui::Row *scriptRow = nullptr, *chaseSumRow = nullptr, *studioSumRow = nullptr, *presetSumRow = nullptr, *seqSumRow = nullptr;
+    Ui::Row *scriptRow = nullptr, *devicesRow = nullptr, *chaseSumRow = nullptr, *studioSumRow = nullptr, *presetSumRow = nullptr, *seqSumRow = nullptr;
     juce::TextButton toSeqBtn;
     // Lichtstudio
     juce::ComboBox fxBox, rateBox, dirBox;

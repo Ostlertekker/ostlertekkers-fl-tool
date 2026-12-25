@@ -338,7 +338,15 @@ struct WindowCharmTests : juce::UnitTest
             AppSettings st; st.charmImage = stored.getFullPathName();
             st.charmMotif = 0; expect (st.charmImageFile() == juce::File(), "Einstellung Becher: kein Bild");
             st.charmMotif = 1; expect (st.charmImageFile() == stored, "Einstellung Eigenes Bild: Datei");
-            stored.withFileExtension ("txt").deleteFile(); stored.deleteFile();
+            // Hintergrund behalten / entfernen, umschaltbar ueber das gemerkte Original
+            expect (CharmImage::originalFile().existsAsFile(), "Original gemerkt");
+            auto kept = CharmImage::importImage (CharmImage::originalFile(), mode, err, false);
+            expect (mode == CharmImage::Mode::Kept && CharmImage::storedMode (kept) == CharmImage::Mode::Kept, "Hintergrund bleibt");
+            auto whole = juce::ImageFileFormat::loadFrom (kept);
+            expect (whole.getPixelAt (whole.getWidth() / 2, 2).getAlpha() == 255 && whole.getPixelAt (2, whole.getHeight() / 2).getAlpha() == 255, "Rand ist noch da");
+            auto again = CharmImage::importImage (CharmImage::originalFile(), mode, err, true);
+            expect (mode == CharmImage::Mode::Removed && ! kept.existsAsFile(), "wieder freigestellt, altes Motiv aufgeraeumt");
+            again.withFileExtension ("txt").deleteFile(); again.deleteFile(); CharmImage::originalFile().deleteFile();
         }
 
         auto out = juce::SystemStats::getEnvironmentVariable ("OTFL_CHARM_IMAGE_PREVIEW", {});
@@ -465,228 +473,6 @@ struct WindowCharmTests : juce::UnitTest
     }
 };
 static WindowCharmTests windowCharmTests;
-
-// Eigenes Bild im Channel Rack
-struct RackBackgroundTests : juce::UnitTest
-{
-    RackBackgroundTests() : juce::UnitTest ("Channel Rack Background", "OTFL") {}
-
-    // Nachgebautes FL-Fenster mit den echten Massen (Step 11 von 16 Punkten, Kanal alle 30 Punkte), k = FL-Skalierung * Retina
-    static juce::Image fakeFL (juce::Colour bg, juce::Colour around, float k, int channels, int steps, juce::Point<int> at, bool rack = true)
-    {
-        juce::Image im (juce::Image::ARGB, 1000 * 2, 560 * 2, true);
-        juce::Graphics g (im);
-        g.fillAll (around);
-        g.setColour (juce::Colour (0xff50505a)); for (int x = 0; x < 2000; x += 90) g.fillRect (x + 6, 20, 60, 50);          // Werkzeugleiste
-        g.setColour (juce::Colour (0xff30303a)); for (int x = 0; x < 2000; x += 32) g.fillRect (x, 900, 1, 220);                // Playlist-Raster (kein Rack!)
-        if (! rack) return im;
-        g.addTransform (juce::AffineTransform::scale (k).translated (at.toFloat()));
-        const float w = 200.0f + steps * 16 + 60, h = 30.0f + channels * 30 + 30;
-        g.setColour (bg); g.fillRect (0.0f, 0.0f, w, h);
-        g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.0f)); g.drawText ("Channel rack", 204, 5, 100, 18, juce::Justification::left);
-        for (int c = 0; c < channels; ++c)
-        {
-            const float y = 36.0f + c * 30;
-            g.setColour (juce::Colour (0xff808088)); g.drawEllipse (10, y + 4, 10, 10, 1.2f);
-            g.setColour (c % 3 == 0 ? juce::Colour (0xffff00ff) : juce::Colour (0xff2d2f9a)); g.fillRect (60.0f, y - 2, 124.0f, 24.0f);
-            g.setColour (juce::Colours::white); g.drawText ("Kanal " + juce::String (c), 60, (int) y - 2, 124, 24, juce::Justification::centred);
-            for (int s = 0; s < steps; ++s)
-            {
-                g.setColour ((s / 4) % 2 ? juce::Colour (0xffc02028) : juce::Colour (0xff8a827e)); g.fillRoundedRectangle (200.0f + s * 16, y, 11, 18, 1.5f);
-                g.setColour (juce::Colours::black.withAlpha (0.4f)); g.fillRect (202.0f + s * 16, y + 4, 7.0f, 1.0f);
-            }
-            g.setColour (bg.brighter (0.15f)); g.fillRoundedRectangle (200.0f + steps * 16 + 12, y - 1, 36, 20, 3);
-        }
-        return im;
-    }
-    static RackBg::Pixels px (const juce::Image::BitmapData& d) { return { d.data, d.width, d.height, d.lineStride }; }
-
-    void runTest() override
-    {
-        beginTest ("Rack wird am Step-Raster gefunden: Farben, Skalierungen, Anzahl Kanaele");
-        struct C { juce::uint32 bg, around; float k; int ch, st; juce::Point<int> at; };
-        for (auto& c : { C { 0xff000000, 0xff202028, 2.0f, 8, 16, { 300, 150 } }, C { 0xff000000, 0xff000000, 2.0f, 8, 32, { 100, 150 } }, C { 0xff2b3338, 0xff10151a, 2.0f, 5, 16, { 500, 200 } },
-                         C { 0xffd8dadd, 0xff9aa0a6, 2.0f, 4, 16, { 40, 120 } }, C { 0xff101013, 0xff303040, 2.5f, 6, 16, { 200, 130 } }, C { 0xff2b3338, 0xff10151a, 2.0f, 1, 16, { 500, 200 } } })
-        {
-            auto im = fakeFL (juce::Colour (c.bg), juce::Colour (c.around), c.k, c.ch, c.st, c.at);
-            juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-            auto r = RackBg::detect (px (d), 2.0f);
-            const auto what = juce::String::toHexString ((int) c.bg) + " k" + juce::String (c.k) + " " + juce::String (c.ch) + "x" + juce::String (c.st) + ": " + r.area.toString();
-            expect (r.found, "gefunden " + what);
-            const juce::Rectangle<float> real ((float) c.at.x, (float) c.at.y, (260 + c.st * 16) * c.k, (60 + c.ch * 30) * c.k);
-            expect (std::abs (r.area.getX() - real.getX()) < 14 * c.k && std::abs (r.area.getRight() - real.getRight()) < (c.bg == c.around ? 55 : 14) * c.k, "links/rechts passt " + what + " soll " + real.toString());
-            expect (r.area.getY() >= real.getY() - 9 * c.k && r.area.getY() < real.getY() + 12 * c.k, "oben passt " + what + " soll " + real.toString());
-            if (c.bg != c.around) expect (std::abs (r.area.getBottom() - real.getBottom()) < 6 * c.k, "unten passt " + what + " soll " + real.toString());
-        }
-        beginTest ("Kein Rack sichtbar: Playlist-Raster und Werkzeugleiste werden nicht verwechselt");
-        {
-            auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 8, 16, {}, false);
-            juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-            expect (! RackBg::detect (px (d), 2.0f).found);
-            expect (! RackBg::detect ({}, 2.0f).found, "leere Aufnahme");
-        }
-        beginTest ("Bild nur auf leeren Flaechen: Steps, Namen und Regler bleiben unveraendert");
-        {
-            auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 8, 16, { 300, 150 });
-            juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-            auto r = RackBg::detect (px (d), 2.0f);
-            std::vector<juce::uint8> mask; RackBg::makeMask (px (d), r, mask);
-            juce::Image pic (juce::Image::RGB, 64, 64, true); { juce::Graphics g (pic); g.fillAll (juce::Colours::lime); }
-            RackBackgroundSettings s;
-            auto shown = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 1.0f);
-            auto at = [&] (float x, float y) { return shown.getPixelAt (300 + (int) (x * 2) - r.area.getX(), 150 + (int) (y * 2) - r.area.getY()); };
-            expect (at (194, 45).getAlpha() > 250 && at (194, 45).getGreen() > 200, "Luecke zwischen Name und Steps zeigt das Bild");
-            expect (at (213.5f, 45).getAlpha() > 250, "Luecke zwischen zwei Steps zeigt das Bild");
-            for (int st = 0; st < 16; ++st) expect (at (205.0f + st * 16, 50).getAlpha() == 0, "Step " + juce::String (st) + " bleibt frei");
-            expect (at (70, 45).getAlpha() == 0, "Name bleibt frei");
-            auto half = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 0.5f);
-            expect (std::abs (half.getPixelAt (300 + 388 - r.area.getX(), 150 + 90 - r.area.getY()).getAlpha() - 128) < 4, "Transparenz 50 %");
-        }
-        beginTest ("Fenster vor dem Rack (Sampler): dort kein Bild, auch wenn es dieselbe Farbe hat - Bild daneben bleibt stehen");
-        for (int bgc : { 0xff000000, 0xff2b3338 })
-        {
-            const juce::Colour bg ((juce::uint32) bgc);
-            auto clean = fakeFL (bg, juce::Colour (0xff202028), 2.0f, 12, 32, { 200, 150 });
-            RackBg::Tracker t; RackBg::Rack first;
-            { juce::Image::BitmapData d (clean, juce::Image::BitmapData::readOnly); first = t.update (px (d), 2.0f); }
-            expect (first.found && first.clean && t.locked.found, "freies Rack wird gemerkt");
-            juce::Random rnd (5); double worst = 0; int moved = 0, lost = 0;
-            for (int n = 0; n < 40; ++n)
-            {
-                auto im = clean.createCopy(); const juce::Rectangle<int> w (100 + rnd.nextInt (1300), 60 + rnd.nextInt (700), 560, 460);
-                { juce::Graphics g (im); g.setColour (bg); g.fillRect (w); g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (22.0f));
-                  g.drawText ("808 Kick (Insert 1)", w.getX() + 30, w.getY() + 8, 300, 30, juce::Justification::left); g.drawText ("Time stretching", w.getX() + 260, w.getY() + 80, 280, 30, juce::Justification::left);
-                  for (int i = 0; i < 5; ++i) { g.drawEllipse ((float) w.getX() + 30, (float) w.getY() + 120 + i * 40, 22, 22, 2); g.drawText ("Normalize", w.getX() + 64, w.getY() + 116 + i * 40, 200, 30, juce::Justification::left); }
-                  juce::Path p; for (int i = 0; i < 500; ++i) { const float y = (float) w.getY() + 380 + 60 * std::sin (i * 0.15f) * std::exp (-i * 0.008f); if (i == 0) p.startNewSubPath ((float) w.getX() + 20, y); else p.lineTo ((float) w.getX() + 20 + i, y); } g.strokePath (p, juce::PathStrokeType (2)); }
-                juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-                auto r = t.update (px (d), 2.0f);
-                if (! r.found) { ++lost; continue; }
-                if (r.area != first.area) ++moved;
-                std::vector<juce::uint8> m; RackBg::makeMask (px (d), r, m);
-                juce::int64 in = 0; for (int y = 0; y < r.area.getHeight(); ++y) for (int x = 0; x < r.area.getWidth(); ++x) if (m[(size_t) y * r.area.getWidth() + x] > 128 && w.contains (x + r.area.getX(), y + r.area.getY())) ++in;
-                worst = juce::jmax (worst, 100.0 * (double) in / (w.getWidth() * w.getHeight()));
-            }
-            logMessage ("Sampler-Test: schlimmstens " + juce::String (worst, 2) + " % des Fensters, Lage geaendert " + juce::String (moved) + ", ausgeblendet " + juce::String (lost));
-            expect (worst < 4.0, "kein Bild im Sampler-Fenster"); expect (moved == 0, "Bild daneben bleibt, wo es ist"); expect (lost <= 8, "Rack bleibt erkannt");
-        }
-        beginTest ("Scrollen: Bild bleibt stehen; Rack verschieben: Bild geht mit");
-        {
-            // hohes Rack rendern und einen Ausschnitt der Kanaele durchschieben
-            auto tall = [] (int scroll)
-            {
-                auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 12, 32, { 200, 150 });
-                juce::Image rows (juce::Image::ARGB, (260 + 32 * 16) * 2, 720 - 20, true);
-                { auto src = fakeFL (juce::Colours::black, juce::Colours::black, 2.0f, 13, 32, { 0, 0 }); juce::Graphics g (rows); g.fillAll (juce::Colours::black);
-                  for (int c = -1; c < 13; ++c) g.drawImage (src, 0, 12 + c * 60 - scroll % 60, rows.getWidth(), 60, 0, 60 + ((c + 1 + scroll / 60) % 12) * 60, rows.getWidth(), 60); }
-                juce::Graphics g (im); g.drawImageAt (rows, 200, 150 + 60);
-                return im;
-            };
-            RackBg::Tracker t; RackBg::Rack last; std::vector<juce::uint8> lastMask; int moved = 0, missed = 0, seenScroll = 0;
-            for (int s = 0; s < 240; s += 14)
-            {
-                auto im = tall (s); juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-                auto r = t.update (px (d), 2.0f); std::vector<juce::uint8> m; if (r.found) RackBg::makeMask (px (d), r, m);
-                if (! r.found) ++missed; else if (last.found) { moved += r.area != last.area ? 1 : 0; seenScroll += RackBg::looksLikeScroll (last, lastMask, r, m) ? 1 : 0; }
-                if (juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_SHOT", {}).isNotEmpty()) { logMessage ("Scroll " + juce::String (s) + ": " + r.area.toString() + (r.clean ? " frei" : " verdeckt") + " Zeilen " + juce::String (r.firstRow) + "-" + juce::String (r.lastRow)); if (s == 28) save (im, juce::File ("/tmp/rack_scroll.png")); }
-                if (! t.locked.found) continue;                       // erst ab dem ersten ganz freien Bild vergleichen
-                last = r; lastMask = m;
-            }
-            expect (missed == 0 && moved == 0, "Flaeche bleibt beim Scrollen gleich: verloren " + juce::String (missed) + ", bewegt " + juce::String (moved));
-            expect (seenScroll >= 12, "Scrollen wird erkannt: " + juce::String (seenScroll));
-            // waehrend des Scrollens: Farbe ohne Deckkraft; auf dem leeren Hintergrund dasselbe Ergebnis wie sonst
-            juce::Image pic (juce::Image::RGB, 64, 64, true); { juce::Graphics g (pic); g.fillAll (juce::Colour (200, 100, 50)); }
-            RackBackgroundSettings st; auto art = RackBg::renderArt (pic, last.area.getWidth(), last.area.getHeight(), st);
-            auto still = RackBg::compose (art, lastMask, 0.6f), mov = RackBg::composeMoving (art, last, 0.6f);
-            juce::Image::BitmapData a (still, juce::Image::BitmapData::readOnly), b (mov, juce::Image::BitmapData::readOnly);
-            int bad = 0, alpha = 0, n = 0;
-            for (int y = 0; y < a.height; y += 3) for (int x = 0; x < a.width; x += 3)
-            { auto* p = a.getPixelPointer (x, y); auto* q = b.getPixelPointer (x, y); alpha += q[3]; if (lastMask[(size_t) y * a.width + x] == 255) { ++n; for (int c = 0; c < 3; ++c) bad += std::abs (p[c] - q[c]) > 2 ? 1 : 0; } }
-            expect (n > 5000 && bad == 0 && alpha == 0, "gleiches Bild auf der freien Flaeche, Alpha 0");
-            for (auto at : { juce::Point<int> (260, 190), juce::Point<int> (200, 214) })
-            {
-                auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 12, 32, at); juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-                RackBg::Rack r; for (int i = 0; i < 2; ++i) r = t.update (px (d), 2.0f);
-                expect (r.found && std::abs (r.area.getX() - at.x) < 28 && std::abs (r.area.getY() - at.y) < 24, "Bild folgt dem verschobenen Rack: " + r.area.toString());
-            }
-        }
-        beginTest ("Einpassen ohne Verzerrung, Groesse und Position");
-        {
-            auto p = RackBg::placement (200, 100, 300, 300, 1.0f, 0.5f, 0.5f);
-            expect (p == juce::Rectangle<float> (-150, 0, 600, 300), "100 % fuellt aus, Seitenverhaeltnis bleibt: " + p.toString());
-            expect (RackBg::placement (200, 100, 300, 300, 1.0f, 0.0f, 0.5f).getX() == 0 && RackBg::placement (200, 100, 300, 300, 1.0f, 1.0f, 0.5f).getRight() == 300, "Position links/rechts");
-            auto small = RackBg::placement (100, 100, 300, 300, 0.5f, 1.0f, 1.0f);
-            expect (small == juce::Rectangle<float> (150, 150, 150, 150), "50 % unten rechts");
-        }
-        beginTest ("Oberflaeche: JPG und PNG laden, an/aus, entfernen, Einstellungen bleiben nach Neustart");
-        {
-            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("otfl_rack"); dir.deleteRecursively(); dir.createDirectory();
-            juce::Image pic (juce::Image::RGB, 80, 50, true); { juce::Graphics g (pic); g.fillAll (juce::Colours::orange); }
-            auto png = dir.getChildFile ("a.png"), jpg = dir.getChildFile ("b.jpeg"), bad = dir.getChildFile ("c.png");
-            { juce::FileOutputStream o (png); juce::PNGImageFormat().writeImageToStream (pic, o); }
-            { juce::FileOutputStream o (jpg); juce::JPEGImageFormat().writeImageToStream (pic, o); }
-            bad.replaceWithText ("kein Bild");
-            RackPanel::showForTests() = true;
-            {
-                AppSettings st; int notified = 0; st.onRackBackgroundChanged = [&] { ++notified; };
-                ThemePage page (st); page.setSize (970, 760);
-                auto& r = page.getRackPanel();
-                expect (r.useImage (png) && r.getPreview().hasPicture() && st.rackBackground.imageName == "a.png", "PNG");
-                auto first = st.rackBackground.image;
-                expect (r.useImage (jpg) && r.getPreview().hasPicture() && ! first.existsAsFile(), "JPEG, alte Kopie aufgeraeumt");
-                expect (png.existsAsFile() && jpg.existsAsFile(), "Originale unangetastet");
-                expect (! r.useImage (bad) && st.rackBackground.imageName == "b.jpeg", "kaputte Datei wird abgelehnt, Bild bleibt");
-                r.on.onClick(); expect (st.rackBackground.on && ! r.on.isEnabled() && r.off.isEnabled(), "aktivieren");
-                r.transparency.setValue (25, juce::sendNotificationSync); r.size.setValue (150, juce::sendNotificationSync);
-                r.posX.setValue (10, juce::sendNotificationSync); r.posY.setValue (90, juce::sendNotificationSync);
-                expect (notified >= 6, "laufender Hintergrund bekommt jede Aenderung");
-                auto out = juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_PREVIEW", {});
-                if (out.isNotEmpty()) preview (page, st, juce::File (out));
-            }
-            {
-                AppSettings st; ThemePage page (st); page.setSize (970, 760);
-                auto& b = st.rackBackground;
-                expect (b.on && b.image.existsAsFile() && b.imageName == "b.jpeg", "Bild und Zustand nach Neustart");
-                expect (std::abs (b.transparency - 0.25f) < 0.001f && std::abs (b.size - 1.5f) < 0.001f && std::abs (b.posX - 0.1f) < 0.001f && std::abs (b.posY - 0.9f) < 0.001f, "Regler nach Neustart");
-                auto copy = b.image; auto& r = page.getRackPanel();
-                r.off.onClick(); expect (! b.on && b.image == copy, "deaktivieren behaelt das Bild");
-                r.remove.onClick(); expect (! copy.existsAsFile() && b.image == juce::File() && ! r.getPreview().hasPicture(), "entfernen");
-            }
-            RackPanel::showForTests() = false;
-            dir.deleteRecursively();
-        }
-        // Nur lokal: echte Bildschirmaufnahme pruefen (liegt nicht im Repo)
-        auto real = juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_SHOT", {});
-        if (real.isNotEmpty()) realShot (juce::File (real), juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_SCALE", "1").getFloatValue());
-    }
-    static void save (const juce::Image& im, const juce::File& f) { f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
-    static void preview (ThemePage& page, AppSettings& st, const juce::File& dir)
-    {
-        dir.createDirectory();
-        const auto pic = juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_PICTURE", {}));
-        const auto before = st.rackBackground;
-        if (pic.existsAsFile()) { st.rackBackground.image = pic; st.rackBackground.imageName = "wallpaper.png"; st.rackBackground.size = 1; st.rackBackground.posX = st.rackBackground.posY = 0.5f; page.getRackPanel().refresh(); }
-        page.form.setBounds (page.form.getBounds());
-        save (page.form.createComponentSnapshot (page.form.getLocalBounds(), true, 1.5f), dir.getChildFile ("form.png"));
-        st.rackBackground = before; page.getRackPanel().refresh();
-    }
-    void realShot (const juce::File& f, float scale)
-    {
-        auto im = juce::ImageFileFormat::loadFrom (f).convertedToFormat (juce::Image::ARGB);
-        juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
-        auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto r = RackBg::detect (px (d), scale);
-        std::vector<juce::uint8> mask; if (r.found) RackBg::makeMask (px (d), r, mask);
-        auto t1 = juce::Time::getMillisecondCounterHiRes();
-        logMessage ("Echte Aufnahme " + f.getFileName() + " " + im.getBounds().toString() + ": " + (r.found ? "gefunden " : "NICHT gefunden ") + r.area.toString() + ", " + juce::String (t1 - t0, 1) + " ms");
-        expect (r.found);
-        auto pic = juce::ImageFileFormat::loadFrom (juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_PICTURE", {})));
-        RackBackgroundSettings s;
-        auto shown = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 0.7f);
-        auto out = im.createCopy(); { juce::Graphics g (out); g.drawImageAt (shown, r.area.getX(), r.area.getY()); }
-        save (out, juce::File ("/tmp/rack_real.png"));
-    }
-};
-static RackBackgroundTests rackBackgroundTests;
 
 // nanoKONTROL2 in FL automatisch eintragen (Struktur wie in FLs reg.xml auf dem Mac nachgesehen)
 struct FLMidiSetupTests : juce::UnitTest
@@ -885,6 +671,58 @@ struct FLMidiSetupTests : juce::UnitTest
             expectEquals (val (m, O + "\\nanoKONTROL2", "Port"), juce::String ("1")); expectEquals (val (m, O + "\\nanoKONTROL2 #2", "Port"), juce::String ("2"));
             expect (FLMidiSetup::nanoPorts (m, "OstlerTekkers NanoKonfig") == std::vector<int> ({ 1, 2 }));
             expect (! FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig", { "nanoKONTROL2", "nanoKONTROL2-2" }, { "nanoKONTROL2", "nanoKONTROL2-2" }).changed, "danach stabil");
+        }
+        beginTest ("Anzahl der nanos selbst waehlen: 1, 2, 3 - zweite schon vorbereitet, ueberzaehlige aus");
+        {
+            struct Reset { ~Reset() { FLMidiSetup::wantedDevices() = 0; } } resetAfter;
+            using SA = juce::StringArray;
+            const juce::String us = "OstlerTekkers NanoKonfig";
+            for (bool korg : { false, true })
+            {
+                MS m; auto I = in ("26"), O = out ("26");
+                device (m, I + "\\Akai MPK", DW, "1", "1", "0");
+                m.write (O + "\\Akai MPK", "Port", "-1", DW); m.write (O + "\\Akai MPK", "Sync", "0", DW);
+                SA i1 { korg ? "nanoKONTROL2 1 SLIDER/KNOB" : "nanoKONTROL2" }, o1 { korg ? "nanoKONTROL2 1 CTRL" : "nanoKONTROL2" };
+                auto nameI = [&] (int k) { return I + "\\" + FLMidiSetup::nameOfCopy (i1[0], k); };
+                auto nameO = [&] (int k) { return O + "\\" + FLMidiSetup::nameOfCopy (o1[0], k); };
+                for (int want : { 1, 2, 3, 2, 1, 3 })
+                {
+                    FLMidiSetup::wantedDevices() = want;
+                    auto r = FLMidiSetup::apply (m, us, i1, o1);
+                    expectEquals (r.inputs, want); expectEquals (r.outputs, want);
+                    auto ports = FLMidiSetup::nanoPorts (m, us);
+                    expectEquals ((int) ports.size(), want);
+                    expect (std::find (ports.begin(), ports.end(), 1) == ports.end(), "Port 1 gehoert dem Akai");
+                    for (int k = 1; k <= want; ++k)
+                    {
+                        expectEquals (val (m, nameI (k), "Enabled"), juce::String ("1"));
+                        expectEquals (val (m, nameI (k), "Port"), val (m, nameO (k), "Port"));
+                    }
+                    for (int k = want + 1; k <= 3; ++k) expect (val (m, nameI (k), "Enabled") != "1", "ueberzaehlige aus");
+                    expect (! FLMidiSetup::apply (m, us, i1, o1).changed, "danach stabil");
+                }
+                expect (val (m, nameI (2), "Port") != val (m, nameI (3), "Port"));
+                expectEquals (val (m, I + "\\Akai MPK", "Port"), juce::String ("1"), "fremdes Geraet unberuehrt");
+                expectEquals (val (m, I + "\\Akai MPK", "Enabled"), juce::String ("1"));
+            }
+            // "1 Geraet": das gerade angesteckte bleibt an, nicht irgendein alter Eintrag
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\nanoKONTROL2", DW, "1", "1", "-3", "4"); device (m, I + "\\2- nanoKONTROL2", DW, "2", "1", "-3", "4");
+            for (auto* n : { "nanoKONTROL2", "2- nanoKONTROL2" }) { m.write (I + "\\" + n, "ScriptFolder", us, SZ); m.write (O + "\\" + n, "Port", "1", DW); m.write (O + "\\" + n, "Sync", "1", DW); }
+            FLMidiSetup::wantedDevices() = 1;
+            FLMidiSetup::apply (m, us, { "2- nanoKONTROL2" }, { "2- nanoKONTROL2" });
+            expectEquals (val (m, I + "\\2- nanoKONTROL2", "Enabled"), juce::String ("1")); expectEquals (val (m, I + "\\nanoKONTROL2", "Enabled"), juce::String ("0"));
+        }
+        beginTest ("Einstellungsdatei: Vorschau zaehlt nicht als Abweichung, Lebenszeichen des Skripts lesen");
+        {
+            Nano::Settings a, b, c; b.preview = "INTRO:3"; c.fadeBeats = 8;
+            expect (Nano::sameCfg (b.cfgText ({ 1, 2 }), a.cfgText ({ 1, 2 })));
+            expect (! Nano::sameCfg (c.cfgText ({ 1, 2 }), a.cfgText ({ 1, 2 })));
+            expect (! Nano::sameCfg (a.cfgText ({ 1 }), a.cfgText ({ 1, 2 })), "fehlende Ports sind eine Abweichung");
+            auto z = Nano::parseScriptState ("NANO1\n0.000\n1000.0\n900.0\n3\n1\nok\n1\n177-32\nEND", 1005.0);
+            expect (z.running && z.output && z.answered && z.setup == "ok");
+            expect (! Nano::parseScriptState ("NANO1\n0.000\n1000.0\n900.0\n3\n1\nok\n1\n\nEND", 1020.0).running);
+            expect (! Nano::parseScriptState ("NANO1\n0.0", 1.0).running);
         }
         beginTest ("Zweite nano ohne eigenen Ausgang nimmt der ersten den Ausgang nicht weg");
         {

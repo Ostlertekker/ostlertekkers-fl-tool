@@ -93,6 +93,18 @@ namespace FLMidiSetup
         return true;
     }
 
+    // Wie viele nanos der Nutzer hat (NanoKonfig > Uebersicht): 0 = automatisch, sonst 1 bis 3
+    inline int& wantedDevices() { static int n = 0; return n; }
+
+    // Name der k-ten nano, abgeleitet vom Namen der ersten: KORG-Treiber zaehlt "nanoKONTROL2 1 ...", sonst haengt FL " #k" an
+    inline juce::String nameOfCopy (const juce::String& first, int k)
+    {
+        auto n = stripCopy (first);
+        if (k <= 1) return n;
+        if (n.containsIgnoreCase ("nanoKONTROL2 1 ")) return n.replace ("nanoKONTROL2 1 ", "nanoKONTROL2 " + juce::String (k) + " ", true);
+        return n + " #" + juce::String (k);
+    }
+
     // connectedIns/Outs: Namen der gerade angeschlossenen MIDI-Geraete (fuer den Fall, dass FL den nano noch nie gesehen hat)
     inline Result apply (Store& s, const juce::String& scriptFolder,
                          const juce::StringArray& connectedIns = {}, const juce::StringArray& connectedOuts = {})
@@ -131,7 +143,8 @@ namespace FLMidiSetup
                 return result;
             };
             const auto nanoInNames = withCopies (connectedIns, true), nanoOutNames = withCopies (connectedOuts, false);
-            for (auto& n : nanoInNames)
+            auto addInput = [&] (const juce::String& n)
+            {
                 if (! hasName (ins, n) && typesKnown)
                 {
                     auto key = s.slashNests() ? n.replace ("/", "\\") : n;
@@ -145,15 +158,19 @@ namespace FLMidiSetup
                         if (typeFor (s, inPath + "\\" + key, "ConnectionCounter", inSamples, ti)) s.write (inPath + "\\" + key, "ConnectionCounter", "0", ti);
                     }
                 }
-            if (! outSamples.empty())
-                for (auto& n : nanoOutNames)
-                    if (! hasName (outs, n))
+            };
+            auto addOutput = [&] (const juce::String& n)
+            {
+                    if (! outSamples.empty() && ! hasName (outs, n))
                     {
                         juce::uint32 t = 0;
                         auto key = s.slashNests() ? n.replace ("/", "\\") : n;
                         if (typeFor (s, outPath + "\\" + key, "Port", outSamples, t) && s.write (outPath + "\\" + key, "Port", "-1", t))
                         { outs.push_back ({ key, n }); ++r.created; r.changed = true; }
                     }
+            };
+            for (auto& n : nanoInNames) addInput (n);
+            for (auto& n : nanoOutNames) addOutput (n);
 
             // Altlast bis 2.0.66: erfundene Eintraege "nanoKONTROL2-2" abschalten, sie belegen sonst einen Port
             auto isGhost = [&hasName] (const std::vector<Device>& v, const Device& d) { return isNano (d.name) && stripJuceCopy (d.name) != d.name && hasName (v, stripJuceCopy (d.name)); };
@@ -198,6 +215,38 @@ namespace FLMidiSetup
                 const bool wasConnected = s.read (inPath + "\\" + d.key, "ConnectionCounter", cc, t) && cc.getIntValue() > 0;
                 const bool connectedNow = nanoInNames.contains (d.name);        // z. B. zweite nano gerade angesteckt
                 if (! copy || wasConnected || connectedNow) nanoIns.push_back (d);
+            }
+
+            // Der Nutzer hat die Anzahl selbst gewaehlt: fehlende nanos schon vorbereiten (auch wenn gerade nicht
+            // angesteckt), ueberzaehlige abschalten. Angesteckte zuerst, dann die schon eingeschalteten.
+            if (const int want = wantedDevices(); want > 0 && ! nanoIns.empty())
+            {
+                auto rank = [&] (const Device& d)
+                {
+                    juce::String en; juce::uint32 t = 0;
+                    return nanoInNames.contains (d.name) ? 0 : s.read (inPath + "\\" + d.key, "Enabled", en, t) && en.getIntValue() != 0 ? 1 : 2;
+                };
+                std::stable_sort (nanoIns.begin(), nanoIns.end(), [&] (const Device& a, const Device& b) { return rank (a) < rank (b); });
+                const auto first = nanoIns.front().name;
+                juce::String firstOut;
+                for (auto& o : outs) if (isNano (o.name) && copySuffix (o.name).isEmpty()) { firstOut = o.name; break; }
+                for (int k = 1; k <= 3 && (int) nanoIns.size() < want; ++k)
+                {
+                    const auto n = nameOfCopy (first, k);
+                    addInput (n);
+                    if (firstOut.isNotEmpty()) addOutput (nameOfCopy (firstOut, k));
+                    for (auto& d : ins) if (d.name == n && ! hasName (nanoIns, n)) { nanoIns.push_back (d); break; }
+                }
+                if ((int) nanoIns.size() > want) nanoIns.resize ((size_t) want);
+                for (auto& d : ins)
+                {
+                    if (! isNano (d.name) || hasName (nanoIns, d.name)) continue;
+                    const auto path = inPath + "\\" + d.key;
+                    juce::String sf; juce::uint32 t = 0;
+                    if (! s.read (path, "ScriptFolder", sf, t) || sf != scriptFolder) continue;
+                    setValue (s, r, path, "Enabled", "0", inSamples);
+                    setValue (s, r, path, "Port", "-1", inSamples);
+                }
             }
 
             std::set<juce::String> usedOuts;                    // jeder Ausgang gehoert genau einer nano
