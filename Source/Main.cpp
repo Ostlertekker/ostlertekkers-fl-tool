@@ -66,6 +66,7 @@ public:
     void shutdown() override
     {
         midiWatch.stopTimer();
+        rackBackground.reset();
         overlay.reset();
         bootSound.reset();
         splash.reset();
@@ -156,6 +157,10 @@ private:
                                      [this] { if (overlay) overlay->settingsChanged(); },
                                      [this] { previewOverlay(); });
         window = std::make_unique<MainWindow> (content);
+        // Bild im Channel Rack: laeuft mit, solange das FL Tool laeuft
+        if (rackBackground == nullptr) rackBackground = std::make_unique<RackBg::Controller> (*settings);
+        settings->onRackBackgroundChanged = [this] { if (rackBackground != nullptr) rackBackground->settingsChanged(); };
+        settings->rackBackgroundState = [this] { return rackBackground != nullptr ? (int) rackBackground->getState() : 0; };
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
         charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; },
                                                  [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
@@ -284,6 +289,7 @@ private:
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<AppSettings> settings;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<RackBg::Controller> rackBackground;   // Bild im Channel Rack
     std::unique_ptr<Charm::Window> charm;                 // nach window: wird zuerst abgebaut
     struct Auditor : juce::Timer
     {

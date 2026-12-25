@@ -10,6 +10,7 @@
 #include "ThemeGenerator.h"
 #include "HoloColorPack.h"
 #include "StartSound.h"
+#include "RackPanel.h"
 
 // Farbfeld: Klick oeffnet einen Farbwaehler
 class ColourField : public juce::Component, private juce::ChangeListener
@@ -340,6 +341,10 @@ public:
     {
         auto& t = settings.theme;
         using F = ThemeFocus;
+
+        // --- Bild im Channel Rack
+        rack.onLayoutChanged = [this] { relayout(); };
+        rack.addTo (form);
 
         // --- 1. Theme-Pack
         auto& tpl = form.section ("Theme-Pack", de ("Anklicken = übernehmen. Mit der Maus drüberfahren = animierte Vorschau."));
@@ -719,6 +724,7 @@ public:
     ThemeGen::Gallery& getGallery() { return gallery; }
     ThemeGen::BootPreview& getBootPreview() { return bootPreview; }
     HoloColorPack& getHolo() { return holo; }
+    RackPanel& getRackPanel() { return rack; }
     void testPick (int i) { gallery.setSelected (i); applyTheme (FLTheme::preset (i)); }
     void testRandom (juce::int64 seed) { applyTheme (ThemeGen::random (seed)); }
 private:
@@ -744,6 +750,7 @@ private:
 
     AppSettings& settings;
     ThemePreview preview;
+    RackPanel rack { settings, *this };
     ThemeGen::Gallery gallery { [this] (int i) { applyTheme (FLTheme::preset (i)); } };
     ThemeGen::BootPreview bootPreview;
     HoloColorPack holo { settings.theme, *settings.file, [this] { refreshAll(); changed(); } };

@@ -199,14 +199,18 @@ namespace Nano::Midi
                 r.push_back ({ "FL MIDI-Einstellungen", flRunning ? juce::String::fromUTF8 ("Noch nicht eingetragen – geschieht automatisch, sobald FL beendet ist (FL überschreibt seine Einstellungen beim Beenden).")
                                                                   : juce::String::fromUTF8 ("Noch nicht eingetragen – geschieht automatisch beim nächsten FL-Start über das Tool."), 1 });
             else
-                r.push_back ({ "FL MIDI-Einstellungen", juce::String (fm.inputs) + juce::String::fromUTF8 (fm.inputs == 1 ? " nano eingetragen: " : " nanos eingetragen: ")
-                                                         + fm.log.joinIntoString ("; ").replace ("Eingang ", "").replace (" -> ", " → "), 0 });
+            {
+                juce::StringArray once; for (auto& l : fm.log) once.addIfNotAlreadyThere (l);      // mehrere FL-Versionen: jede nano nur einmal nennen
+                int nanos = 0; for (auto& l : once) nanos += l.startsWith ("Eingang ") ? 1 : 0;
+                r.push_back ({ "FL MIDI-Einstellungen", juce::String (nanos) + juce::String::fromUTF8 (nanos == 1 ? " nano eingetragen: " : " nanos eingetragen: ")
+                                                         + once.joinIntoString ("; ").replace ("Eingang ", "").replace (" -> ", " → "), 0 });
+            }
            #else
             juce::ignoreUnused (fm, flRunning);
            #endif
         }
         auto cfg = scriptFolder().getChildFile (cfgName);
-        bool cfgOk = cfg.existsAsFile() && cfg.loadFileAsString() == s.cfgText();
+        bool cfgOk = cfg.existsAsFile() && cfg.loadFileAsString() == s.cfgText (FLMidiSetup::nanoPortsNow (scriptFolder().getFileName()));
         r.push_back ({ "Einstellungen beim Skript", cfgOk ? juce::String::fromUTF8 ("Konfiguration geschrieben und signiert – entspricht dem Tool.")
                                                    : cfg.existsAsFile() ? juce::String::fromUTF8 ("Datei weicht ab – eine Änderung speichern schreibt sie neu.")
                                                                         : juce::String::fromUTF8 ("Noch keine Konfiguration geschrieben."),

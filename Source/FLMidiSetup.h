@@ -47,6 +47,12 @@ namespace FLMidiSetup
         auto i = n.lastIndexOf (" #");
         return i > 0 && n.substring (i + 2).containsOnly ("0123456789") ? n.substring (0, i) : n;
     }
+    // "nanoKONTROL2-2": so nennt JUCE unter Windows das zweite gleiche Geraet. FL kennt den Namen nicht (dort "#2").
+    inline juce::String stripJuceCopy (const juce::String& n)
+    {
+        const auto dash = n.lastIndexOfChar ('-');
+        return dash > 0 && n.substring (dash + 1).isNotEmpty() && n.substring (dash + 1).containsOnly ("0123456789") ? n.substring (0, dash) : n;
+    }
     inline juce::String copySuffix (const juce::String& n) { return n.substring (stripCopy (n).length()); }
 
     // Geraete unter "MIDI input"/"MIDI output": ein Schluessel mit Wert "Port"; Namen mit "/" legt FL
@@ -117,9 +123,7 @@ namespace FLMidiSetup
                 for (auto n : names)
                 {
                     // JUCE haengt unter Windows an gleiche Namen "-2", "-3" an; FL kennt den echten Namen und "#2"
-                    const auto dash = n.lastIndexOfChar ('-');
-                    if (dash > 0 && n.substring (dash + 1).isNotEmpty() && n.substring (dash + 1).containsOnly ("0123456789") && names.contains (n.substring (0, dash)))
-                        n = n.substring (0, dash);
+                    if (names.contains (stripJuceCopy (n))) n = stripJuceCopy (n);
                     if (! isNano (n) || (inputs && n.containsIgnoreCase ("CTRL"))) continue;
                     int k = ++count[n];
                     result.add (k == 1 ? n : n + " #" + juce::String (k));
@@ -150,6 +154,23 @@ namespace FLMidiSetup
                         if (typeFor (s, outPath + "\\" + key, "Port", outSamples, t) && s.write (outPath + "\\" + key, "Port", "-1", t))
                         { outs.push_back ({ key, n }); ++r.created; r.changed = true; }
                     }
+
+            // Altlast bis 2.0.66: erfundene Eintraege "nanoKONTROL2-2" abschalten, sie belegen sonst einen Port
+            auto isGhost = [&hasName] (const std::vector<Device>& v, const Device& d) { return isNano (d.name) && stripJuceCopy (d.name) != d.name && hasName (v, stripJuceCopy (d.name)); };
+            auto dropGhosts = [&] (std::vector<Device>& v, const juce::String& where, const std::vector<juce::String>& samples)
+            {
+                const auto all = v;
+                for (auto& d : all)
+                    if (isGhost (all, d))
+                    {
+                        juce::String cur; juce::uint32 t = 0;
+                        if (s.read (where + "\\" + d.key, "Enabled", cur, t)) setValue (s, r, where + "\\" + d.key, "Enabled", "0", samples);
+                        setValue (s, r, where + "\\" + d.key, "Port", "-1", samples);
+                    }
+                v.erase (std::remove_if (v.begin(), v.end(), [&] (const Device& d) { return isGhost (all, d); }), v.end());
+            };
+            dropGhosts (ins, inPath, inSamples);
+            dropGhosts (outs, outPath, outSamples);
 
             // belegte Ports anderer (eingeschalteter) Eingaenge
             std::set<int> used;

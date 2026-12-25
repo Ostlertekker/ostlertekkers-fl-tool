@@ -24,6 +24,25 @@ namespace Platform
     // mit ihm hinter anderen Programmen (Mac: Kind-Fenster, Windows: Besitzer-Fenster). Mehrfach aufrufbar.
     void attachChildWindow (juce::Component& child, juce::Component& parent);
 
+    // ---- FL-Hauptfenster aufnehmen (nur Mac ab 12.3), fuer das Bild im Channel Rack
+    struct FLMainWindow
+    {
+        bool found = false;
+        juce::uint32 windowId = 0;
+        juce::Rectangle<int> bounds;                       // Bildschirm-Koordinaten (Punkte)
+        std::vector<juce::Rectangle<int>> covers;          // Fenster und Menues, die davor liegen
+    };
+    FLMainWindow findFLMainWindow();
+    bool windowCaptureSupported();
+    bool screenCaptureAllowed();
+    void requestScreenCapture();                           // Mac-Abfrage "Bildschirmaufnahme"
+    void openScreenCaptureSettings();
+    // Solange das Objekt lebt, kommt bei jeder Aenderung im Fenster ein Bild (BGRA, eigener Thread). Der Destruktor wartet
+    // auf einen laufenden Rueckruf, danach kommt keiner mehr.
+    struct WindowCapture { virtual ~WindowCapture() = default; virtual bool alive() const = 0; };   // alive: false = macOS hat beendet
+    using FrameCallback = std::function<void (const juce::uint8* bgra, int w, int h, int stride, float scale)>;
+    std::unique_ptr<WindowCapture> captureWindow (juce::uint32 windowId, int width, int height, int fps, FrameCallback);
+
     // Registry des Benutzers (HKEY_CURRENT_USER), nur Windows; auf Mac/Linux leer bzw. false.
     // type: 1 = Text (REG_SZ), 4 = Zahl (REG_DWORD). Zahlen werden als Text uebergeben ("-3").
     juce::StringArray regSubKeys (const juce::String& path);

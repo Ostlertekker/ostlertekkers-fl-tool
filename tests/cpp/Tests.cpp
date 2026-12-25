@@ -25,6 +25,7 @@
 #include "../../Source/ScaledHost.h"
 #include "LicenseFixtures.h"
 #include "../../Source/FLMidiSetup.h"
+#include "../../Source/ThemePage.h"
 
 struct VersionTests : juce::UnitTest
 {
@@ -465,6 +466,161 @@ struct WindowCharmTests : juce::UnitTest
 };
 static WindowCharmTests windowCharmTests;
 
+// Eigenes Bild im Channel Rack
+struct RackBackgroundTests : juce::UnitTest
+{
+    RackBackgroundTests() : juce::UnitTest ("Channel Rack Background", "OTFL") {}
+
+    // Nachgebautes FL-Fenster mit den echten Massen (Step 11 von 16 Punkten, Kanal alle 30 Punkte), k = FL-Skalierung * Retina
+    static juce::Image fakeFL (juce::Colour bg, juce::Colour around, float k, int channels, int steps, juce::Point<int> at, bool rack = true)
+    {
+        juce::Image im (juce::Image::ARGB, 1000 * 2, 560 * 2, true);
+        juce::Graphics g (im);
+        g.fillAll (around);
+        g.setColour (juce::Colour (0xff50505a)); for (int x = 0; x < 2000; x += 90) g.fillRect (x + 6, 20, 60, 50);          // Werkzeugleiste
+        g.setColour (juce::Colour (0xff30303a)); for (int x = 0; x < 2000; x += 32) g.fillRect (x, 900, 1, 220);                // Playlist-Raster (kein Rack!)
+        if (! rack) return im;
+        g.addTransform (juce::AffineTransform::scale (k).translated (at.toFloat()));
+        const float w = 200.0f + steps * 16 + 60, h = 30.0f + channels * 30 + 30;
+        g.setColour (bg); g.fillRect (0.0f, 0.0f, w, h);
+        g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.0f)); g.drawText ("Channel rack", 204, 5, 100, 18, juce::Justification::left);
+        for (int c = 0; c < channels; ++c)
+        {
+            const float y = 36.0f + c * 30;
+            g.setColour (juce::Colour (0xff808088)); g.drawEllipse (10, y + 4, 10, 10, 1.2f);
+            g.setColour (c % 3 == 0 ? juce::Colour (0xffff00ff) : juce::Colour (0xff2d2f9a)); g.fillRect (60.0f, y - 2, 124.0f, 24.0f);
+            g.setColour (juce::Colours::white); g.drawText ("Kanal " + juce::String (c), 60, (int) y - 2, 124, 24, juce::Justification::centred);
+            for (int s = 0; s < steps; ++s)
+            {
+                g.setColour ((s / 4) % 2 ? juce::Colour (0xffc02028) : juce::Colour (0xff8a827e)); g.fillRoundedRectangle (200.0f + s * 16, y, 11, 18, 1.5f);
+                g.setColour (juce::Colours::black.withAlpha (0.4f)); g.fillRect (202.0f + s * 16, y + 4, 7.0f, 1.0f);
+            }
+            g.setColour (bg.brighter (0.15f)); g.fillRoundedRectangle (200.0f + steps * 16 + 12, y - 1, 36, 20, 3);
+        }
+        return im;
+    }
+    static RackBg::Pixels px (const juce::Image::BitmapData& d) { return { d.data, d.width, d.height, d.lineStride }; }
+
+    void runTest() override
+    {
+        beginTest ("Rack wird am Step-Raster gefunden: Farben, Skalierungen, Anzahl Kanaele");
+        struct C { juce::uint32 bg, around; float k; int ch, st; juce::Point<int> at; };
+        for (auto& c : { C { 0xff000000, 0xff202028, 2.0f, 8, 16, { 300, 150 } }, C { 0xff000000, 0xff000000, 2.0f, 8, 32, { 100, 150 } }, C { 0xff2b3338, 0xff10151a, 2.0f, 5, 16, { 500, 200 } },
+                         C { 0xffd8dadd, 0xff9aa0a6, 2.0f, 4, 16, { 40, 120 } }, C { 0xff101013, 0xff303040, 2.5f, 6, 16, { 200, 130 } }, C { 0xff2b3338, 0xff10151a, 2.0f, 1, 16, { 500, 200 } } })
+        {
+            auto im = fakeFL (juce::Colour (c.bg), juce::Colour (c.around), c.k, c.ch, c.st, c.at);
+            juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+            auto r = RackBg::detect (px (d), 2.0f);
+            const auto what = juce::String::toHexString ((int) c.bg) + " k" + juce::String (c.k) + " " + juce::String (c.ch) + "x" + juce::String (c.st) + ": " + r.area.toString();
+            expect (r.found, "gefunden " + what);
+            const juce::Rectangle<float> real ((float) c.at.x, (float) c.at.y, (260 + c.st * 16) * c.k, (60 + c.ch * 30) * c.k);
+            expect (std::abs (r.area.getX() - real.getX()) < 14 * c.k && std::abs (r.area.getRight() - real.getRight()) < (c.bg == c.around ? 55 : 14) * c.k, "links/rechts passt " + what + " soll " + real.toString());
+            expect (r.area.getY() >= real.getY() - 9 * c.k && r.area.getY() < real.getY() + 12 * c.k, "oben passt " + what + " soll " + real.toString());
+            if (c.bg != c.around) expect (std::abs (r.area.getBottom() - real.getBottom()) < 6 * c.k, "unten passt " + what + " soll " + real.toString());
+        }
+        beginTest ("Kein Rack sichtbar: Playlist-Raster und Werkzeugleiste werden nicht verwechselt");
+        {
+            auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 8, 16, {}, false);
+            juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+            expect (! RackBg::detect (px (d), 2.0f).found);
+            expect (! RackBg::detect ({}, 2.0f).found, "leere Aufnahme");
+        }
+        beginTest ("Bild nur auf leeren Flaechen: Steps, Namen und Regler bleiben unveraendert");
+        {
+            auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 8, 16, { 300, 150 });
+            juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+            auto r = RackBg::detect (px (d), 2.0f);
+            std::vector<juce::uint8> mask; RackBg::makeMask (px (d), r, mask);
+            juce::Image pic (juce::Image::RGB, 64, 64, true); { juce::Graphics g (pic); g.fillAll (juce::Colours::lime); }
+            RackBackgroundSettings s;
+            auto shown = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 1.0f);
+            auto at = [&] (float x, float y) { return shown.getPixelAt (300 + (int) (x * 2) - r.area.getX(), 150 + (int) (y * 2) - r.area.getY()); };
+            expect (at (194, 45).getAlpha() > 250 && at (194, 45).getGreen() > 200, "Luecke zwischen Name und Steps zeigt das Bild");
+            expect (at (213.5f, 45).getAlpha() > 250, "Luecke zwischen zwei Steps zeigt das Bild");
+            for (int st = 0; st < 16; ++st) expect (at (205.0f + st * 16, 50).getAlpha() == 0, "Step " + juce::String (st) + " bleibt frei");
+            expect (at (70, 45).getAlpha() == 0, "Name bleibt frei");
+            auto half = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 0.5f);
+            expect (std::abs (half.getPixelAt (300 + 388 - r.area.getX(), 150 + 90 - r.area.getY()).getAlpha() - 128) < 4, "Transparenz 50 %");
+        }
+        beginTest ("Einpassen ohne Verzerrung, Groesse und Position");
+        {
+            auto p = RackBg::placement (200, 100, 300, 300, 1.0f, 0.5f, 0.5f);
+            expect (p == juce::Rectangle<float> (-150, 0, 600, 300), "100 % fuellt aus, Seitenverhaeltnis bleibt: " + p.toString());
+            expect (RackBg::placement (200, 100, 300, 300, 1.0f, 0.0f, 0.5f).getX() == 0 && RackBg::placement (200, 100, 300, 300, 1.0f, 1.0f, 0.5f).getRight() == 300, "Position links/rechts");
+            auto small = RackBg::placement (100, 100, 300, 300, 0.5f, 1.0f, 1.0f);
+            expect (small == juce::Rectangle<float> (150, 150, 150, 150), "50 % unten rechts");
+        }
+        beginTest ("Oberflaeche: JPG und PNG laden, an/aus, entfernen, Einstellungen bleiben nach Neustart");
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("otfl_rack"); dir.deleteRecursively(); dir.createDirectory();
+            juce::Image pic (juce::Image::RGB, 80, 50, true); { juce::Graphics g (pic); g.fillAll (juce::Colours::orange); }
+            auto png = dir.getChildFile ("a.png"), jpg = dir.getChildFile ("b.jpeg"), bad = dir.getChildFile ("c.png");
+            { juce::FileOutputStream o (png); juce::PNGImageFormat().writeImageToStream (pic, o); }
+            { juce::FileOutputStream o (jpg); juce::JPEGImageFormat().writeImageToStream (pic, o); }
+            bad.replaceWithText ("kein Bild");
+            RackPanel::showForTests() = true;
+            {
+                AppSettings st; int notified = 0; st.onRackBackgroundChanged = [&] { ++notified; };
+                ThemePage page (st); page.setSize (970, 760);
+                auto& r = page.getRackPanel();
+                expect (r.useImage (png) && r.getPreview().hasPicture() && st.rackBackground.imageName == "a.png", "PNG");
+                auto first = st.rackBackground.image;
+                expect (r.useImage (jpg) && r.getPreview().hasPicture() && ! first.existsAsFile(), "JPEG, alte Kopie aufgeraeumt");
+                expect (png.existsAsFile() && jpg.existsAsFile(), "Originale unangetastet");
+                expect (! r.useImage (bad) && st.rackBackground.imageName == "b.jpeg", "kaputte Datei wird abgelehnt, Bild bleibt");
+                r.on.onClick(); expect (st.rackBackground.on && ! r.on.isEnabled() && r.off.isEnabled(), "aktivieren");
+                r.transparency.setValue (25, juce::sendNotificationSync); r.size.setValue (150, juce::sendNotificationSync);
+                r.posX.setValue (10, juce::sendNotificationSync); r.posY.setValue (90, juce::sendNotificationSync);
+                expect (notified >= 6, "laufender Hintergrund bekommt jede Aenderung");
+                auto out = juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_PREVIEW", {});
+                if (out.isNotEmpty()) preview (page, st, juce::File (out));
+            }
+            {
+                AppSettings st; ThemePage page (st); page.setSize (970, 760);
+                auto& b = st.rackBackground;
+                expect (b.on && b.image.existsAsFile() && b.imageName == "b.jpeg", "Bild und Zustand nach Neustart");
+                expect (std::abs (b.transparency - 0.25f) < 0.001f && std::abs (b.size - 1.5f) < 0.001f && std::abs (b.posX - 0.1f) < 0.001f && std::abs (b.posY - 0.9f) < 0.001f, "Regler nach Neustart");
+                auto copy = b.image; auto& r = page.getRackPanel();
+                r.off.onClick(); expect (! b.on && b.image == copy, "deaktivieren behaelt das Bild");
+                r.remove.onClick(); expect (! copy.existsAsFile() && b.image == juce::File() && ! r.getPreview().hasPicture(), "entfernen");
+            }
+            RackPanel::showForTests() = false;
+            dir.deleteRecursively();
+        }
+        // Nur lokal: echte Bildschirmaufnahme pruefen (liegt nicht im Repo)
+        auto real = juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_SHOT", {});
+        if (real.isNotEmpty()) realShot (juce::File (real), juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_SCALE", "1").getFloatValue());
+    }
+    static void save (const juce::Image& im, const juce::File& f) { f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
+    static void preview (ThemePage& page, AppSettings& st, const juce::File& dir)
+    {
+        dir.createDirectory();
+        const auto pic = juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_PICTURE", {}));
+        const auto before = st.rackBackground;
+        if (pic.existsAsFile()) { st.rackBackground.image = pic; st.rackBackground.imageName = "wallpaper.png"; st.rackBackground.size = 1; st.rackBackground.posX = st.rackBackground.posY = 0.5f; page.getRackPanel().refresh(); }
+        page.form.setBounds (page.form.getBounds());
+        save (page.form.createComponentSnapshot (page.form.getLocalBounds(), true, 1.5f), dir.getChildFile ("form.png"));
+        st.rackBackground = before; page.getRackPanel().refresh();
+    }
+    void realShot (const juce::File& f, float scale)
+    {
+        auto im = juce::ImageFileFormat::loadFrom (f).convertedToFormat (juce::Image::ARGB);
+        juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+        auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto r = RackBg::detect (px (d), scale);
+        std::vector<juce::uint8> mask; if (r.found) RackBg::makeMask (px (d), r, mask);
+        auto t1 = juce::Time::getMillisecondCounterHiRes();
+        logMessage ("Echte Aufnahme " + f.getFileName() + " " + im.getBounds().toString() + ": " + (r.found ? "gefunden " : "NICHT gefunden ") + r.area.toString() + ", " + juce::String (t1 - t0, 1) + " ms");
+        expect (r.found);
+        auto pic = juce::ImageFileFormat::loadFrom (juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_PICTURE", {})));
+        RackBackgroundSettings s;
+        auto shown = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 0.7f);
+        auto out = im.createCopy(); { juce::Graphics g (out); g.drawImageAt (shown, r.area.getX(), r.area.getY()); }
+        save (out, juce::File ("/tmp/rack_real.png"));
+    }
+};
+static RackBackgroundTests rackBackgroundTests;
+
 // nanoKONTROL2 in FL automatisch eintragen (Struktur wie in FLs reg.xml auf dem Mac nachgesehen)
 struct FLMidiSetupTests : juce::UnitTest
 {
@@ -648,6 +804,20 @@ struct FLMidiSetupTests : juce::UnitTest
                 expect (Nano::Settings().cfgText (ports).contains ("PORTS=2,3\nSIGNATUR="), "Ports stehen signiert in den Einstellungen");
                 expect (! Nano::Settings().cfgText ({ 2 }).contains ("PORTS"), "eine nano: Datei wie bisher");
             }
+        }
+        beginTest ("Altlast 'nanoKONTROL2-2' wird abgeschaltet (Diagnose eines Nutzers vom 25.12.)");
+        {
+            MS m; auto I = in ("26"), O = out ("26");
+            device (m, I + "\\nanoKONTROL2", DW, "1", "1", "-3", "4"); device (m, I + "\\nanoKONTROL2 #2", DW, "2", "1", "-3", "4"); device (m, I + "\\nanoKONTROL2-2", DW, "3", "1", "-3", "4");
+            for (auto* n : { "nanoKONTROL2", "nanoKONTROL2 #2", "nanoKONTROL2-2" }) { m.write (O + "\\" + n, "Port", "3", DW); m.write (O + "\\" + n, "Sync", "1", DW); }
+            for (auto* n : { "nanoKONTROL2", "nanoKONTROL2 #2", "nanoKONTROL2-2" }) m.write (I + "\\" + n, "ScriptFolder", "OstlerTekkers NanoKonfig", SZ);
+            auto r = FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig", { "nanoKONTROL2", "nanoKONTROL2-2" }, { "nanoKONTROL2", "nanoKONTROL2-2" });
+            expectEquals (r.inputs, 2);
+            expectEquals (val (m, I + "\\nanoKONTROL2-2", "Enabled"), juce::String ("0")); expectEquals (val (m, I + "\\nanoKONTROL2-2", "Port"), juce::String ("-1"));
+            expectEquals (val (m, O + "\\nanoKONTROL2-2", "Port"), juce::String ("-1"));
+            expectEquals (val (m, O + "\\nanoKONTROL2", "Port"), juce::String ("1")); expectEquals (val (m, O + "\\nanoKONTROL2 #2", "Port"), juce::String ("2"));
+            expect (FLMidiSetup::nanoPorts (m, "OstlerTekkers NanoKonfig") == std::vector<int> ({ 1, 2 }));
+            expect (! FLMidiSetup::apply (m, "OstlerTekkers NanoKonfig", { "nanoKONTROL2", "nanoKONTROL2-2" }, { "nanoKONTROL2", "nanoKONTROL2-2" }).changed, "danach stabil");
         }
         beginTest ("Zweite nano ohne eigenen Ausgang nimmt der ersten den Ausgang nicht weg");
         {

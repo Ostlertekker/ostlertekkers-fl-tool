@@ -2,6 +2,23 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.68 – Bild hinter dem Channel Rack, Fade-in und Startzeit im Kick Builder, ESX-1 Builder überarbeitet
+
+- **FL-Design → Channel Rack Background (Mac):** eigenes Bild (JPG, PNG) hinter den Elementen des Channel Racks.
+  Aktivieren, deaktivieren, entfernen, Transparenz, Größe und Position mit Vorschau. FL selbst wird dabei nicht
+  verändert: Das Tool legt das Bild als durchklickbare Ebene über FL und lässt Steps, Knöpfe und Schrift frei.
+  Braucht macOS 12.3 oder neuer und die Freigabe „Bildschirmaufnahme“; das FL Tool muss laufen.
+- **Kick Builder, Startzeit:** neuer Regler „Start“ neben „Länge“. Er legt fest, ab welcher Stelle das Sample spielt.
+- **Kick Builder, Fade-in:** in der Ansicht „Ebenen“ am Anfang jeder Ebene. Dreieck ziehen = Dauer, Punkt auf der
+  Kurve hoch oder runter = Tension. Beides geht auch über die Felder oben. Gezeigte Kurve und Klang sind dieselbe.
+  Startzeit, Fade-in und Tension gelten je Ebene und werden im Preset gespeichert. Alte Presets klingen wie vorher.
+- **Mixer:** Mausrad über einem Effekt verschiebt ihn in der Kette nach oben oder unten.
+- **ESX-1 Builder:** Presets sitzen jetzt oben in derselben Preset-Leiste wie beim Kick Builder, eigene unter
+  „Eigene“. Dieselben Knöpfe für Play, Loop und Stopp an derselben Stelle, der Loop läuft im Takt und übernimmt
+  Änderungen sofort. Überschrift und „Laden“ entfallen, alle Beschriftungen sind ganz lesbar.
+- **nanoKONTROL2:** Ein Rest aus einem früheren Fehler („nanoKONTROL2-2“ als dritte nano in FL) wird aufgeräumt.
+  Die Diagnose meldet nicht mehr fälschlich „Datei weicht ab“ und zählt jede nano nur einmal.
+
 ## 2.0.67 – Zwei nanoKONTROL2 mit denselben Funktionen, Partikel-Effekte entfernt
 
 - **Zwei nanos tun dasselbe:** FL merkt sich bei „Link to controller“ immer den Port. Was auf der ersten nano
