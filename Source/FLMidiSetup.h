@@ -498,7 +498,7 @@ namespace FLMidiSetup
         return documentsUserDataFolder();
     }
 
-    // Ports aller nanos, die in FL mit unserem Skript eingetragen sind (fuer "alle nanos tun dasselbe")
+    // Ports aller nanos, die in FL mit unserem Skript eingetragen sind (gemeinsame Lichtshow)
     inline std::vector<int> nanoPorts (Store& s, const juce::String& scriptFolder)
     {
         std::set<int> ports;

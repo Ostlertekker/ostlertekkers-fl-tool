@@ -144,7 +144,7 @@ FN_FADER = ["LINK"] * 8     # Fader: LINK, MXVOL:n, MXPAN:n, CHVOL:n, CHPAN:n
 FN_KNOB = ["LINK"] * 8      # Drehregler: wie Fader
 FN_CYCLE = FN_REW = FN_FF = FN_STOP = FN_PLAY = FN_RECORD = "LINK"
 FN_TRACK_L = FN_TRACK_R = FN_SET = FN_MARKER_L = FN_MARKER_R = "LINK"
-PORTS = []                  # vom FL Tool: Ports aller angeschlossenen nanos (Verknuepfungen gelten fuer alle)
+PORTS = []                  # vom FL Tool: Ports aller nanos. Jede hat ihre eigenen Tasten, die Lichtshow laeuft auf allen
 PATTERN_MODE = False        # True: TRACK <  > springen zum vorherigen / naechsten Pattern
 
 # =====================================================================
@@ -1345,16 +1345,22 @@ setup = Setup()
 
 class Team:
     """Zwei oder drei nanos: Jede hat in FL ihr eigenes Skript, die voneinander nichts wissen.
-    Damit alle dasselbe tun, schreibt jede ihren Zustand (welche Tasten sind an) in eine kleine
-    Datei und liest die der anderen; die letzte Bedienung gilt. Die Datei zeigt dem FL Tool
-    ausserdem, ob das Skript laeuft und das Geraet antwortet (Diagnose)."""
+    Tasten, Fader und Verknuepfungen sind auf jeder getrennt (jede hat ihren Port). Gemeinsam ist
+    die Lichtshow: In der Pause laeuft sie auf allen mit demselben Effekt, auch wenn auf einer noch
+    Tasten an sind. Ein Tastendruck zeigt kurz die Tasten dieser nano, dann laeuft die Show weiter.
+    Eine kleine Datei je nano gleicht den Zaehler der Shows ab und zeigt dem FL Tool, ob das Skript
+    laeuft und das Geraet antwortet (Diagnose)."""
+    KEYS_SECONDS = 6.0      # so lange zeigt eine nano in der Pause nach einem Druck ihre Tasten
     ALIVE = 12.0            # so lange gilt eine Datei ohne Lebenszeichen
 
     def __init__(self):
         self.reset()
 
     def reset(self):
-        self.stamp = 0.0    # Zeitpunkt der letzten Bedienung, deren Zustand hier gilt
+        self.stamp = 0.0    # Zeitpunkt der letzten Bedienung
+        self.keys_until = 0.0
+        self.playing = True # zuletzt lief FL: die naechste Pause beginnt mit einem neuen Effekt
+        self.shadow = [0.0, 0.0]
         self.started = time.time()
         self.pauses = 0     # wievielte Lichtshow seit dem Start (gleiche Effekte auf allen nanos)
         self.dirty = True
@@ -1371,8 +1377,20 @@ class Team:
         return [port for port in PORTS if port != own] if own in PORTS else []
 
     def touched(self):
-        self.stamp = max(time.time(), self.stamp + 0.001)
+        self.stamp = time.time()
+        self.keys_until = time.perf_counter() + self.KEYS_SECONDS
         self.dirty = True
+
+    def active(self):
+        return bool(self.others())
+
+    def keep_show(self, now, visible):
+        """Zeigt diese nano gerade ihre Tasten, laeuft die Show unsichtbar weiter - so bleibt sie im Gleichschritt"""
+        beats = engine.clock.now()
+        last, last_beats = self.shadow
+        self.shadow = [now, beats]
+        if chase is not None and not visible and now - last < 0.5:
+            chase.levels(min(now - last, 0.1), min(max(beats - last_beats, 0.0), 0.5))
 
     def text(self, alive):
         keys = " ".join("%d-%d" % key for key, button in buttons.items() if button.active)
@@ -1409,23 +1427,13 @@ class Team:
         for port in self.others():
             state = self.read(port)
             if state and time.time() - state[1] > 10.0:
-                self.pauses = max(self.pauses, state[2])
+                self.pauses = max(self.pauses, state[2] - (0 if transport.isPlaying() else 1))
 
     def idle(self, now):
-        global intro
         if self.dirty or now >= self.save_at:
             self.dirty = False
             self.save_at = now + 4.0
             self.save()
-        for port in self.others():
-            state = self.read(port)
-            if state is None or state[0] <= self.stamp:
-                continue
-            self.stamp = state[0]
-            for key, button in buttons.items():
-                button.active = key in state[3]
-            intro = None
-            self.save_at = 0.0
 
     def next_show(self):
         """Neue Lichtshow: auf allen nanos mit demselben Effekt beginnen"""
@@ -1819,6 +1827,8 @@ def pick_scene(position):
         return None
     if position is not None and not CHASE_WHEN_PLAYING:
         return None
+    if position is None and team.active():      # mehrere nanos: Pause = Lichtshow auf allen
+        return None if time.perf_counter() < team.keys_until and any(b.active for b in buttons.values()) else chase
     for button in buttons.values():
         if button.auto:
             continue                    # automatisch zugeordnete Tasten halten das Lauflicht nicht an
@@ -1850,9 +1860,18 @@ def update_buttons():
     for button in buttons.values():
         button.follow_channel()
     scene = pick_scene(position)
-    if scene is not None and scene is chase and scene is not engine.scene:
+    if position is None and intro is None and CHASE_WHEN_STOPPED and team.active():
+        if team.playing:                    # Pause beginnt: auf allen nanos derselbe neue Effekt
+            team.playing = False
+            team.next_show()
+            chase = make_chase()
+            scene = chase if scene is not None else None
+        team.keep_show(now, scene is not None)
+    elif scene is not None and scene is chase and scene is not engine.scene:
         team.next_show()
         scene = chase = make_chase()        # nach jeder Pause ein neuer Effekt
+    if position is not None:
+        team.playing = True
     if scene is not engine.scene:
         engine.frame_at = 0.0
     engine.scene = scene
@@ -1915,20 +1934,15 @@ def find_link(port, channel, cc):
 
 
 def linked_event(channel, cc):
-    """Verknuepfung einer Taste: erst die eigene (aktueller Port), dann die der anderen
-    nanos (jede hat in FL ihren eigenen Port), dann alte (ohne Port)"""
+    """Verknuepfung einer Taste auf DIESER nano: erst die mit ihrem Port, dann alte ohne Port"""
     own = device.getPortNumber()
     event_id = find_link(own, channel, cc)
-    if own in PORTS:
-        for port in PORTS:
-            if event_id is None and port != own:
-                event_id = find_link(port, channel, cc)
     for old in [cc] + OLD_CCS.get((channel, cc), []):
         if event_id is None:
             event_id = find_link(-1, channel, old)
     # zuletzt: Verknuepfungen aus der Zeit vor der NanoKonfig (andere Nummern im Geraet)
     if event_id is None and AUTO_SETUP:
-        ports = [own] + ([p for p in PORTS if p != own] if own in PORTS else []) + [-1]
+        ports = [own, -1]
         layouts = [own_old_ccs] if own_old_ccs else [FACTORY_CCS]
         for layout in layouts:
             old = layout.get((channel, cc))
@@ -1939,9 +1953,8 @@ def linked_event(channel, cc):
 
 
 def follow_old_link(event):
-    """FL merkt sich bei jeder Verknuepfung die Portnummer. Verknuepfungen einer
-    zweiten nano (anderer Port) und solche aus der Zeit ohne Port (Input "---")
-    fuehrt FL hier nicht aus, darum hier nachholen: So tun alle nanos dasselbe.
+    """FL merkt sich bei jeder Verknuepfung die Portnummer. Solche aus der Zeit ohne Port
+    (Input "---") oder vor der NanoKonfig fuehrt FL hier nicht aus, darum hier nachholen.
     Gibt es eine neue Verknuepfung, gilt nur die, und FL erledigt sie selbst."""
     if event.status & 0xF0 != 0xB0:
         return

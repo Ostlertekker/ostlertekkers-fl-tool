@@ -198,7 +198,7 @@ namespace Nano
         juce::String cfgText (const std::vector<int>& ports = {}) const
         {
             auto l = lines();
-            if (ports.size() > 1)                       // mehrere nanos: Verknuepfungen gelten fuer alle
+            if (ports.size() > 1)                       // mehrere nanos: gemeinsame Lichtshow
             {
                 juce::StringArray p; for (int x : ports) p.add (juce::String (x));
                 l.add ("PORTS=" + p.joinIntoString (","));

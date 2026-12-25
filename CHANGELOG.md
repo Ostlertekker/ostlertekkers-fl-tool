@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.71 – Mehrere nanoKONTROL2: Tasten getrennt, Lichtshow auf allen
+
+- **Mehrere nanoKONTROL2:** Jedes Gerät hat wieder seine eigenen Tasten, Fader und Verknüpfungen in FL. Ein Druck auf dem
+  einen ändert nichts am anderen.
+- **Lichtshow bei Pause** läuft auf allen Geräten mit demselben Effekt, auch wenn auf einem noch Tasten an sind. Nach
+  einem Tastendruck zeigt dieses Gerät 6 Sekunden lang seine Tasten, dann läuft die Show dort weiter.
+- Mit nur einem Gerät bleibt alles wie bisher.
+
 ## 2.0.70 – Zwei oder drei nanoKONTROL2 laufen gemeinsam, alte Belegungen gelten weiter
 
 - **Mehrere nanoKONTROL2:** Eine Taste auf einem Gerät gilt sofort auch auf den anderen, mit Beat Sync und LEDs. Die

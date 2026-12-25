@@ -49,13 +49,13 @@ class NanoKonfigTests(unittest.TestCase):
         self.assertEqual(seqs[0], seqs[1])
         self.assertGreater(len(set(seqs[0])), 2, "trotzdem abwechslungsreich")
 
-    def test_two_nanos_share_links(self):
-        """Zwei nanos auf Port 1 und 2: Verknuepfungen der einen gelten auch auf der anderen"""
+    def test_two_nanos_own_links(self):
+        """Zwei nanos auf Port 1 und 2: jede hat ihre eigenen Verknuepfungen"""
         import channels, device, general, midi
         old = (device.getPortNumber, device.findEventID)
         old_rec = getattr(general, "processRECEvent", None)
         try:
-            for cfg_ports, shared in (("1,2", True), (None, False), ("1,3", False)):
+            for cfg_ports, shared in (("1,2", False), (None, False), ("1,3", False)):
                 m = self.load([("PORTS", cfg_ports)] if cfg_ports else [("CHASE", "TEXT")])
                 import channels
                 fader, snare = m.FADER_CC[0], m.SOLO_CC[6]
@@ -101,46 +101,46 @@ class NanoKonfigTests(unittest.TestCase):
             m.OnInit()
         return a, b
 
-    def test_two_nanos_same_buttons(self):
-        """Taste auf einer nano an: Beat-Blinken auf BEIDEN, Lichtshow haelt auf beiden an - und umgekehrt"""
+    def test_two_nanos_separate_keys_shared_show(self):
+        """Tasten sind auf jeder nano getrennt, die Lichtshow laeuft in der Pause auf BEIDEN"""
         a, b = self.two()
         play = [False]
-        import transport
         for m in (a, b): m.transport.isPlaying = lambda: play[0]
-        def idle():
-            for m in (a, b, a, b): m.OnIdle()
+        def idle(n=2):
+            for _ in range(n):
+                for m in (a, b): m.OnIdle()
         idle()
-        self.assertIsNotNone(a.engine.scene); self.assertIsNotNone(b.engine.scene)
+        self.assertTrue(a.engine.scene and b.engine.scene)
         self.assertEqual(type(a.engine.scene).__name__, type(b.engine.scene).__name__)
-        for first, second in ((a, b), (b, a)):
-            key = (0xB0 | (a.GROUP_CH - 1), a.MUTE_CC[2] if first is a else a.SOLO_CC[4])
-            first.OnMidiMsg(E(key[0], key[1], 127)); idle()
-            self.assertTrue(first.buttons[key].active and second.buttons[key].active)
-            self.assertIsNone(second.engine.scene, "Lichtshow ist auf der anderen nano auch aus")
-            self.assertEqual(second.buttons[key].sent, 127)
-            second.OnMidiMsg(E(key[0], key[1], 127)); idle()         # auf der ANDEREN wieder ausschalten
-            self.assertFalse(first.buttons[key].active or second.buttons[key].active)
-            self.assertIsNotNone(first.engine.scene); self.assertIsNotNone(second.engine.scene)
-        # nach vielen Pausen beginnt die Lichtshow auf beiden mit demselben Effekt
-        for _ in range(6):
-            play[0] = True; idle(); play[0] = False; idle()
-            if hasattr(a.chase, "next_effect"):
-                a.chase.next_effect(); b.chase.next_effect(); b_name = type(b.chase.effect).__name__
-                self.assertEqual(type(a.chase.effect).__name__, b_name)
-                a.chase.next_effect()                                # eine laeuft weiter als die andere
+        key = (0xB0 | (a.GROUP_CH - 1), a.MUTE_CC[2])
+        a.OnMidiMsg(E(key[0], key[1], 127)); idle()
+        self.assertTrue(a.buttons[key].active); self.assertFalse(b.buttons[key].active, "getrennt")
+        self.assertIsNone(a.engine.scene, "nach dem Druck kurz die eigenen Tasten"); self.assertEqual(a.buttons[key].sent, 127)
+        self.assertIsNotNone(b.engine.scene, "die andere zeigt weiter die Show")
+        a.team.keys_until = 0.0; idle()
+        self.assertIsNotNone(a.engine.scene, "danach wieder Show auf beiden, obwohl eine Taste an ist")
+        for _ in range(6):                                           # Pausen: beide mit demselben Effekt
+            play[0] = True; idle()
+            self.assertIsNone(a.engine.scene); self.assertIsNone(b.engine.scene)
+            play[0] = False; idle()
+            self.assertTrue(a.engine.scene and b.engine.scene)
+            a.chase.next_effect(); b.chase.next_effect()
+            self.assertEqual(type(a.chase.effect).__name__, type(b.chase.effect).__name__)
         self.assertEqual(a.team.pauses, b.team.pauses)
+        # verknuepfter, nicht stummer Kanal haelt die Show auch nicht mehr auf einer nano an
+        shown = a.chase
+        a.team.keys_until = a.time.perf_counter() + 9; idle()
+        self.assertIsNone(a.engine.scene); a.team.keys_until = 0.0; idle()
+        self.assertIs(a.chase, shown, "kein neuer Effekt nur auf einer nano")
 
-    def test_two_nanos_plugged_later_and_single(self):
-        a, b = self.two()
+    def test_single_nano_unchanged(self):
+        """Eine nano: aktive Taste haelt die Lichtshow in der Pause an, wie bisher"""
+        a, b = self.two(None)
+        a.transport.isPlaying = lambda: False
         key = (0xB0 | (a.GROUP_CH - 1), a.SOLO_CC[0])
-        a.OnMidiMsg(E(key[0], key[1], 127)); a.OnIdle()
-        b.OnInit(); b.OnIdle()                                       # zweite nano neu angesteckt
-        self.assertTrue(b.buttons[key].active)
-        a.OnDeInit(); b.OnInit(); b.OnIdle()                         # FL neu gestartet: nichts Altes uebernehmen
-        self.assertFalse(b.buttons[key].active)
-        a, b = self.two(None)                                        # nicht als Gruppe eingetragen: jede fuer sich
-        a.OnMidiMsg(E(key[0], key[1], 127)); a.OnIdle(); b.OnIdle()
-        self.assertFalse(b.buttons[key].active)
+        a.OnIdle(); self.assertIsNotNone(a.engine.scene)
+        a.OnMidiMsg(E(key[0], key[1], 127)); a.team.keys_until = 0.0; a.OnIdle()
+        self.assertIsNone(a.engine.scene)
 
     def test_links_from_before(self):
         """Verknuepfungen aus der Zeit vor der NanoKonfig gelten weiter (Werk und eigener KORG-Editor)"""
@@ -151,9 +151,9 @@ class NanoKonfigTests(unittest.TestCase):
             m.midi.EncodeRemoteControlID = lambda p, c, cc: (p, c, cc)
             m.device.findEventID = lambda code, f: links.get(code, 0xFFFFFFFF)
         for m in (a, b):
-            self.assertEqual(m.linked_event(gch, m.FADER_CC[0]), 11)
+            self.assertEqual(m.linked_event(gch, m.FADER_CC[0]), 11 if m is a else None)
             self.assertEqual(m.linked_event(tch, m.PLAY_CC), 12)
-            self.assertEqual(m.linked_event(gch, m.REC_CC[0]), 13)
+            self.assertEqual(m.linked_event(gch, m.REC_CC[0]), 13 if m is a else None)
             self.assertIsNone(m.linked_event(gch, m.FADER_CC[1]), "Port 9 gehoert einem anderen Controller")
             links[(2, gch, m.FADER_CC[0])] = 55
             self.assertEqual(b.linked_event(gch, m.FADER_CC[0]), 55, "neue Verknuepfung geht vor")

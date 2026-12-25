@@ -270,9 +270,9 @@ public:
             juce::StringArray names; for (auto& d : juce::MidiOutput::getAvailableDevices()) names.add (d.name);
             int found = 0; for (auto& n : names) found += n.containsIgnoreCase ("nanoKONTROL2") ? 1 : 0;
             juce::String text = found == 0 ? de ("Gerade keins angesteckt.") : found == 1 ? de ("Gerade ist 1 Gerät angesteckt.") : de ("Gerade angesteckte Geräte: ") + juce::String (found) + ".";
-            text << " " << (settings.nanoDevices == 0 ? de ("Alle angesteckten machen dasselbe: Tasten, Beat Sync und Lichtshow.")
+            text << " " << (settings.nanoDevices == 0 ? de ("Alle angesteckten laufen: jedes mit eigenen Tasten, die Lichtshow auf allen.")
                           : settings.nanoDevices == 1 ? de ("Nur ein Gerät wird in FL eingetragen.")
-                                                      : de ("Jedes bekommt in FL einen eigenen Port, alle machen dasselbe: Tasten, Beat Sync und Lichtshow."));
+                                                      : de ("Jedes hat in FL einen eigenen Port und eigene Tasten. Die Lichtshow läuft auf allen."));
             if (Platform::findFL().running) text << " " << de ("Eine Änderung gilt, sobald FL neu gestartet ist.");
             devicesRow->setDescription (text);
         }
