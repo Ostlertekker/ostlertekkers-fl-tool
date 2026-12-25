@@ -542,6 +542,73 @@ struct RackBackgroundTests : juce::UnitTest
             auto half = RackBg::compose (RackBg::renderArt (pic, r.area.getWidth(), r.area.getHeight(), s), mask, 0.5f);
             expect (std::abs (half.getPixelAt (300 + 388 - r.area.getX(), 150 + 90 - r.area.getY()).getAlpha() - 128) < 4, "Transparenz 50 %");
         }
+        beginTest ("Fenster vor dem Rack (Sampler): dort kein Bild, auch wenn es dieselbe Farbe hat - Bild daneben bleibt stehen");
+        for (int bgc : { 0xff000000, 0xff2b3338 })
+        {
+            const juce::Colour bg ((juce::uint32) bgc);
+            auto clean = fakeFL (bg, juce::Colour (0xff202028), 2.0f, 12, 32, { 200, 150 });
+            RackBg::Tracker t; RackBg::Rack first;
+            { juce::Image::BitmapData d (clean, juce::Image::BitmapData::readOnly); first = t.update (px (d), 2.0f); }
+            expect (first.found && first.clean && t.locked.found, "freies Rack wird gemerkt");
+            juce::Random rnd (5); double worst = 0; int moved = 0, lost = 0;
+            for (int n = 0; n < 40; ++n)
+            {
+                auto im = clean.createCopy(); const juce::Rectangle<int> w (100 + rnd.nextInt (1300), 60 + rnd.nextInt (700), 560, 460);
+                { juce::Graphics g (im); g.setColour (bg); g.fillRect (w); g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (22.0f));
+                  g.drawText ("808 Kick (Insert 1)", w.getX() + 30, w.getY() + 8, 300, 30, juce::Justification::left); g.drawText ("Time stretching", w.getX() + 260, w.getY() + 80, 280, 30, juce::Justification::left);
+                  for (int i = 0; i < 5; ++i) { g.drawEllipse ((float) w.getX() + 30, (float) w.getY() + 120 + i * 40, 22, 22, 2); g.drawText ("Normalize", w.getX() + 64, w.getY() + 116 + i * 40, 200, 30, juce::Justification::left); }
+                  juce::Path p; for (int i = 0; i < 500; ++i) { const float y = (float) w.getY() + 380 + 60 * std::sin (i * 0.15f) * std::exp (-i * 0.008f); if (i == 0) p.startNewSubPath ((float) w.getX() + 20, y); else p.lineTo ((float) w.getX() + 20 + i, y); } g.strokePath (p, juce::PathStrokeType (2)); }
+                juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+                auto r = t.update (px (d), 2.0f);
+                if (! r.found) { ++lost; continue; }
+                if (r.area != first.area) ++moved;
+                std::vector<juce::uint8> m; RackBg::makeMask (px (d), r, m);
+                juce::int64 in = 0; for (int y = 0; y < r.area.getHeight(); ++y) for (int x = 0; x < r.area.getWidth(); ++x) if (m[(size_t) y * r.area.getWidth() + x] > 128 && w.contains (x + r.area.getX(), y + r.area.getY())) ++in;
+                worst = juce::jmax (worst, 100.0 * (double) in / (w.getWidth() * w.getHeight()));
+            }
+            logMessage ("Sampler-Test: schlimmstens " + juce::String (worst, 2) + " % des Fensters, Lage geaendert " + juce::String (moved) + ", ausgeblendet " + juce::String (lost));
+            expect (worst < 4.0, "kein Bild im Sampler-Fenster"); expect (moved == 0, "Bild daneben bleibt, wo es ist"); expect (lost <= 8, "Rack bleibt erkannt");
+        }
+        beginTest ("Scrollen: Bild bleibt stehen; Rack verschieben: Bild geht mit");
+        {
+            // hohes Rack rendern und einen Ausschnitt der Kanaele durchschieben
+            auto tall = [] (int scroll)
+            {
+                auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 12, 32, { 200, 150 });
+                juce::Image rows (juce::Image::ARGB, (260 + 32 * 16) * 2, 720 - 20, true);
+                { auto src = fakeFL (juce::Colours::black, juce::Colours::black, 2.0f, 13, 32, { 0, 0 }); juce::Graphics g (rows); g.fillAll (juce::Colours::black);
+                  for (int c = -1; c < 13; ++c) g.drawImage (src, 0, 12 + c * 60 - scroll % 60, rows.getWidth(), 60, 0, 60 + ((c + 1 + scroll / 60) % 12) * 60, rows.getWidth(), 60); }
+                juce::Graphics g (im); g.drawImageAt (rows, 200, 150 + 60);
+                return im;
+            };
+            RackBg::Tracker t; RackBg::Rack last; std::vector<juce::uint8> lastMask; int moved = 0, missed = 0, seenScroll = 0;
+            for (int s = 0; s < 240; s += 14)
+            {
+                auto im = tall (s); juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+                auto r = t.update (px (d), 2.0f); std::vector<juce::uint8> m; if (r.found) RackBg::makeMask (px (d), r, m);
+                if (! r.found) ++missed; else if (last.found) { moved += r.area != last.area ? 1 : 0; seenScroll += RackBg::looksLikeScroll (last, lastMask, r, m) ? 1 : 0; }
+                if (juce::SystemStats::getEnvironmentVariable ("OTFL_RACK_SHOT", {}).isNotEmpty()) { logMessage ("Scroll " + juce::String (s) + ": " + r.area.toString() + (r.clean ? " frei" : " verdeckt") + " Zeilen " + juce::String (r.firstRow) + "-" + juce::String (r.lastRow)); if (s == 28) save (im, juce::File ("/tmp/rack_scroll.png")); }
+                if (! t.locked.found) continue;                       // erst ab dem ersten ganz freien Bild vergleichen
+                last = r; lastMask = m;
+            }
+            expect (missed == 0 && moved == 0, "Flaeche bleibt beim Scrollen gleich: verloren " + juce::String (missed) + ", bewegt " + juce::String (moved));
+            expect (seenScroll >= 12, "Scrollen wird erkannt: " + juce::String (seenScroll));
+            // waehrend des Scrollens: Farbe ohne Deckkraft; auf dem leeren Hintergrund dasselbe Ergebnis wie sonst
+            juce::Image pic (juce::Image::RGB, 64, 64, true); { juce::Graphics g (pic); g.fillAll (juce::Colour (200, 100, 50)); }
+            RackBackgroundSettings st; auto art = RackBg::renderArt (pic, last.area.getWidth(), last.area.getHeight(), st);
+            auto still = RackBg::compose (art, lastMask, 0.6f), mov = RackBg::composeMoving (art, last, 0.6f);
+            juce::Image::BitmapData a (still, juce::Image::BitmapData::readOnly), b (mov, juce::Image::BitmapData::readOnly);
+            int bad = 0, alpha = 0, n = 0;
+            for (int y = 0; y < a.height; y += 3) for (int x = 0; x < a.width; x += 3)
+            { auto* p = a.getPixelPointer (x, y); auto* q = b.getPixelPointer (x, y); alpha += q[3]; if (lastMask[(size_t) y * a.width + x] == 255) { ++n; for (int c = 0; c < 3; ++c) bad += std::abs (p[c] - q[c]) > 2 ? 1 : 0; } }
+            expect (n > 5000 && bad == 0 && alpha == 0, "gleiches Bild auf der freien Flaeche, Alpha 0");
+            for (auto at : { juce::Point<int> (260, 190), juce::Point<int> (200, 214) })
+            {
+                auto im = fakeFL (juce::Colours::black, juce::Colour (0xff202028), 2.0f, 12, 32, at); juce::Image::BitmapData d (im, juce::Image::BitmapData::readOnly);
+                RackBg::Rack r; for (int i = 0; i < 2; ++i) r = t.update (px (d), 2.0f);
+                expect (r.found && std::abs (r.area.getX() - at.x) < 28 && std::abs (r.area.getY() - at.y) < 24, "Bild folgt dem verschobenen Rack: " + r.area.toString());
+            }
+        }
         beginTest ("Einpassen ohne Verzerrung, Groesse und Position");
         {
             auto p = RackBg::placement (200, 100, 300, 300, 1.0f, 0.5f, 0.5f);

@@ -1,8 +1,11 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
+#import <IOSurface/IOSurface.h>
+#import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <atomic>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include "Platform.h"
@@ -242,8 +245,83 @@ namespace
     };
 }
 
+namespace
+{
+    struct MacCanvas : Platform::OverlayCanvas
+    {
+        CALayer* layer = nil;
+        std::vector<IOSurfaceRef> pool;
+        explicit MacCanvas (NSView* view)
+        {
+            [view setWantsLayer: YES];
+            layer = [[CALayer alloc] init];
+            layer.frame = view.bounds;
+            layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+            layer.contentsGravity = kCAGravityResize;
+            [view.layer addSublayer: layer];
+        }
+        ~MacCanvas() override
+        {
+            [layer removeFromSuperlayer];
+            layer.contents = nil;
+            [layer release];
+            for (auto s : pool) CFRelease (s);
+        }
+        void show (const juce::uint8* px, int w, int h, int stride) override
+        {
+            if (px == nullptr || w <= 0 || h <= 0) return;
+            IOSurfaceRef target = nullptr;
+            for (size_t i = 0; i < pool.size();)
+            {
+                if ((int) IOSurfaceGetWidth (pool[i]) != w || (int) IOSurfaceGetHeight (pool[i]) != h) { CFRelease (pool[i]); pool.erase (pool.begin() + (long) i); continue; }
+                if (target == nullptr && (id) pool[i] != layer.contents && ! IOSurfaceIsInUse (pool[i])) target = pool[i];
+                ++i;
+            }
+            if (target == nullptr)
+            {
+                target = IOSurfaceCreate ((CFDictionaryRef) @{ (id) kIOSurfaceWidth: @(w), (id) kIOSurfaceHeight: @(h), (id) kIOSurfaceBytesPerElement: @4,
+                                                               (id) kIOSurfacePixelFormat: @((unsigned) kCVPixelFormatType_32BGRA) });
+                if (target == nullptr) return;
+                pool.push_back (target);
+            }
+            IOSurfaceLock (target, 0, nullptr);
+            auto* base = (juce::uint8*) IOSurfaceGetBaseAddress (target); const size_t row = IOSurfaceGetBytesPerRow (target);
+            for (int y = 0; y < h; ++y) std::memcpy (base + (size_t) y * row, px + (size_t) y * (size_t) stride, (size_t) w * 4);
+            IOSurfaceUnlock (target, 0, nullptr);
+            [CATransaction begin];
+            [CATransaction setDisableActions: YES];
+            layer.frame = layer.superlayer.bounds;
+            layer.contents = (id) target;
+            [CATransaction commit];
+        }
+    };
+    struct MacScrollWatch : Platform::ScrollWatch
+    {
+        id monitor = nil;
+        explicit MacScrollWatch (std::function<void (juce::Point<int>)> f)
+        {
+            monitor = [[NSEvent addGlobalMonitorForEventsMatchingMask: NSEventMaskScrollWheel handler: ^(NSEvent* e)
+            {
+                if (e.scrollingDeltaY == 0 && e.scrollingDeltaX == 0) return;
+                const NSPoint p = [NSEvent mouseLocation];
+                const CGFloat top = [[[NSScreen screens] firstObject] frame].size.height;
+                f ({ juce::roundToInt (p.x), juce::roundToInt (top - p.y) });
+            }] retain];
+        }
+        ~MacScrollWatch() override { if (monitor != nil) { [NSEvent removeMonitor: monitor]; [monitor release]; } }
+    };
+}
+
 namespace Platform
 {
+    std::unique_ptr<OverlayCanvas> createOverlayCanvas (juce::Component& overlay)
+    {
+        auto* peer = overlay.getPeer();
+        if (peer == nullptr) return {};
+        return std::make_unique<MacCanvas> ((NSView*) peer->getNativeHandle());
+    }
+    std::unique_ptr<ScrollWatch> watchScrollWheel (std::function<void (juce::Point<int>)> f) { return std::make_unique<MacScrollWatch> (std::move (f)); }
+
     FLMainWindow findFLMainWindow()
     {
         FLMainWindow result;

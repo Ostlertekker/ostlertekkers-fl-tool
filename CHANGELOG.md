@@ -2,6 +2,23 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.69 – Rack-Bild steht still, leere Inserts sind still, Samples auf die Ebenen ziehen
+
+- **Channel Rack Background:** Das Bild erscheint nur noch im Channel Rack. Liegt der Sampler oder ein anderes
+  FL-Fenster davor, bleibt es dort frei, auch bei gleicher Hintergrundfarbe.
+- **Channel Rack Background:** Beim Scrollen bleibt das Bild stehen, nur die Kanäle bewegen sich.
+- **Kick Builder:** Leere Inserts sind wirklich leer. Einschalten macht erst Klang, wenn ein Sample drin ist.
+  Synth-Ebenen aus Presets klingen weiter. Sind alle Inserts aus, bleibt Play still.
+- **Kick Builder:** Kein versteckter siebter Platz mehr für neue Samples. „In KICK PRO übernehmen“ und Samples aus der
+  Bibliothek landen immer auf einem sichtbaren Insert. Alte Presets ziehen beim Laden auf einen freien Insert um.
+- **Kick Builder:** Samples lassen sich aus der Bibliothek oder vom Rechner direkt auf die Ebenen oben ziehen.
+- **Kick Builder:** Tension jetzt auch beim Fade-out, als Punkt auf der Kurve und als Feld oben.
+- **Kick Builder:** Rückgängig holt auch entfernte Samples zurück.
+- **Kick Builder und ESX-1 Builder, Samples gehen nicht mehr verloren:** Jedes benutzte Sample wird in einen eigenen
+  Sample-Ordner kopiert, Presets nutzen nur noch diese Kopie. Der ursprüngliche Ordner darf danach umbenannt, verschoben
+  oder gelöscht werden. Vorhandene Presets werden beim Öffnen des Kick Builders automatisch nachgezogen, solange ihre
+  Samples noch am alten Platz liegen. Zu finden über die Preset-Liste → „Sample-Ordner zeigen“.
+
 ## 2.0.68 – Bild hinter dem Channel Rack, Fade-in und Startzeit im Kick Builder, ESX-1 Builder überarbeitet
 
 - **FL-Design → Channel Rack Background (Mac):** eigenes Bild (JPG, PNG) hinter den Elementen des Channel Racks.

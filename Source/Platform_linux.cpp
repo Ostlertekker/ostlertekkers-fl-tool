@@ -16,6 +16,8 @@ namespace Platform
 namespace Platform
 {
     FLMainWindow findFLMainWindow() { return {}; }
+    std::unique_ptr<OverlayCanvas> createOverlayCanvas (juce::Component&) { return {}; }
+    std::unique_ptr<ScrollWatch> watchScrollWheel (std::function<void (juce::Point<int>)>) { return {}; }
     bool windowCaptureSupported() { return std::getenv ("OTFL_RACK_SHOW") != nullptr; }      // nur fuer Vorschaubilder auf dem Entwicklungsrechner
     bool screenCaptureAllowed() { return false; }
     void requestScreenCapture() {}

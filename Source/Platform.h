@@ -43,6 +43,14 @@ namespace Platform
     using FrameCallback = std::function<void (const juce::uint8* bgra, int w, int h, int stride, float scale)>;
     std::unique_ptr<WindowCapture> captureWindow (juce::uint32 windowId, int width, int height, int fps, FrameCallback);
 
+    // Zeichenflaeche direkt im Ebenen-Fenster (nur Mac, sonst nullptr). Pixel mit Alpha 0 und Farbe werden zum Bild darunter
+    // dazugezaehlt; ueber das normale Zeichnen von JUCE ginge diese Farbe verloren.
+    struct OverlayCanvas { virtual ~OverlayCanvas() = default; virtual void show (const juce::uint8* bgraPremultiplied, int w, int h, int stride) = 0; };
+    std::unique_ptr<OverlayCanvas> createOverlayCanvas (juce::Component& overlay);
+    // Meldet Mausrad/Trackpad in anderen Programmen mit der Mausposition (nur Mac, braucht keine Freigabe)
+    struct ScrollWatch { virtual ~ScrollWatch() = default; };
+    std::unique_ptr<ScrollWatch> watchScrollWheel (std::function<void (juce::Point<int>)>);
+
     // Registry des Benutzers (HKEY_CURRENT_USER), nur Windows; auf Mac/Linux leer bzw. false.
     // type: 1 = Text (REG_SZ), 4 = Zahl (REG_DWORD). Zahlen werden als Text uebergeben ("-3").
     juce::StringArray regSubKeys (const juce::String& path);
