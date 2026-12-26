@@ -308,7 +308,7 @@ class NanoKonfigTests(unittest.TestCase):
     def test_big_show_masks(self):
         """Jeder Effekt leuchtet, bewegt sich und ist auf mehreren nanos ein durchgehendes Bild"""
         m = self.load(None)
-        self.assertEqual(m.FX_CODES, m.FX_MIXES + m.FX_NAMES); self.assertEqual(len(m.FX_NAMES), 50)
+        self.assertEqual(m.FX_CODES, m.FX_MIXES + m.FX_NAMES); self.assertEqual(len(m.FX_NAMES), 52)
         for name in m.FX_NAMES:
             pictures = [tuple(m.fx_mask(name, k / 8.0 + 0.01, 13, 0)) for k in range(400)]
             self.assertGreater(len(set(pictures)), 1, name)
@@ -317,7 +317,7 @@ class NanoKonfigTests(unittest.TestCase):
         for name in m.WIDE_FX:
             both = [[any(m.fx_mask(name, k / 8.0 + 0.01, 27, off)) for k in range(400)] for off in (0, 14)]
             self.assertTrue(any(both[0]) and any(both[1]), name)
-        self.assertEqual(len(set(m.fx_mix("MIX", i) for i in range(50))), 50, "jeder kommt dran")
+        self.assertEqual(len(set(m.fx_mix("MIX", i) for i in range(52))), 52, "jeder kommt dran")
         self.assertTrue(all(m.fx_mix("MIXWIDE", i) in m.WIDE_FX for i in range(60)))
 
     def test_big_show_wanders_between_nanos(self):

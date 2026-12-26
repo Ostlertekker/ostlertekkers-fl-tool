@@ -194,7 +194,12 @@ public:
         rowBtn.onClick = [this] { applyTo (true); };
         allBtn.onClick = [this] { applyTo (false); };
 
-        chase.onChange = [this] { store(); device.showChase(); };
+        chase.onChange = [this]
+        {
+            int connected = 0; for (auto& d : juce::MidiOutput::getAvailableDevices()) connected += d.name.containsIgnoreCase ("nanoKONTROL2") ? 1 : 0;
+            if (! loading && Nano::dropHidingShows (Nano::Samples::store().shows, samplePortList, connected)) refreshOwnShow();
+            store(); device.showChase();
+        };
         for (auto* e : { &text, &introText })
         {
             e->setInputRestrictions (40);
@@ -358,7 +363,8 @@ public:
         const auto& c = settings.nano.chase; const bool fx = Nano::Fx::isCode (c); auto* i = Nano::Fx::find (c);
         const bool wide = Nano::Fx::isMix (c) || (i != nullptr && i->wide), several = samplePortList.size() > 1;
         fxSpeedRow->setVisible (fx); fxSwapRow->setVisible (wide && several);
-        chaseRow->setDescription (! wide ? juce::String() : several ? de ("Wandert von einer nano zur anderen.") : de ("Größer als das Gerät: kommt von draußen und fliegt wieder raus."));
+        oldScript = Nano::oldScriptRunning();
+        chaseRow->setDescription (oldScript ? de ("FL läuft noch mit der alten Version. Starte FL einmal neu, dann zeigt die nano die neuen Effekte.") : ! wide ? juce::String() : several ? de ("Wandert von einer nano zur anderen.") : de ("Größer als das Gerät: kommt von draußen und fliegt wieder raus."));
     }
     int samplePort() const { return samplePortList.empty() ? 1 : samplePortList[(size_t) juce::jlimit (0, (int) samplePortList.size() - 1, sampleDevice.getSelected())]; }
 
@@ -399,6 +405,7 @@ public:
         }
         sampleInfoRow->setDescription (t);
         rescanBtn.setEnabled (running); identBtn.setEnabled (running);
+        if (oldScript != Nano::oldScriptRunning()) { updateFxRows(); relayout(); }
         updateSampleKey();
         const bool several = samplePortList.size() > 1;         // Geraeteauswahl nur, wenn es etwas auszuwaehlen gibt
         sampleDeviceRow->setVisible (several); ownShowRow->setVisible (several); identBtn.setVisible (several); updateFxRows();
@@ -2065,6 +2072,7 @@ private:
     juce::TextButton chasePrev, chaseNext;
     juce::Slider fxSpeed;
     juce::ToggleButton fxSwap;
+    bool oldScript = false;                                // FL braucht nach einem Update einen Neustart
     Ui::Row *chaseRow = nullptr, *fxSpeedRow = nullptr, *fxSwapRow = nullptr;
     juce::ComboBox ownShowDevice;
     juce::TextButton sampleKeyBtn;

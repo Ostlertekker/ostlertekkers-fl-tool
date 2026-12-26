@@ -6,7 +6,7 @@
 #include "NanoStudio.h"
 #include "Text.h"
 
-// Grosse Lichtshow fuer den nanoKONTROL2: 50 Effekte, jeder eine reine Rechnung aus Zeit t (Schlaege) und Bildbreite w.
+// Grosse Lichtshow fuer den nanoKONTROL2: 52 Effekte, jeder eine reine Rechnung aus Zeit t (Schlaege) und Bildbreite w.
 // DIESELBE Rechnung steckt im FL-Skript (fx_...), tests/data/fx_masks.json prueft beide gegeneinander.
 // "wide" = groesser als das Geraet: Dinge kommen von draussen, fliegen durch und verschwinden wieder. Mehrere nanos zeigen
 // nebeneinander ein gemeinsames Bild.
@@ -50,6 +50,28 @@ namespace Nano::Fx
     }
 
     // ---------------------------------------------------------------- groesser als das Geraet
+    inline Lit ostler (double t, int w)
+    {
+        const double u = turn (t, 16).p * 16, p = frac (u), c = (w - 1) / 2.0; const int part = (int) (u / 4); const auto q = fl (t * 8);
+        if (part == 0)
+        {
+            if (p < 0.3) return [] (int, int) { return true; };
+            if (p < 0.5) return [=] (int, int x) { return std::abs (x - c) > (c + 1) * (p - 0.3) * 5; };
+            return [=] (int y, int x) { return (x + y + q) % 2 == 0; };
+        }
+        if (part == 1) { const double f = frac (u * 1.5), at = (w + 3) * (1 - std::abs (2 * f - 1)) - 2; return [=] (int y, int x) { return std::abs (x - at) < 2.6 || (y == q % 3 && x < at) || (y == (q + 1) % 3 && x > at); }; }
+        if (part == 2) { const double r = (c + 5) * (p < 0.5 ? p * 2 : 2 - p * 2); return [=] (int y, int x) { const double d = std::hypot (x - c, (y - 1) * 1.4); return p < 0.5 ? d < r : std::abs (d - r) < 1.9; }; }
+        if (u < 15) { const double full = 0.3 + (u - 12) / 3.0 * 0.7; return [=] (int y, int x) { return rnd ({ x, y, q }) < full; }; }
+        const bool on = p >= 0.25 && std::fmod (p * 4, 1.0) < 0.6; return [=] (int, int) { return on; };
+    }
+    inline Lit ostler2 (double t, int w)
+    {
+        static const Sprite s { "###..##.###.#...###.##.", "#.#..#...#..#...##..##.", "###.##...#..###.###.#.#" };
+        const double u = turn (t, 16).p * 16, half = std::fmod (u, 8.0); const bool second = u >= 8;
+        if (half < 7) { const double left = w - half / 7.0 * (w + (int) std::strlen (s[0])); return [=] (int y, int x) { return sprite (s, left, x, y) != second; }; }
+        const double p = half - 7; if (second) { const bool on = std::fmod (p * 4, 1.0) < 0.6; return [=] (int, int) { return on; }; }
+        const double f = frac (p * 2), c = (w - 1) / 2.0; return [=] (int, int x) { return std::abs (x - c) >= (c + 1) * (1 - f * 1.3); };
+    }
     inline Lit comet (double t, int w)
     {
         auto [k, p] = turn (t, (w + 14) / 7.0); const double head = -2 + p * (w + 14); const int r = row (rnd ({ k, 1 })); const bool back = rnd ({ k, 2 }) < 0.5;
@@ -178,6 +200,7 @@ namespace Nano::Fx
     inline const std::vector<Info>& all()                                        // Reihenfolge wie FX_NAMES im Skript
     {
         static const std::vector<Info> v {
+            { "OSTLER", "Ostler 1", true, ostler }, { "OSTLER2", "Ostler 2", true, ostler2 },
             { "COMET", "Komet", true, comet }, { "COMETS", "Kometenschauer", true, comets }, { "SHOCK", "Schockwelle", true, shock }, { "WARP", "Warp-Tunnel", true, warp }, { "MONSTER", "Monsterwelle", true, monster },
             { "SCAN", "Riesen-Scanner", true, scan }, { "UFO", "UFO-Überflug", true, ufo }, { "ROCKET", "Rakete", true, rocket }, { "TRAIN", "Güterzug", true, train }, { "CRAWLER", "Riesenraupe", true, crawler }, { "SAW", "Sägezahn", true, saw },
             { "HELIX", "Doppelhelix", true, helix }, { "TSUNAMI", "Tsunami", true, tsunami }, { "BALL", "Abrissbirne", true, ball }, { "WHEEL", "Riesenrad", true, wheel }, { "SEARCH", "Suchscheinwerfer", true, search },

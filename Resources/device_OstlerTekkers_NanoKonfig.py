@@ -238,6 +238,7 @@ def valid_fn(value):
 CONTROL_IDS = tuple("%s%d" % (row, i) for row in "SMR" for i in range(1, 9)) + MODE_KEYS     # Reihenfolge = 30 LEDs
 FX_MIXES = ("MIX", "MIXWIDE")
 FX_CODES = FX_MIXES + (
+            "OSTLER", "OSTLER2",
             "COMET", "COMETS", "SHOCK", "WARP", "MONSTER", "SCAN", "UFO", "ROCKET", "TRAIN", "CRAWLER", "SAW",
             "HELIX", "TSUNAMI", "BALL", "WHEEL", "SEARCH", "LASER", "BULLETS", "CRASH", "HOLE", "METEORS", "BELT",
             "STORM", "TRAFFIC", "TORNADO", "MEANDER", "LIGHTNING", "FIRE", "MATRIX", "SPARKS", "BARS", "EKG",
@@ -1040,6 +1041,56 @@ def fx_sprite(rows, left, x, y):
     return 0 <= y < 3 and 0 <= c < len(rows[0]) and rows[y][c] == "#"
 
 
+def fx_ostler(t, w):
+    """Vollgas in vier Teilen zu je vier Schlaegen: Kick-Waende, Peitsche, Bombe, Dauerfeuer bis alles brennt"""
+    u = fx_turn(t, 16)[1] * 16
+    part, p = int(u // 4), u - math.floor(u)
+    c, q = (w - 1) / 2.0, math.floor(t * 8)
+    if part == 0:
+        if p < 0.3:
+            return lambda y, x: True
+        if p < 0.5:
+            return lambda y, x: abs(x - c) > (c + 1) * (p - 0.3) * 5
+        return lambda y, x: (x + y + q) % 2 == 0
+    if part == 1:
+        f = u * 1.5 - math.floor(u * 1.5)
+        at = (w + 3) * (1 - abs(2 * f - 1)) - 2
+        return lambda y, x: abs(x - at) < 2.6 or (y == q % 3 and x < at) or (y == (q + 1) % 3 and x > at)
+    if part == 2:
+        r = (c + 5) * (p * 2 if p < 0.5 else 2 - p * 2)
+        if p < 0.5:
+            return lambda y, x: math.hypot(x - c, (y - 1) * 1.4) < r
+        return lambda y, x: abs(math.hypot(x - c, (y - 1) * 1.4) - r) < 1.9
+    if u < 15:
+        full = 0.3 + (u - 12) / 3.0 * 0.7
+        return lambda y, x: fx_rnd(x, y, q) < full
+    if p < 0.25:
+        return lambda y, x: False
+    return lambda y, x: (p * 4) % 1 < 0.6
+
+
+OSTLER = ("###..##.###.#...###.##.",
+          "#.#..#...#..#...##..##.",
+          "###.##...#..###.###.#.#")
+
+
+def fx_ostler2(t, w):
+    """OSTLER donnert durch, die Seiten schlagen zu, dann dasselbe umgekehrt: alles brennt, die Schrift ist schwarz"""
+    u = fx_turn(t, 16)[1] * 16
+    size = len(OSTLER[0])
+    half = u % 8
+    if half < 7:
+        left = w - half / 7.0 * (w + size)
+        dark = u >= 8
+        return lambda y, x: fx_sprite(OSTLER, left, x, y) != dark
+    p = half - 7
+    if u < 8:
+        f = p * 2 - math.floor(p * 2)
+        c = (w - 1) / 2.0
+        return lambda y, x: abs(x - c) >= (c + 1) * (1 - f * 1.3)
+    return lambda y, x: (p * 4) % 1 < 0.6
+
+
 def fx_comet(t, w):
     k, p = fx_turn(t, (w + 14) / 7.0)
     head, row, back = -2 + p * (w + 14), int(fx_rnd(k, 1) * 3), fx_rnd(k, 2) < 0.5
@@ -1414,7 +1465,7 @@ def fx_heart(t, w):
     return lambda y, x: fx_sprite(rows, 5, x, y)
 
 
-WIDE_FX = {"COMET": fx_comet, "COMETS": fx_comets, "SHOCK": fx_shock, "WARP": fx_warp, "MONSTER": fx_monster,
+WIDE_FX = {"OSTLER": fx_ostler, "OSTLER2": fx_ostler2, "COMET": fx_comet, "COMETS": fx_comets, "SHOCK": fx_shock, "WARP": fx_warp, "MONSTER": fx_monster,
            "SCAN": fx_scan, "UFO": fx_ufo, "ROCKET": fx_rocket, "TRAIN": fx_train, "CRAWLER": fx_crawler, "SAW": fx_saw,
            "HELIX": fx_helix, "TSUNAMI": fx_tsunami, "BALL": fx_ball, "WHEEL": fx_wheel, "SEARCH": fx_search,
            "LASER": fx_laser, "BULLETS": fx_bullets, "CRASH": fx_crash, "HOLE": fx_hole, "METEORS": fx_meteors,
@@ -1483,7 +1534,7 @@ class World:
 
     def levels(self, seconds, beats):
         now = time.perf_counter()
-        if now - self.at < 0.012:                           # 80 Bilder je Sekunde reichen
+        if now - self.at < (0.005 if self.kind.startswith("OSTLER") else 0.012):   # 80 Bilder je Sekunde, Ostler 200
             return self.light
         self.at = now
         self.light = self.picture(self.beats())

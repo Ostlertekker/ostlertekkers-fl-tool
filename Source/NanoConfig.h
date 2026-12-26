@@ -421,6 +421,30 @@ namespace Nano
     // ---------- Seite "Samples": Austausch mit dem Skript ueber kleine Dateien im Skript-Ordner
     inline juce::File bridgeFile (int port, const juce::String& kind) { return scriptFolder().getChildFile ("OstlerTekkers_NanoKonfig." + juce::String (port) + "." + kind); }
     // Ports der eingetragenen nanos; ohne FL-Eintrag die, von denen es eine Meldung des Skripts gibt
+    // Laeuft in FL noch das Skript von vor dem letzten Update? FL laedt ein Skript nur beim Start.
+    // file = Statusdatei einer nano ("NANO1", Bedienung, Lebenszeichen, Start, ...)
+    inline bool startedBefore (const juce::File& state, juce::Time scriptWritten, juce::Time now = juce::Time::getCurrentTime())
+    {
+        auto l = juce::StringArray::fromLines (state.loadFileAsString()); if (l.size() < 10 || l[0] != "NANO1") return false;
+        if (std::abs ((double) now.toMilliseconds() / 1000.0 - l[2].getDoubleValue()) > 12.0) return false;       // laeuft gerade nicht
+        return l[3].getDoubleValue() < (double) scriptWritten.toMilliseconds() / 1000.0;
+    }
+    inline bool oldScriptRunning()
+    {
+        const auto script = scriptFolder().getChildFile ("device_OstlerTekkers_NanoKonfig.py").getLastModificationTime();
+        for (auto& f : scriptFolder().findChildFiles (juce::File::findFiles, false, "OstlerTekkers_NanoKonfig.*.state")) if (startedBefore (f, script)) return true;
+        return false;
+    }
+    // Eigene Effekte einzelner nanos, die die normale Auswahl unsichtbar machen wuerden: bei hoechstens einem angesteckten
+    // Geraet alle, sonst nur, wenn wirklich jede nano ihren eigenen hat
+    inline bool dropHidingShows (std::map<int, juce::String>& shows, const std::vector<int>& ports, int connected)
+    {
+        if (shows.empty()) return false;
+        bool all = true; for (int p : ports) all = all && shows.count (p) > 0;
+        if (connected > 1 && ! all) return false;
+        shows.clear(); return true;
+    }
+
     inline std::vector<int> samplePorts()
     {
         auto ports = FLMidiSetup::nanoPortsNow (scriptFolder().getFileName());

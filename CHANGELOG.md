@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.77 – Lichtshow kommt auf der nano an, zwei Ostler-Effekte
+
+- **Behoben:** Der gewählte Effekt lief nicht auf der nano, wenn für sie früher ein eigener Effekt eingestellt war. Die Auswahl
+  gilt jetzt immer. Mit mehreren nanos bleibt ein bewusst anderer Effekt auf einem Gerät erhalten.
+- **Hinweis nach einem Update:** Läuft FL noch mit der alten Version, steht das jetzt direkt beim Effekt.
+- **Vorschau:** zeigt nur noch die Lichter auf dem Gerät, nichts mehr daneben.
+- **Neu: Ostler 1 und Ostler 2.** Alle 30 Lichter am Anschlag. Achtung, die beiden blitzen sehr schnell.
+
 ## 2.0.76 – 50 neue Lichtshow-Effekte für den nanoKONTROL2
 
 - **27 Effekte, die größer sind als das Gerät:** Komet, UFO, Güterzug, Tsunami, Schwarzes Loch, Laser von außen und mehr. Sie
