@@ -53,6 +53,16 @@ public:
             content->importSetupFile (f);
         if (commandLine.contains ("--splash-test"))
             showSplash (false);
+        // Pruefmodus: eigenen MIDI-Port wirklich im System anlegen, eine Note hindurchschicken, Ergebnis in eine Datei
+        {
+            auto args = juce::StringArray::fromTokens (commandLine, true);
+            if (int i = args.indexOf ("--midi-test"); i >= 0 && i + 1 < args.size())
+            {
+                auto r = MidiPorts::selfTest();
+                juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted()).replaceWithText (r + "\n");
+                quit(); return;
+            }
+        }
         // Pruefmodus: alle Seiten als Bilder speichern und beenden (fuer die automatische Kontrolle)
         {
             auto args = juce::StringArray::fromTokens (commandLine, true);

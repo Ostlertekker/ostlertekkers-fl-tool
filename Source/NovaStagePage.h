@@ -1,0 +1,349 @@
+#pragma once
+#include <JuceHeader.h>
+#include "Ui.h"
+#include "AppSettings.h"
+#include "FLMidiSetup.h"
+#include "KickBuilderPage.h"
+#include "MidiPorts.h"
+#include "NanoWidgets.h"
+#include "Platform.h"
+#ifndef OTFL_NOVASTAGE
+ #define OTFL_NOVASTAGE 0
+#endif
+#if OTFL_NOVASTAGE
+ #include "NovaData.h"
+ #include "NovaSuite.h"
+#endif
+
+// NovaStage (von AKSSIR): FL-Skripte einrichten und den virtuellen MIDI-Port anlegen, den die Runtime ohne Controller braucht.
+// Die Skripte liegen im privaten Repo und stecken als ZIP im Programm.
+namespace NovaStage
+{
+    inline const char* portName = "Nova Stage Runtime";
+
+    struct Script { const char* folder; const char* title; const char* hint; };
+    inline const std::vector<Script>& scripts()
+    {
+        static const std::vector<Script> v {
+            { "Nova Stage Runtime", "Runtime", "Meldet Melo, BPM und Playlist an NovaStage. Läuft auch ohne Controller." },
+            { "Akai FL Studio Fire", "Akai Fire", "Ersetzt das Fire-Skript in FL. Dein bisheriges wird vorher gesichert." },
+            { "Apc Mini Mk2 OnePattern Mode", "APC Mini MK2 – OnePattern", "Pads, Szenen und Prüfmodus für die APC Mini MK2." },
+            { "APC Mini MK2 Link Pads", "APC Mini MK2 – Link Pads", "Pads frei mit FL verknüpfen (Link to controller)." } };
+        return v;
+    }
+
+    enum class State { missing, outdated, current };
+
+    // Dateien eines Skripts aus dem ZIP: Name -> Inhalt
+    inline std::map<juce::String, juce::MemoryBlock> filesOf (juce::ZipFile& zip, const juce::String& folder)
+    {
+        std::map<juce::String, juce::MemoryBlock> out;
+        for (int i = 0; i < zip.getNumEntries(); ++i)
+        {
+            auto name = zip.getEntry (i)->filename.replaceCharacter ('\\', '/');
+            if (! name.startsWith (folder + "/") || name.endsWithChar ('/')) continue;
+            auto rel = name.substring (folder.length() + 1);
+            if (rel.contains ("..") || rel.containsChar ('/')) continue;
+            if (std::unique_ptr<juce::InputStream> in { zip.createStreamForEntry (i) }) in->readIntoMemoryBlock (out[rel]);
+        }
+        return out;
+    }
+    inline State stateOf (juce::ZipFile& zip, const juce::String& folder, const juce::File& hardware)
+    {
+        auto dir = hardware.getChildFile (folder);
+        bool any = false, all = true;
+        for (auto& [name, data] : filesOf (zip, folder))
+        {
+            juce::MemoryBlock old; auto f = dir.getChildFile (name);
+            if (f.existsAsFile() && f.loadFileAsData (old)) { any = true; all = all && old == data; } else all = false;
+        }
+        return ! any ? State::missing : all ? State::current : State::outdated;
+    }
+    // Vorhandene, andere Dateien wandern nach "Sicherungen/FL-Skripte/<Ordner> <Zeit>" (ausserhalb von FL, sonst zeigt FL sie doppelt)
+    inline juce::Result install (juce::ZipFile& zip, const juce::String& folder, const juce::File& hardware, const juce::File& backups)
+    {
+        auto files = filesOf (zip, folder);
+        if (files.empty()) return juce::Result::fail (de ("Skript fehlt im Programm."));
+        auto dir = hardware.getChildFile (folder);
+        if (auto r = dir.createDirectory(); r.failed()) return r;
+        auto backup = backups.getChildFile (folder + " " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S")).getNonexistentSibling();
+        for (auto& [name, data] : files)
+        {
+            auto f = dir.getChildFile (name); juce::MemoryBlock old;
+            if (f.existsAsFile() && f.loadFileAsData (old) && old != data)
+            {
+                if (backup.createDirectory().failed() || ! f.copyFileTo (backup.getChildFile (name)))
+                    return juce::Result::fail (de ("Sicherung ging nicht, deshalb wurde nichts ersetzt."));
+            }
+        }
+        for (auto& [name, data] : files)
+            if (! dir.getChildFile (name).replaceWithData (data.getData(), data.getSize()))
+                return juce::Result::fail (de ("Datei konnte nicht geschrieben werden: ") + name);
+        return juce::Result::ok();
+    }
+
+    class SetupPage : public Ui::Page
+    {
+    public:
+        explicit SetupPage (AppSettings& s, MidiPorts::Manager& m)
+            : Ui::Page (OTFL_NOVASTAGE ? de ("Einrichten") : juce::String ("NovaStage"), de ("Live spielen mit einem Pattern: Skripte für FL Studio und der passende MIDI-Port.")), settings (s), ports (m)
+        {
+           #if OTFL_NOVASTAGE
+            zipData = std::make_unique<juce::MemoryInputStream> (NovaData::skripte_zip, (size_t) NovaData::skripte_zipSize, false);
+            zip = std::make_unique<juce::ZipFile> (*zipData);
+            auto& sc = form.section (de ("Skripte für FL Studio"), de ("Nur installieren, was du benutzt. Danach in FL unter MIDI Settings auswählen."));
+            for (auto& x : scripts())
+            {
+                auto* b = installBtns.add (new juce::TextButton());
+                rows.add (sc.add (de (x.title), de (x.hint), b, 150));
+                b->onClick = [this, x] { installScript (x.folder); };
+            }
+           #endif
+            auto& mp = form.section (de ("MIDI-Ports"), de ("Ein Kabel im Rechner: Was ein Programm an den Port schickt, kommt am gleichnamigen Eingang an."));
+            addHolder.addAndMakeVisible (nameEdit); addHolder.addAndMakeVisible (addBtn);
+            addHolder.setSize (330, 28);
+            addHolder.onResize = [this] { auto r = addHolder.getLocalBounds(); addBtn.setBounds (r.removeFromRight (100)); r.removeFromRight (8); nameEdit.setBounds (r); };
+            nameEdit.setText (portName, false); nameEdit.setJustification (juce::Justification::centredLeft);
+            addBtn.setButtonText (de ("Anlegen"));
+            addBtn.onClick = [this] { addPort(); };
+            nameEdit.onReturnKey = [this] { addPort(); };
+            addRow = mp.add (de ("Neuer Port"), {}, &addHolder, 330);
+            mp.addCustom (&portList, 150);
+            portList.page = this;
+           #if JUCE_WINDOWS
+            midiToolsBtn.setButtonText (de ("Bei Microsoft laden"));
+            midiToolsBtn.onClick = [] { juce::URL ("https://aka.ms/midi").launchInDefaultBrowser(); };
+            toolsRow = mp.add (de ("Windows MIDI Services"), de ("Windows 11 kann solche Ports selbst. Dafür fehlen noch Microsofts MIDI-Werkzeuge."), &midiToolsBtn, 170);
+           #endif
+            auto& cr = form.section ("Credits");
+            siteBtn.setButtonText (de ("Website öffnen"));
+            siteBtn.onClick = [] { juce::URL ("https://nova-stage.de/index.html").launchInDefaultBrowser(); };
+            cr.add ("NovaStage", de ("Idee, Skripte und Programm von AKSSIR. Mit Erlaubnis im FL Tool."), &siteBtn, 150);
+            form.addFooter (&status, 40);
+            Ui::caption (status, 12.0f);
+            ports.onChange = [this] { settings.midiPorts = ports.toString(); settings.save(); refresh(); };
+            ports.onTick = [this] { if (isShowing()) portList.repaint(); };
+            refresh();
+        }
+        ~SetupPage() override { ports.onChange = nullptr; ports.onTick = nullptr; }
+
+        static juce::File hardwareDir() { return FLMidiSetup::flUserDataFolder().getChildFile ("FL Studio/Settings/Hardware"); }
+
+        void refresh()
+        {
+            for (int i = 0; i < installBtns.size(); ++i)
+            {
+                auto st = stateOf (*zip, scripts()[(size_t) i].folder, hardwareDir());
+                installBtns[i]->setButtonText (st == State::current ? de ("Installiert") : st == State::outdated ? de ("Ersetzen …") : de ("Installieren"));
+                installBtns[i]->setEnabled (st != State::current);
+            }
+           #if JUCE_WINDOWS
+            toolsRow->setVisible (! ports.system().available());
+            addBtn.setEnabled (ports.system().available());
+           #endif
+            addRow->setDescription (ports.system().forwards() ? de ("Ohne Controller braucht die Runtime den Port „Nova Stage Runtime“.") : de ("Der Port bleibt auch bestehen, wenn das FL Tool zu ist."));
+            portList.rebuild();
+            relayout();
+        }
+        void addPort()
+        {
+            juce::String err;
+            if (ports.add (nameEdit.getText(), err)) say (de ("Port angelegt. In FL unter Options → MIDI Settings einschalten (vorher ggf. „Rescan“)."));
+            else say (err);
+        }
+        void installScript (const juce::String& folder)
+        {
+            if (stateOf (*zip, folder, hardwareDir()) == State::outdated)
+            {
+                juce::Component::SafePointer<SetupPage> safe (this);
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, de ("Skript ersetzen"),
+                    de ("In FL liegt schon ein anderes Skript in diesem Ordner. Es wird gesichert und dann ersetzt."), de ("Ersetzen"), de ("Abbrechen"), nullptr,
+                    juce::ModalCallbackFunction::create ([safe, folder] (int ok) { if (ok != 0 && safe != nullptr) safe->doInstall (folder); }));
+                return;
+            }
+            doInstall (folder);
+        }
+        void doInstall (const juce::String& folder)
+        {
+            auto r = install (*zip, folder, hardwareDir(), settings.file->getFile().getSiblingFile ("Sicherungen").getChildFile ("FL-Skripte"));
+            say (r.wasOk() ? de ("Installiert. In FL unter Options → MIDI Settings beim Gerät als „Controller type“ wählen.") : r.getErrorMessage());
+            refresh();
+        }
+        void say (const juce::String& t) { status.setText (t, juce::dontSendNotification); }
+        juce::String statusText() const { return status.getText(); }
+
+    private:
+        struct Holder : juce::Component { std::function<void()> onResize; void resized() override { if (onResize) onResize(); } };
+
+        // Liste wie in einem Kabel-Programm: Name, Datenmenge, Datenrate, stumm, loeschen
+        struct PortList : juce::Component
+        {
+            SetupPage* page = nullptr;
+            juce::OwnedArray<juce::TextButton> mute, del;
+            void rebuild()
+            {
+                mute.clear(); del.clear();
+                for (auto* p : page->ports.list())
+                {
+                    auto name = p->name;
+                    auto* m = mute.add (new juce::TextButton (p->muted ? de ("Einschalten") : de ("Stumm")));
+                    m->onClick = [this, name] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SetupPage> (page), name] { if (safe != nullptr) if (auto* q = safe->ports.find (name)) safe->ports.setMuted (name, ! q->muted); }); };
+                    m->setVisible (page->ports.system().forwards());
+                    auto* d = del.add (new juce::TextButton (de ("Löschen")));
+                    d->onClick = [this, name] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SetupPage> (page), name] { juce::String e; if (safe != nullptr && ! safe->ports.remove (name, e) && e.isNotEmpty()) safe->say (e); }); };
+                    addChildComponent (m); m->setVisible (page->ports.system().forwards()); addAndMakeVisible (d);
+                }
+                resized(); repaint();
+            }
+            void resized() override
+            {
+                for (int i = 0; i < del.size(); ++i) { auto r = row (i); del[i]->setBounds (r.removeFromRight (86).reduced (0, 4)); r.removeFromRight (8); mute[i]->setBounds (r.removeFromRight (96).reduced (0, 4)); }
+            }
+            juce::Rectangle<int> row (int i) const { return { 0, 20 + i * 34, getWidth(), 34 }; }
+            static juce::String size (juce::int64 b) { return b < 10000 ? juce::String (b) + " B" : juce::String (b / 1024) + " KB"; }
+            void paint (juce::Graphics& g) override
+            {
+                auto& l = page->ports.list();
+                const bool fw = page->ports.system().forwards();
+                g.setFont (juce::FontOptions (11.5f)); g.setColour (Theme::dim);
+                if (l.isEmpty()) { g.drawText (de ("Noch kein Port angelegt."), getLocalBounds().removeFromTop (24), juce::Justification::centredLeft); return; }
+                g.drawText (de ("Port"), 0, 0, 200, 16, juce::Justification::centredLeft);
+                if (fw) { g.drawText (de ("Daten gesamt"), 250, 0, 90, 16, juce::Justification::centredLeft); g.drawText (de ("Daten/s"), 350, 0, 70, 16, juce::Justification::centredLeft); }
+                for (int i = 0; i < l.size(); ++i)
+                {
+                    auto r = row (i); auto* p = l[i];
+                    g.setColour (! p->active() ? Theme::red : p->muted ? juce::Colour (0xffff9f0a) : juce::Colour (0xff30d158));
+                    g.fillEllipse (1.0f, (float) r.getCentreY() - 3.5f, 7.0f, 7.0f);
+                    g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f));
+                    g.drawText (p->name, 18, r.getY(), 226, r.getHeight(), juce::Justification::centredLeft, true);
+                    g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f));
+                    if (! p->active()) g.drawText (p->error, 250, r.getY(), 200, r.getHeight(), juce::Justification::centredLeft, true);
+                    else if (p->feedback) g.drawText (de ("Schleife erkannt, stumm"), 250, r.getY(), 180, r.getHeight(), juce::Justification::centredLeft, true);
+                    else if (fw) { g.drawText (size (p->bytes), 250, r.getY(), 90, r.getHeight(), juce::Justification::centredLeft); g.drawText (size (p->bytesPerSecond), 350, r.getY(), 70, r.getHeight(), juce::Justification::centredLeft); }
+                }
+            }
+        };
+
+        AppSettings& settings;
+        MidiPorts::Manager& ports;
+        std::unique_ptr<juce::MemoryInputStream> zipData;
+        std::unique_ptr<juce::ZipFile> zip;
+        juce::OwnedArray<juce::TextButton> installBtns;
+        juce::Array<Ui::Row*> rows;
+        Holder addHolder;
+        juce::TextEditor nameEdit;
+        juce::TextButton addBtn, midiToolsBtn, siteBtn;
+        Ui::Row *addRow = nullptr, *toolsRow = nullptr;
+        PortList portList;
+        juce::Label status;
+    };
+
+    // Bezahlter Bereich: dieselbe Lizenz wie der Kick Builder (ein Schluessel schaltet beides frei)
+    static const char* const product = "kickbuilder";
+
+    // Ohne Lizenz: Freischalt-Seite
+    class LockPage : public Ui::Page
+    {
+    public:
+        explicit LockPage (License::Manager& m)
+            : Ui::Page ("NovaStage", de ("Live spielen mit einem Pattern: Melos, Restzeit und Playlist immer im Blick.")), manager (m)
+        {
+            auto& c = form.section (de ("Freischalten"), de ("Gleiche Lizenz wie beim Kick Builder: Ein Schlüssel schaltet beides frei."));
+            c.addCustom (&benefits, 142);
+            keyRow = c.add (de ("Lizenzschlüssel"), de ("Du hast schon einen Schlüssel? Hier eingeben."), &activateBtn, 170);
+            c.add (de ("Lizenz kaufen"), de ("Im BWK-Discord bei OSTLERTEKKER."), &buyBtn, 170);
+            loginRow = c.add (de ("Kick Builder schon gekauft?"), de ("Mit deinem Konto anmelden, dann ist NovaStage sofort frei."), &loginBtn, 170);
+            activateBtn.setButtonText (de ("Lizenz aktivieren")); activateBtn.getProperties().set ("hot", true);
+            activateBtn.onClick = [this] { KickUi::activate (this, manager); };
+            buyBtn.setButtonText (de ("Zum BWK-Discord"));
+            buyBtn.onClick = [] { juce::URL ("https://discord.gg/CfkVCVs7S5").launchInDefaultBrowser(); };
+            loginBtn.onClick = [this] { if (manager.loggedIn()) manager.refresh(); else KickUi::open (this, manager, KickUi::Dialog::Mode::login); };
+            refresh();
+        }
+        void refresh()
+        {
+            const bool in = manager.loggedIn();
+            loginRow->titleLabel.setText (in ? Lang::tr (de ("Angemeldet als ")) + manager.username() : Lang::tr (de ("Kick Builder schon gekauft?")), juce::dontSendNotification);
+            loginRow->setDescription (manager.busy ? de ("Wird geprüft …")
+                : in ? (manager.lastProblem == "offline" ? de ("Server gerade nicht erreichbar. Bitte Internet prüfen und erneut prüfen.")
+                        : manager.proof().reason == "expired" ? de ("Der Offline-Nachweis ist abgelaufen – bitte einmal online prüfen.")
+                        : de ("Für dieses Konto ist noch keine Lizenz aktiv."))
+                     : (manager.lastProblem == "device_replaced" || manager.lastProblem == "device_mismatch") ? License::message (manager.lastProblem)
+                     : de ("Mit deinem Konto anmelden, dann ist NovaStage sofort frei."));
+            loginBtn.setButtonText (in ? de ("Erneut prüfen") : de ("Anmelden"));
+            loginBtn.setEnabled (! manager.busy);
+            keyRow->setVisible (License::configured());
+            relayout();
+        }
+    private:
+        License::Manager& manager;
+        KickUi::Benefits benefits;
+        juce::TextButton activateBtn, buyBtn, loginBtn;
+        Ui::Row *keyRow = nullptr, *loginRow = nullptr;
+    };
+
+    // Die ganze Seite. Ohne Lizenz: Freischalt-Seite. Mit Lizenz und privatem Teil: NovaStage direkt hier drin (wie der Kick Builder),
+    // sonst nur die Einrichtung. Vor dem Freischalten wird nichts von NovaStage gestartet, auch keine MIDI-Ports.
+    class Host : public juce::Component, private juce::ChangeListener
+    {
+    public:
+        Host (AppSettings& s, MidiPorts::Manager& m, License::Manager& l) : licenses (l), lock (l), setup (s, m), settings (s), ports (m)
+        {
+            addAndMakeVisible (lock);
+            licenses.addChangeListener (this);
+            update();
+        }
+        ~Host() override { licenses.removeChangeListener (this); }
+
+        void refresh() { update(); setup.refresh(); }
+        void resized() override
+        {
+            lock.setBounds (getLocalBounds());
+           #if OTFL_NOVASTAGE
+            if (suite != nullptr) suite->setBounds (getLocalBounds());
+           #else
+            setup.setBounds (getLocalBounds());
+           #endif
+        }
+        bool unlocked() const { return open; }
+        bool fullPage() const { return open && OTFL_NOVASTAGE != 0; }       // linkes Menue weg wie beim Kick Builder
+        std::function<void()> onWantVisible, onLayoutChanged;
+
+    private:
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { update(); }
+        void update()
+        {
+            const bool on = licenses.unlocked (product), changed = on != open;
+            open = on;
+            if (on && ! restored) { restored = true; ports.restore (settings.midiPorts); }
+           #if OTFL_NOVASTAGE
+            if (on && suite == nullptr)
+            {
+                suite = std::make_unique<Nova::Suite> (setup);
+                suite->onWantVisible = [this] { if (onWantVisible) onWantVisible(); };
+                addAndMakeVisible (*suite);
+            }
+            if (! on) suite.reset();
+           #else
+            if (on) addAndMakeVisible (setup); else removeChildComponent (&setup);
+           #endif
+            lock.setVisible (! on);
+            if (! on) lock.refresh();
+            if (! changed) return;
+            resized();
+            if (onLayoutChanged) onLayoutChanged();
+        }
+
+        License::Manager& licenses;
+        bool open = false, restored = false;
+    public:
+        LockPage lock;
+        SetupPage setup;
+    private:
+        AppSettings& settings;
+        MidiPorts::Manager& ports;
+       #if OTFL_NOVASTAGE
+        std::unique_ptr<Nova::Suite> suite;
+       #endif
+    };
+}

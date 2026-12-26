@@ -2,6 +2,17 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.74 – NovaStage direkt im FL Tool, eigene MIDI-Ports
+
+- **NovaStage (von AKSSIR):** läuft direkt im FL Tool, auf Mac und Windows, ohne eigenes Programm. Mit Performance Monitor
+  (Melo, Restzeit, Dashboard, Playlist, auch auf einem 7-Zoll-Display), Playlist Builder und Audio Renamer.
+- **Mit Lizenz:** NovaStage gehört zum Kick Builder. Ein Schlüssel schaltet beides frei, wer den Kick Builder schon hat, muss
+  nichts tun.
+- **FL-Skripte** für NovaStage Runtime, Akai Fire und APC Mini MK2 per Knopf installieren. Ein vorhandenes Skript wird
+  vorher gesichert.
+- **Eigene MIDI-Ports:** virtuelle Ports anlegen, stumm schalten und löschen. Auf dem Mac ohne Zusatzprogramm, unter
+  Windows 11 über Microsofts MIDI-Werkzeuge.
+
 ## 2.0.73 – nanoKONTROL2 kinderleicht, Samples je Gerät, Kick Builder aufgeräumt, Themes ohne Hänger
 
 - **nanoKONTROL2 aufgeräumt:** statt neun Reitern nur noch Start, Tasten, Licht und Hilfe. Lichtstudio, Sequencer, Audio,

@@ -26,6 +26,7 @@
 #include "LicenseFixtures.h"
 #include "../../Source/FLMidiSetup.h"
 #include "../../Source/ThemePage.h"
+#include "../../Source/NovaStagePage.h"
 
 struct VersionTests : juce::UnitTest
 {
@@ -996,6 +997,29 @@ struct LicenseTests : juce::UnitTest
         st.save();
         License::Manager m;
         expect (! m.unlocked ("kickbuilder"));
+       #if ! JUCE_WINDOWS
+        beginTest ("NovaStage: dieselbe Lizenz wie der Kick Builder");
+        {
+            AppSettings s; MidiPorts::Manager ports;
+            NovaStage::Host locked (s, ports, m); locked.setBounds (0, 0, 980, 780);
+            expect (! locked.unlocked() && locked.lock.isVisible() && locked.setup.getParentComponent() == nullptr, "ohne Lizenz nur die Freischalt-Seite");
+            auto mod = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_MODULUS", {}), dev = juce::SystemStats::getEnvironmentVariable ("OTFL_DEVICE_ID", {});
+            setenv ("OTFL_LICENSE_MODULUS", Fixtures::modulus, 1); setenv ("OTFL_DEVICE_ID", "dev-test", 1);
+            {
+                License::Store good; good.session = "x"; good.username = "tester"; good.proof = Fixtures::valid; good.save();
+                License::Manager owner; NovaStage::Host open (s, ports, owner); int changes = 0; open.onLayoutChanged = [&] { ++changes; };
+                expect (open.unlocked() && ! open.lock.isVisible() && open.setup.getParentComponent() != nullptr, "Kick-Builder-Lizenz schaltet NovaStage frei");
+                good.proof = Fixtures::noProducts; good.save();
+                License::Manager other; NovaStage::Host no (s, ports, other);
+                expect (! no.unlocked() && no.lock.isVisible(), "Konto ohne Lizenz bleibt gesperrt");
+                good.proof = Fixtures::expired; good.save();
+                License::Manager old; NovaStage::Host ex (s, ports, old);
+                expect (! ex.unlocked(), "abgelaufener Nachweis bleibt gesperrt");
+            }
+            if (mod.isNotEmpty()) setenv ("OTFL_LICENSE_MODULUS", mod.toRawUTF8(), 1); else unsetenv ("OTFL_LICENSE_MODULUS");
+            if (dev.isNotEmpty()) setenv ("OTFL_DEVICE_ID", dev.toRawUTF8(), 1); else unsetenv ("OTFL_DEVICE_ID");
+        }
+       #endif
         file.replaceWithText (backup);
 
        #if ! JUCE_WINDOWS
@@ -2720,3 +2744,81 @@ struct KorgDownloadTests : juce::UnitTest
     }
 };
 static KorgDownloadTests korgDownloadTests;
+
+// ================================================================ NovaStage: eigene MIDI-Ports und Skripte
+struct NovaStageTests : juce::UnitTest
+{
+    NovaStageTests() : juce::UnitTest ("NovaStage", "OTFL") {}
+    struct FakeEndpoint : MidiPorts::Endpoint { std::vector<juce::MidiMessage> sent; void send (const juce::MidiMessage& m) override { sent.push_back (m); } };
+    struct FakeBackend : MidiPorts::Backend
+    {
+        std::map<juce::String, FakeEndpoint*> made; juce::StringArray removed; bool fail = false;
+        std::unique_ptr<MidiPorts::Endpoint> create (const juce::String& n, const juce::String& id, juce::String& e) override
+        { if (fail) { e = "geht nicht"; return {}; } auto p = std::make_unique<FakeEndpoint>(); p->systemId = id.isEmpty() ? "id-" + n : id; made[n] = p.get(); return p; }
+        bool remove (MidiPorts::Endpoint& e, juce::String&) override { removed.add (e.systemId); return true; }
+        bool available() const override { return true; }
+        juce::StringArray existingNames() const override { return {}; }
+    };
+    void runTest() override
+    {
+        beginTest ("MIDI-Port: anlegen, weiterleiten, stumm, loeschen, wieder laden");
+        {
+            auto* fb = new FakeBackend(); MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (fb) };
+            juce::String err; int changes = 0; m.onChange = [&] { ++changes; };
+            expect (m.add ("Nova Stage Runtime", err), err); expectEquals (changes, 1);
+            expect (! m.add ("nova stage runtime", err) && err.isNotEmpty(), "doppelter Name");
+            expect (! m.add ("\t\"$;", err), "leerer/kaputter Name");
+            auto* ep = fb->made["Nova Stage Runtime"];
+            auto on = juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100);
+            ep->onMessage (on); ep->onMessage (juce::MidiMessage::controllerEvent (2, 7, 99));
+            expectEquals ((int) ep->sent.size(), 2); expect (ep->sent[0].getNoteNumber() == 60 && ep->sent[1].getControllerValue() == 99);
+            auto* p = m.find ("Nova Stage Runtime"); m.tick();
+            expectEquals ((int) p->bytes.load(), 6); expectEquals (p->bytesPerSecond, 6); m.tick(); expectEquals (p->bytesPerSecond, 0);
+            m.setMuted ("Nova Stage Runtime", true); ep->onMessage (on); expectEquals ((int) ep->sent.size(), 2); expectEquals ((int) p->bytes.load(), 9);
+            m.setMuted ("Nova Stage Runtime", false);
+            m.tick(); for (int i = 0; i <= MidiPorts::Manager::feedbackLimit; ++i) ep->onMessage (on);
+            m.tick(); expect (p->muted && p->feedback, "Schleife wird erkannt und stumm geschaltet");
+            expect (m.add ("Zweiter", err));
+            const auto saved = m.toString();
+            auto* fb2 = new FakeBackend(); MidiPorts::Manager n { std::unique_ptr<MidiPorts::Backend> (fb2) }; int c2 = 0; n.onChange = [&] { ++c2; };
+            n.restore (saved); expectEquals (n.toString(), saved); expectEquals (c2, 0); expectEquals (n.list().size(), 2);
+            expect (m.remove ("Zweiter", err) && fb->removed.contains ("id-Zweiter") && m.list().size() == 1);
+            fb->fail = true; expect (! m.add ("Dritter", err) && err == "geht nicht" && m.list().size() == 1);
+            auto* fb3 = new FakeBackend(); fb3->fail = true; MidiPorts::Manager k { std::unique_ptr<MidiPorts::Backend> (fb3) }; k.restore (saved);
+            expectEquals (k.toString(), saved, "Port geht beim Start nicht auf: Einstellung bleibt erhalten");
+        }
+        beginTest ("Seite: Port ueber den Knopf anlegen, Liste, Einstellungen");
+        {
+            AppSettings st; auto* fb = new FakeBackend(); MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (fb) };
+            NovaStage::SetupPage page (st, m); page.setSize (970, 780);
+            page.addPort(); expect (m.find ("Nova Stage Runtime") != nullptr && page.statusText().isNotEmpty());
+            expect (st.midiPorts.startsWith ("Nova Stage Runtime\t0"), st.midiPorts);
+            page.addPort(); expectEquals (m.list().size(), 1);
+            juce::String e; m.add ("Zweiter Port", e); m.setMuted ("Zweiter Port", true);
+            for (int i = 0; i < 500; ++i) fb->made["Nova Stage Runtime"]->onMessage (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100));
+            m.tick();
+            if (auto d = juce::SystemStats::getEnvironmentVariable ("OTFL_SHOTS", {}); d.isNotEmpty())
+            { auto img = page.createComponentSnapshot (page.getLocalBounds(), true, 1.5f); auto f = juce::File (d).getChildFile ("novastage.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o); }
+            m.remove ("Nova Stage Runtime", e); m.remove ("Zweiter Port", e); expect (st.midiPorts.isEmpty());
+        }
+        beginTest ("Skripte: installieren, sichern, ersetzen");
+        {
+            auto tmp = juce::File::createTempFile ("nova"); tmp.createDirectory();
+            juce::ZipFile::Builder b; auto src = tmp.getChildFile ("a.py"); src.replaceWithText ("neu"); b.addFile (src, 9, "Nova Stage Runtime/device_NovaStage.py"); b.addFile (src, 9, "Anderer/x.py");
+            auto zf = tmp.getChildFile ("s.zip"); { juce::FileOutputStream o (zf); b.writeToStream (o, nullptr); }
+            juce::ZipFile zip (zf); auto hw = tmp.getChildFile ("Hardware"), bak = tmp.getChildFile ("Sicherungen");
+            const juce::String fo ("Nova Stage Runtime");
+            expect (NovaStage::stateOf (zip, fo, hw) == NovaStage::State::missing);
+            expect (NovaStage::install (zip, fo, hw, bak).wasOk() && NovaStage::stateOf (zip, fo, hw) == NovaStage::State::current);
+            expect (! bak.exists() && ! hw.getChildFile ("Anderer").exists());
+            auto f = hw.getChildFile (fo).getChildFile ("device_NovaStage.py"); f.replaceWithText ("eigenes");
+            expect (NovaStage::stateOf (zip, fo, hw) == NovaStage::State::outdated);
+            expect (NovaStage::install (zip, fo, hw, bak).wasOk() && f.loadFileAsString() == "neu");
+            auto saved = bak.findChildFiles (juce::File::findFiles, true, "device_NovaStage.py");
+            expect (saved.size() == 1 && saved[0].loadFileAsString() == "eigenes", "altes Skript gesichert");
+            expect (NovaStage::install (zip, "Fehlt", hw, bak).failed());
+            tmp.deleteRecursively();
+        }
+    }
+};
+static NovaStageTests novaStageTests;

@@ -17,6 +17,7 @@
 #include "Supporters.h"
 #include "KickHost.h"
 #include "KorgLabPage.h"
+#include "NovaStagePage.h"
 
 inline juce::Point<int> mainScreenSize()
 {
@@ -843,14 +844,14 @@ public:
         : settings (s),
           start (s, updater, launch, testSplash, [this] { updateNow(); }), splash (s, testSplash),
           overlay (s, std::move (overlayChanged), std::move (overlayPreview)),
-          look (s), nano (s), updates (s, updater, [this] { updateNow(); })
+          look (s), nano (s), nova (s, midiPorts, licenses), updates (s, updater, [this] { updateNow(); })
     {
-        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "KORG Custom Lab", "Kick Builder", "Updates" };
-        pages = { &start, &splash, &look, &nano, &overlay, &korgLab, &kickHost, &updates };
+        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "KORG Custom Lab", "NovaStage", "Kick Builder", "Updates" };
+        pages = { &start, &splash, &look, &nano, &overlay, &korgLab, &nova, &kickHost, &updates };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
-                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::kick, Theme::Symbol::update };
-        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff6b00, 0xffff375f, 0xff8e8e93 };
-        for (int i = 0; i < 8; ++i)
+                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::sliders, Theme::Symbol::kick, Theme::Symbol::update };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff6b00, 0xff00d8ff, 0xffff375f, 0xff8e8e93 };
+        for (int i = 0; i < 9; ++i)
         {
             auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
             b->onClick = [this, i] { show (i); };
@@ -865,11 +866,14 @@ public:
         addAndMakeVisible (glitchLogo);
         kick.onStateChanged = [this]
         {
-            nav[kickPage]->setTag (licenses.unlocked ("kickbuilder") ? juce::String() : juce::String ("PAID"));
+            const bool bought = licenses.unlocked ("kickbuilder");          // ein Schluessel fuer beide Bereiche
+            for (int p : { kickPage, novaPage }) nav[p]->setTag (bought ? juce::String() : juce::String ("PAID"));
         };
         kick.onStateChanged();
         kickHost.onLayoutChanged = [this] { if (currentPage == kickPage) { resized(); repaint(); } };
         nav[korgPage]->setTag ("BETA", true);              // KORG Custom Lab: Beta, leuchtet sanft auf und ab
+        nova.onLayoutChanged = [this] { if (currentPage == novaPage) show (novaPage); };
+        nova.onWantVisible = [this] { show (novaPage); if (auto* w = findParentComponentOfClass<juce::DocumentWindow>()) { w->setMinimised (false); w->toFront (true); } };
         show (0);
         setSize (1180, 780);
         disableWheel (*this);
@@ -950,18 +954,19 @@ public:
         }
         if (index == 0) start.refresh();
         if (index == 4) overlay.refresh();
+        if (index == novaPage) nova.refresh();
         if (index == updatesPage) updates.refresh();
         if (index == kickPage) kickHost.refresh();
         currentPage = index;
         // Kick Builder (freigeschaltet): linke Leiste weg, Fenster bleibt so gross wie es ist – zurueck ueber den Menue-Knopf
-        sidebarCollapsed = index == kickPage && licenses.unlocked ("kickbuilder");
+        sidebarCollapsed = (index == kickPage && licenses.unlocked ("kickbuilder")) || (index == novaPage && nova.fullPage());
         resized(); repaint();
     }
     // linke Leiste ausgeblendet? (Kick Builder)
-    bool sidebarHidden() const { return sidebarCollapsed && currentPage == kickPage; }
+    bool sidebarHidden() const { return sidebarCollapsed && (currentPage == kickPage || currentPage == novaPage); }
     // im Kick Builder ersetzt die Bibliothek das Menue in der linken Leiste
-    juce::Component* browserForSidebar() { return sidebarHidden() ? kickHost.sideBrowser() : nullptr; }
-    int sideW() { return sidebarHidden() ? (kickHost.sideBrowser() != nullptr ? browserWidth : railWidth) : sidebarWidth; }
+    juce::Component* browserForSidebar() { return sidebarHidden() && currentPage == kickPage ? kickHost.sideBrowser() : nullptr; }
+    int sideW() { return sidebarHidden() ? (currentPage == kickPage && kickHost.sideBrowser() != nullptr ? browserWidth : railWidth) : sidebarWidth; }
 
     void paint (juce::Graphics& g) override
     {
@@ -1004,7 +1009,8 @@ public:
         menuBtn.setVisible (hidden);
         auto* browser = kickHost.sideBrowser();
         if (browser != nullptr && browser->getParentComponent() != this) addChildComponent (browser);
-        if (browser != nullptr) browser->setVisible (hidden);
+        if (browser != nullptr) browser->setVisible (hidden && currentPage == kickPage);
+        if (currentPage != kickPage) browser = nullptr;
         if (hidden)
         {
             r.removeFromLeft (sideW());
@@ -1242,7 +1248,7 @@ private:
         }
     };
     MenuButton menuBtn;
-    static constexpr int korgPage = 5, kickPage = 6, updatesPage = 7;
+    static constexpr int korgPage = 5, novaPage = 6, kickPage = 7, updatesPage = 8;
     AppSettings& settings;
     Updater updater;
     bool installWhenReady = false;
@@ -1251,8 +1257,10 @@ private:
     OverlayPage overlay;
     ThemePage look;
     NanoPage nano;
-    UpdatesPage updates;
+    MidiPorts::Manager midiPorts;                          // laufen, solange das FL Tool offen ist
     License::Manager licenses;
+    NovaStage::Host nova;
+    UpdatesPage updates;
     KickBuilderPage kick { licenses };
     KickHost kickHost { licenses, kick };
     KorgLabPage korgLab;

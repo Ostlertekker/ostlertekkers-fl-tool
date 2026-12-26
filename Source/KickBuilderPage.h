@@ -344,6 +344,17 @@ namespace KickUi
         o.launchAsync();
     }
 
+    // "Lizenz aktivieren": ohne Anmeldung erst Konto erstellen/anmelden, dann direkt weiter zum Schluessel
+    inline void activate (juce::Component* parent, License::Manager& m)
+    {
+        if (m.loggedIn()) { open (parent, m, Dialog::Mode::activate); return; }
+        juce::Component::SafePointer<juce::Component> safe (parent);
+        open (parent, m, Dialog::Mode::create, [safe, &m]
+        {
+            juce::Timer::callAfterDelay (200, [safe, &m] { if (safe != nullptr) open (safe.getComponent(), m, Dialog::Mode::activate); });
+        });
+    }
+
     // Vorteile-Liste mit Haken
     struct Benefits : juce::Component
     {
@@ -378,7 +389,7 @@ public:
     explicit KickBuilderPage (License::Manager& m)
         : Ui::Page ("Kick Builder", de ("Eigene Hardtekk-Kicks bauen. Einmal kaufen, für immer nutzen.")), manager (m)
     {
-        unlockCard = &form.section (de ("Freischalten"), de ("Schalte den vollständigen Kick Builder dauerhaft frei."));
+        unlockCard = &form.section (de ("Freischalten"), de ("Schalte den vollständigen Kick Builder dauerhaft frei. NovaStage ist mit dabei."));
         unlockCard->addCustom (&benefits, 142);
         activateRow = unlockCard->add (de ("Lizenzschlüssel"), de ("Du hast schon einen Schlüssel? Hier eingeben."), &activateBtn, 170);
         buyRow = unlockCard->add (de ("Lizenz kaufen"), de ("Im BWK-Discord bei OSTLERTEKKER."), &buyBtn, 170);
@@ -506,23 +517,7 @@ public:
     std::function<void()> onStateChanged;     // z. B. Seitenleiste aktualisieren
 
 private:
-    void activate()
-    {
-        if (! manager.loggedIn())
-        {
-            // erst anmelden/Konto erstellen, dann direkt weiter zum Schluessel
-            juce::Component::SafePointer<KickBuilderPage> safe (this);
-            KickUi::open (this, manager, KickUi::Dialog::Mode::create, [safe]
-            {
-                juce::Timer::callAfterDelay (200, [safe]
-                {
-                    if (safe != nullptr) KickUi::open (safe.getComponent(), safe->manager, KickUi::Dialog::Mode::activate);
-                });
-            });
-            return;
-        }
-        KickUi::open (this, manager, KickUi::Dialog::Mode::activate);
-    }
+    void activate() { KickUi::activate (this, manager); }
 
     static juce::File askedFlag() { return License::storeFile().getSiblingFile ("supporter_gefragt"); }
     // Discord-Namen fuer die Supporter-Liste eintragen, aendern oder austragen

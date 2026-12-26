@@ -1,4 +1,6 @@
-# Lizenzsystem – Kick Builder
+# Lizenzsystem – Kick Builder und NovaStage
+
+Ein Schlüssel (Produkt `kickbuilder`) schaltet den Kick Builder **und** NovaStage frei. Am Server ist dafür nichts zu ändern.
 
 Der Kick Builder ist der kostenpflichtige Bereich im FL Tool. Du erstellst einmalige Lizenzschlüssel im
 Dashboard und schickst sie an Käufer. Käufer lösen den Schlüssel im FL Tool mit ihrem Konto ein und

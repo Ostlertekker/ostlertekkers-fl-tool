@@ -59,6 +59,7 @@ struct AppSettings
     bool glitch = true;
     bool closeAfterLaunch = true;    // ohne Overlay: Tool nach dem FL-Start schliessen
     bool keepScriptUpdated = true;
+    juce::String midiPorts;          // eigene virtuelle MIDI-Ports (MidiPorts::Manager::toString)
     int nanoDevices = 0;             // wie viele nanoKONTROL2: 0 automatisch, 1 bis 3
     bool nanoLive = true;            // Vorschau live auf dem echten nanoKONTROL2 (wenn FL nicht laeuft)
     int charmSide = 2;               // Fenster-Anhaenger: 0 aus, 1 links, 2 rechts
@@ -148,6 +149,7 @@ struct AppSettings
         nanoLive = p.getBoolValue ("nano.live", nanoLive);
         Nano::Samples::store() = Nano::Samples::parse (juce::StringArray::fromLines (p.getValue ("nano.samples")));
         nanoDevices = juce::jlimit (0, 3, p.getIntValue ("nano.devices", nanoDevices));
+        midiPorts = p.getValue ("midi.ports");
         charmSide = juce::jlimit (0, 2, p.getIntValue ("charm.side", charmSide));
         charmMotif = juce::jlimit (0, 1, p.getIntValue ("charm.motif", charmMotif));
         charmImage = p.getValue ("charm.image", charmImage);
@@ -222,6 +224,7 @@ struct AppSettings
         p.setValue ("nano.keepUpdated", keepScriptUpdated);
         p.setValue ("nano.live", nanoLive);
         p.setValue ("nano.devices", nanoDevices);
+        p.setValue ("midi.ports", midiPorts);
         p.setValue ("nano.samples", Nano::Samples::lines (Nano::Samples::store()).joinIntoString ("\n"));
         p.setValue ("charm.side", charmSide);
         p.setValue ("charm.motif", charmMotif);
