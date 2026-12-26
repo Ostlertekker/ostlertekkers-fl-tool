@@ -781,6 +781,18 @@ struct FLMidiSetupTests : juce::UnitTest
             page.setSample (1, "S7", 100 + 6); page.setSample (2, "S7", 100 + 3);
             expect (Nano::Samples::store().maps[1]["S7"][0].name == "Percussion" && Nano::Samples::store().maps[2]["S7"][0].name == "Clap", "je nano getrennt");
             page.setSample (1, "S7", 1); expect (Nano::Samples::store().maps.count (1) == 0, "wieder automatisch");
+            {   // Lichtshow mit den Pfeilen durchblaettern: jeder Effekt laesst sich waehlen und bleibt gespeichert
+                auto& chaseNow = page.nanoSettings().chase; const auto before = chaseNow; std::set<juce::String> seen;
+                for (int k = 0; k < 57; ++k) { page.stepChase (1); seen.insert (chaseNow); expect (NanoPage::chaseCode (NanoPage::chaseId (chaseNow)) == chaseNow, chaseNow); page.deviceForTests().createComponentSnapshot (page.deviceForTests().getLocalBounds()); }
+                expect (seen.count ("UFO") == 1 && seen.count ("MIX") == 1 && seen.count ("") == 1 && seen.size() >= 56, juce::String ((int) seen.size()) + " Effekte");
+                if (auto d = juce::SystemStats::getEnvironmentVariable ("OTFL_FXSHOT", {}); d.isNotEmpty())
+                {
+                    page.setSize (960, 780); page.showTab (NanoPage::menuTabs[2]); while (chaseNow != "TRAIN") page.stepChase (1);
+                    for (int k = 0; k < 40; ++k) { juce::MessageManager::getInstance()->runDispatchLoopUntil (50); page.deviceForTests().createComponentSnapshot (page.deviceForTests().getLocalBounds()); }
+                    auto img = page.createComponentSnapshot (page.getLocalBounds(), true, 1.5f); juce::File f (d); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
+                }
+                while (chaseNow != before) page.stepChase (1);
+            }
             if (auto d = juce::SystemStats::getEnvironmentVariable ("OTFL_SHOTS", {}); d.isNotEmpty())
             {
                 page.setSize (901, 1000); page.showTab (NanoPage::tabSamples); v.report = Nano::Samples::parseReport (t); v.leds = "100100000000000000000000000100";
@@ -1540,6 +1552,22 @@ struct NanoCenterTests : juce::UnitTest
                 }
             expect (checked >= 300 * 48, "alle Faelle geprueft: " + juce::String (checked));
             expectEquals (wrong, 0);
+        }
+
+        beginTest ("Grosse Lichtshow: FL Tool und FL-Skript rechnen gleich");
+        {
+            auto j = juce::JSON::parse (dataFile ("fx_masks.json").loadFileAsString()); int checked = 0, wrong = 0;
+            expectEquals ((int) Fx::all().size(), 50); expectEquals (j["names"].size(), 50);
+            for (int i = 0; i < 50; ++i) { expectEquals (juce::String (Fx::all()[(size_t) i].code), j["names"][i].toString()); expect (Fx::all()[(size_t) i].wide == j["wide"].getArray()->contains (j["names"][i])); }
+            for (auto& c : *j["cases"].getArray())
+            {
+                auto* f = Fx::find (c["fx"].toString()); int bad = 0;
+                for (int k = 0; k < c["masks"].size(); ++k) { ++checked; if (Fx::mask (*f, 0.013 + k * 0.137 + (k / 80) * 500, (int) c["w"], (int) c["off"]) != (Studio::Mask) (juce::int64) c["masks"][k]) ++bad; }
+                wrong += bad; expect (bad == 0, c["fx"].toString() + " w" + c["w"].toString() + ": " + juce::String (bad) + " Bilder anders");
+            }
+            for (auto* kind : { "MIX", "MIXWIDE" }) for (int s = 0; s < 120; ++s) expectEquals (juce::String (Fx::mix (kind, s).code), j["mixes"][kind][s].toString());
+            expect (checked == (27 * 4 + 23) * 160 && wrong == 0, juce::String (checked) + " Bilder, " + juce::String (wrong) + " anders");
+            Settings s; s.loadLines ({ "CHASE=ufo", "FX_SPEED=99", "FX_SWAP=true" }); expect (s.chase.equalsIgnoreCase ("UFO") && s.fxSpeed <= 4.0 && s.fxSwap); s.loadLines ({ "CHASE=QUATSCH" }); expectEquals (s.chase, juce::String ("GAMING"));
         }
 
         beginTest ("Lichtstudio: Grundverhalten");

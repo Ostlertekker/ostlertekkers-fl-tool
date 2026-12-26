@@ -97,6 +97,8 @@ AUTO_CHANNELS = True
 #   "GAMING"  Regen, Sternschnuppen, Wellenringe, Snake und ein Auge, zufaellig
 #   "TEXT"    Laufschrift mit TEXT (frueher "BWK", das geht weiterhin)
 #   "LICHT"   einfache Lichtsaeule hin und zurueck
+#   "MIX"     alle grossen Effekte im Wechsel, "MIXWIDE" nur die, die ueber den Rand hinausgehen
+#   oder ein einzelner davon, z. B. "COMET" (Liste: FX_NAMES)
 #   ""        aus
 CHASE = "GAMING"
 TEXT = "BWK"                # Laufschrift im Lauflicht: A-Z, 0-9, Leerzeichen . - ! ?
@@ -105,6 +107,8 @@ GAMING_BEATS = 16           # so lange laeuft ein Effekt (16 = vier Takte)
 EYE_SECONDS = 10            # so lange schaut das Auge
 CHASE_WHEN_STOPPED = True   # bei Pause / Stop
 CHASE_WHEN_PLAYING = False  # False = aus, solange FL spielt (nicht verwirrend beim Live-Spielen)
+FX_SPEED = 1.0              # Tempo der grossen Effekte (0.25 bis 4)
+FX_SWAP = False             # mehrere nanos: True, wenn sie andersherum nebeneinander stehen
 CHASE_BEATS = 0.5           # BWK / LICHT: Schlaege pro Spalte (0.5 = Achtel)
 
 # Lichtstudio (CHASE = "STUDIO"): eigener Effekt aus dem FL Tool
@@ -159,11 +163,11 @@ MODES = ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T")
 MODE_KEYS = ("CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD")
 LIST_KEYS = ("SOLO", "MUTE", "REC")
 BOOL_KEYS = ("SAMPLE_SHOW", "STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
-             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP")
+             "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP", "FX_SWAP")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
                "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4), "INTRO_SECONDS": (1, 30),
                "OUTRO_SECONDS": (1, 30), "STUDIO_RATE": (0.0625, 8), "SEQ_RATE": (0.0625, 8), "SEQ_LEN": (1, 16),
-               "AUDIO_TRACK": (0, 125), "AUDIO_GAIN": (0.25, 4)}
+               "AUDIO_TRACK": (0, 125), "AUDIO_GAIN": (0.25, 4), "FX_SPEED": (0.25, 4)}
 INTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TEXT")
 OUTRO_MODES = ("MITTE", "DIMMEN", "FUNKELN", "TV")
 TEXT_KEYS = ("TEXT", "INTRO_TEXT")
@@ -232,7 +236,14 @@ def valid_fn(value):
 
 
 CONTROL_IDS = tuple("%s%d" % (row, i) for row in "SMR" for i in range(1, 9)) + MODE_KEYS     # Reihenfolge = 30 LEDs
-CHASES = ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO")
+FX_MIXES = ("MIX", "MIXWIDE")
+FX_CODES = FX_MIXES + (
+            "COMET", "COMETS", "SHOCK", "WARP", "MONSTER", "SCAN", "UFO", "ROCKET", "TRAIN", "CRAWLER", "SAW",
+            "HELIX", "TSUNAMI", "BALL", "WHEEL", "SEARCH", "LASER", "BULLETS", "CRASH", "HOLE", "METEORS", "BELT",
+            "STORM", "TRAFFIC", "TORNADO", "MEANDER", "LIGHTNING", "FIRE", "MATRIX", "SPARKS", "BARS", "EKG",
+            "DISCO", "CHECKER", "ORBIT", "STACK", "BOUNCE", "SIREN", "PUMP", "CURTAIN", "SPIRAL", "PLASMA", "DOMINO",
+            "TWINS", "BUILDUP", "TEKK", "MILL", "ZIP", "BREATHE", "HEARTS")
+CHASES = ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO") + FX_CODES
 
 
 def parse_map(value):
@@ -328,7 +339,7 @@ def apply_config(text, target):
             target[key] = value.upper()
         elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
             target[key] = value.upper()
-        elif key == "CHASE" and value.upper() in ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", ""):
+        elif key == "CHASE" and value.upper() in CHASES + ("",):
             target[key] = value.upper()
         elif key in TEXT_KEYS:
             target[key] = value[:40]
@@ -998,6 +1009,500 @@ class AudioChase:
         return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
 
 
+# ---------------------------------------------------------------- Grosse Lichtshow
+# Jeder Effekt ist eine reine Rechnung aus der Zeit t (Schlaege) und der Breite w des Bildes. Dieselbe Rechnung
+# steckt im FL Tool (Source/NanoFx.h), tests/data/fx_masks.json prueft beide gegeneinander.
+# WIDE-Effekte sind groesser als das Geraet: Dinge kommen von draussen, fliegen durch und verschwinden wieder. Die nano
+# ist nur ein Fenster in dieses Bild. Mehrere nanos zeigen nebeneinander EIN Bild, Dinge wandern von einer zur anderen.
+FX_GAP = 1          # Spalten zwischen zwei nanos
+TAU = 2 * math.pi
+
+
+def fx_rnd(*numbers):
+    """Fester Zufall 0..1 aus ganzen Zahlen: auf allen nanos und im FL Tool gleich"""
+    v = 2166136261
+    for n in numbers:
+        v = ((v ^ (int(n) & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
+        v ^= v >> 15
+        v = (v * 2246822519) & 0xFFFFFFFF
+        v ^= v >> 13
+    return v / 4294967296.0
+
+
+def fx_turn(t, beats):
+    """Wievielter Durchlauf und wie weit darin (0..1)"""
+    k = math.floor(t / beats)
+    return k, t / beats - k
+
+
+def fx_sprite(rows, left, x, y):
+    c = math.floor(x - left)
+    return 0 <= y < 3 and 0 <= c < len(rows[0]) and rows[y][c] == "#"
+
+
+def fx_comet(t, w):
+    k, p = fx_turn(t, (w + 14) / 7.0)
+    head, row, back = -2 + p * (w + 14), int(fx_rnd(k, 1) * 3), fx_rnd(k, 2) < 0.5
+
+    def lit(y, x):
+        d = head - (w - 1 - x if back else x)
+        return 0 <= d < 7 and (y == row or (d < 1.6 and abs(y - row) == 1))
+    return lit
+
+
+def fx_comets(t, w):
+    heads = []
+    for i in range(5):
+        speed = 4 + 4 * fx_rnd(i, 9)
+        k, p = fx_turn(t + i * 1.7, (w + 10) / speed)
+        heads.append((-2 + p * (w + 10), int(fx_rnd(i, k, 1) * 3), fx_rnd(i, k, 2) < 0.5))
+    return lambda y, x: any(y == r and 0 <= h - (w - 1 - x if b else x) < 3.2 for h, r, b in heads)
+
+
+def fx_shock(t, w):
+    k, p = fx_turn(t, 6)
+    ox, r = -6 if fx_rnd(k, 3) < 0.5 else w + 5, p * (w + 13)
+
+    def lit(y, x):
+        d = math.hypot(x - ox, (y - 1) * 1.6)
+        return abs(d - r) < 0.8 or abs(d - r + 3) < 0.6
+    return lit
+
+
+def fx_warp(t, w):
+    c, stars = (w - 1) / 2.0, []
+    for i in range(14):
+        k, p = fx_turn(t + i * 3 / 14.0, 3)
+        stars.append((0.4 * math.exp(p * math.log((c + 6) / 0.4)), 1 if fx_rnd(i, k, 4) < 0.5 else -1, int(fx_rnd(i, k, 5) * 3)))
+    return lambda y, x: any(y == r and 0 <= d - (x - c) * s < 0.6 + d * 0.3 for d, s, r in stars)
+
+
+def fx_monster(t, w):
+    return lambda y, x: y >= 1 + 2.8 * math.sin(TAU * (x / 17.0 - t / 4.0))
+
+
+def fx_scan(t, w):
+    c = (w - 1) / 2.0
+    at = c + (c + 6) * math.sin(TAU * t / 8.0)
+    return lambda y, x: abs(x - at) < 1.7
+
+
+def fx_flyby(rows, t, w, speed, back, tail=0, on=0.6):
+    """Bild fliegt durch. tail = so viele Spalten Feuer dahinter"""
+    size = len(rows[0])
+    k, p = fx_turn(t, (w + size + tail + 6) / float(speed))
+    run = p * (w + size + tail + 6)
+    left = w + 2 - run if back else run - size - 2
+    q = math.floor(t * 6)
+
+    def lit(y, x):
+        if fx_sprite(rows, left, x, y):
+            return True
+        d = x - (left + size) if back else left - x
+        return 0 < d < tail and (y == 1 or d < tail * 0.5) and fx_rnd(x, y, q) < on
+    return lit
+
+
+UFO = ("....###....", "..#######..", "#.#.#.#.#.#")
+ROCKET = ("###..####...", "##########..", "###..####...")
+TRAIN = ("#.###..#####.#####.#####", "######.#.#.#.#.#.#.#.#.#", "########################")
+
+
+def fx_ufo(t, w):
+    return fx_flyby(UFO, t, w, 6, fx_turn(t, (w + 17) / 6.0)[0] % 2 == 1)
+
+
+def fx_rocket(t, w):
+    return fx_flyby(ROCKET, t, w, 9, False, 7)
+
+
+def fx_train(t, w):
+    return fx_flyby(TRAIN, t, w, 6, True)
+
+
+def fx_crawler(t, w):
+    p = fx_turn(t, (w + 24) / 5.0)[1]
+    head = -1 + p * (w + 24)
+    return lambda y, x: 0 <= head - x < 20 and abs(y - (1 + 1.2 * math.sin(0.9 * x - 3 * t))) < 0.62
+
+
+def fx_saw(t, w):
+    def lit(y, x):
+        u = (x + t * 4) / 5.0
+        return abs(y - abs((u - math.floor(u)) * 5 - 2.5) * 0.9) < 0.6
+    return lit
+
+
+def fx_helix(t, w):
+    def lit(y, x):
+        s = 1.25 * math.sin(x * 0.75 - t * 1.6)
+        return abs(y - 1 - s) < 0.6 or abs(y - 1 + s) < 0.6
+    return lit
+
+
+def fx_tsunami(t, w):
+    p = fx_turn(t, 8)[1]
+    front = -5 + p * 2 * (w + 10)
+    drain = w + 4 - (p * 2 - 1) * (w + 8)
+    return lambda y, x: x < front - y * 1.4 if p < 0.5 else y > (1.0 if p < 0.6 else 0.5) and x < drain or x < drain - 4
+
+
+def fx_ball(t, w):
+    c, a = (w - 1) / 2.0, math.sin(TAU * t / 8.0)
+    xc, yc = c + (c + 5) * a, 1 - 2 * a * a
+    return lambda y, x: math.hypot(x - xc, y - yc) < 2.2
+
+
+def fx_wheel(t, w):
+    p = fx_turn(t, (w + 18) / 4.0)[1]
+    run = p * (w + 18)
+    xc, turn = -9 + run, run / 6.0
+
+    def lit(y, x):
+        d = math.hypot(x - xc, y + 3.5)
+        return abs(d - 5.6) < 0.7 or (d < 5.6 and abs(math.sin(2.5 * (math.atan2(y + 3.5, x - xc) - turn))) * d < 1.1)
+    return lit
+
+
+def fx_search(t, w):
+    c = (w - 1) / 2.0
+    beams = [(c - s * c * 0.6, math.tan(0.95 * math.sin(TAU * t / 8.0 + s))) for s in (1, -1)]
+    return lambda y, x: any(abs(x - ox - (6 - y) * slope) < 1.0 for ox, slope in beams)
+
+
+def fx_laser(t, w):
+    c, rays = (w - 1) / 2.0, []
+    for ox, oy, phase in ((-4.0, -5.0, 0.0), (w + 3.0, 7.0, 2.0)):
+        aim = c + (c + 5) * math.sin(TAU * t / 6.0 + phase)
+        a = math.atan2(1 - oy, aim - ox)
+        rays.append((ox, oy, math.sin(a), math.cos(a)))
+    return lambda y, x: any(abs((x - ox) * sn - (y - oy) * cs) < 0.62 for ox, oy, sn, cs in rays)
+
+
+def fx_bullets(t, w):
+    shots, last = [], math.floor(t * 2)
+    for j in range(8):
+        n = last - j
+        shots.append((-2 + (t - n / 2.0) * 13, int(fx_rnd(n, 6) * 3), n % 2 == 1))
+    return lambda y, x: any(y == r and 0 <= h - (w - 1 - x if b else x) < 2.3 for h, r, b in shots)
+
+
+def fx_crash(t, w):
+    c, p = (w - 1) / 2.0, fx_turn(t, 4)[1]
+    if p < 0.5:
+        d = (c + 6) * (1 - p * 2)
+        return lambda y, x: abs(abs(x - c) - d) < (1.8 if y == 1 else 0.8)
+    if p < 0.56:
+        return lambda y, x: abs(x - c) < 6
+    r = (p - 0.5) * 2 * (c + 9)
+    return lambda y, x: abs(math.hypot(x - c, (y - 1) * 1.5) - r) < 1.1
+
+
+def fx_hole(t, w):
+    c = (w - 1) / 2.0
+    rings = [(c + 6) * (1 - fx_turn(t / 4.0 + j / 3.0, 1)[1]) ** 1.5 for j in range(3)]
+    core = fx_turn(t, 1)[1] < 0.5
+
+    def lit(y, x):
+        d = math.hypot(x - c, (y - 1) * 1.4)
+        return (core and d < 1.1) or any(abs(d - r) < 0.6 for r in rings)
+    return lit
+
+
+def fx_meteors(t, w):
+    rocks = []
+    for i in range(8 + w // 5):
+        k, p = fx_turn(t * (0.3 + 0.25 * fx_rnd(i, 1)) + fx_rnd(i, 3) * 5, 1)
+        rocks.append((fx_rnd(i, k) * (w + 9) - 8 + p * 9, -4 + p * 11))
+
+    def lit(y, x):
+        return any(0 <= ry - y < 2.6 and abs(x - rx + (ry - y) * 0.82) < 0.6 for rx, ry in rocks)
+    return lit
+
+
+def fx_belt(t, w):
+    def lit(y, x):
+        u = (x - t * 3 + y * 1.2) / 6.0
+        return u - math.floor(u) < 0.6
+    return lit
+
+
+def fx_storm(t, w):
+    return lambda y, x: fx_rnd(math.floor((x + t * (5 + 3 * (y % 3))) / 3.0), y) < 0.36
+
+
+def fx_traffic(t, w):
+    def lit(y, x):
+        s = 1 if y % 2 == 0 else -1
+        u = (x - s * t * (3 + y % 3)) / 7.0
+        return u - math.floor(u) < 0.45
+    return lit
+
+
+def fx_tornado(t, w):
+    c = (w - 1) / 2.0
+    xc = c + (c + 3) * math.sin(TAU * t / 12.0)
+
+    def lit(y, x):
+        wide = max(0.4, 3.2 - y * 1.2)
+        return abs(x - xc - wide * math.sin(t * 5 + y * 1.7)) < 0.9 or abs(x - xc + wide * math.sin(t * 5 + y * 1.7)) < 0.6
+    return lit
+
+
+def fx_meander(t, w):
+    def lit(y, x):
+        u = math.floor(x + t * 4) % 4
+        return u % 2 == 0 or y == (0 if u == 1 else 2)
+    return lit
+
+
+def fx_lightning(t, w):
+    k, p = fx_turn(t, 2)
+    on = p < 0.1 or 0.15 < p < 0.26 or 0.34 < p < 0.38
+    front = (p / 0.1) * (w + 2) if p < 0.1 else w + 2
+    back = fx_rnd(k, 8) < 0.5
+
+    def lit(y, x):
+        u = w - 1 - x if back else x
+        return on and u < front and (y == int(fx_rnd(k, u) * 3) or fx_rnd(k, u, y) < 0.12)
+    return lit
+
+
+def fx_fire(t, w):
+    q = math.floor(t * 4)
+    return lambda y, x: 2 - y < 3.4 * (0.25 + 0.75 * fx_rnd(x, q)) - 0.6
+
+
+def fx_matrix(t, w):
+    def lit(y, x):
+        k, p = fx_turn(t * (1.5 + 1.5 * fx_rnd(x)) / 5.0 + fx_rnd(x, 7), 1)
+        return fx_rnd(x, k) < 0.8 and 0 <= -1 + p * 6.5 - y < 1.9
+    return lit
+
+
+def fx_sparks(t, w):
+    q = math.floor(t * 4)
+    return lambda y, x: fx_rnd(x, y, q) < 0.2
+
+
+def fx_bars(t, w):
+    k, p = fx_turn(t, 1)
+    return lambda y, x: 2 - y < 3.6 * fx_rnd(x, k) * (1 - 0.75 * p) - 0.3
+
+
+def fx_ekg(t, w):
+    k, p = fx_turn(t, 4)
+    at = p * (w + 9)
+
+    def lit(y, x):
+        u = (x + k * 2) % 6
+        return 0 <= at - x < 9 and y == (0 if u == 3 else 2 if u == 4 else 1)
+    return lit
+
+
+def fx_disco(t, w):
+    q = math.floor(t * 2)
+    return lambda y, x: fx_rnd(x // 2, y, q) < 0.38
+
+
+def fx_checker(t, w):
+    q = math.floor(t * 2)
+    return lambda y, x: (x + y + q) % 2 == 0
+
+
+FX_RING = [(0, x) for x in range(5, 13)] + [(1, 12)] + [(2, x) for x in range(12, -1, -1)] + [(1, 0)]
+
+
+def fx_orbit(t, w):
+    n, at = len(FX_RING), math.floor(t * 6)
+    cells = set(FX_RING[(at + a - b) % n] for a in (0, n // 2) for b in range(4))
+    return lambda y, x: (y, x) in cells
+
+
+def fx_stack(t, w):
+    k, p = fx_turn(t, 1)
+    n = k % 15
+    if n >= 13:
+        return lambda y, x: p < 0.5
+    return lambda y, x: x > 12 - n or abs(x - p * (12 - n)) < 0.7
+
+
+def fx_bounce(t, w):
+    u = fx_turn(t, 8)[1] * 2
+    bx, by = 12 * (u if u < 1 else 2 - u), 2.2 - 2.4 * abs(math.sin(math.pi * t))
+    return lambda y, x: abs(x - bx) < 1.1 and abs(y - by) < 0.75
+
+
+def fx_siren(t, w):
+    k, p = fx_turn(t, 1)
+    on = p % 0.5 < 0.25
+    return lambda y, x: on and (x < 6.5) == (k % 2 == 0)
+
+
+def fx_pump(t, w):
+    r = 7.5 * (1 - fx_turn(t, 1)[1]) ** 2
+    return lambda y, x: abs(x - 6) < r
+
+
+def fx_curtain(t, w):
+    g = 7.2 * (0.5 - 0.5 * math.cos(TAU * t / 8.0))
+    return lambda y, x: abs(x - 6) >= g
+
+
+def fx_spiral(t, w):
+    def lit(y, x):
+        u = math.atan2((y - 1) * 1.5, x - 6) / TAU + math.hypot(x - 6, y - 1) / 5.0 - t / 3.0
+        return u - math.floor(u) < 0.38
+    return lit
+
+
+def fx_plasma(t, w):
+    return lambda y, x: math.sin(x * 0.7 + t) + math.sin(y * 1.3 - t * 0.8) + math.sin((x + y) * 0.5 + t * 1.3) > 0.55
+
+
+def fx_domino(t, w):
+    p = fx_turn(t, 8)[1] * 2
+    return lambda y, x: x < p * 14 - (2 - y) * 0.7 if p < 1 else x >= (p - 1) * 14 - (2 - y) * 0.7
+
+
+def fx_twins(t, w):
+    a = 6.4 * math.sin(TAU * t / 4.0)
+    return lambda y, x: abs(x - 6 - a) < 0.9 or abs(x - 6 + a) < 0.9
+
+
+def fx_buildup(t, w):
+    u = fx_turn(t, 8)[1] * 8
+    if u < 6:
+        v = u * (1 + u * 0.12)
+        return lambda y, x: v - math.floor(v) < 0.5 and abs(x - 6) <= 1 + u
+    if u < 7:
+        return lambda y, x: False
+    return lambda y, x: (u * 2) % 1 < 0.6
+
+
+def fx_tekk(t, w):
+    p = fx_turn(t, 1)[1]
+    q = math.floor(t * 4)
+    if p < 0.5:
+        return lambda y, x: abs(x - 6) >= 7 * p * 2
+    return lambda y, x: y == 0 and (x + q) % 2 == 0
+
+
+def fx_mill(t, w):
+    s, c = math.sin(t * 1.2), math.cos(t * 1.2)
+    return lambda y, x: abs((x - 6) * s - (y - 1) * 2.2 * c) < 0.95
+
+
+def fx_zip(t, w):
+    p = fx_turn(t, 8)[1] * 2
+    at = 14 * (p if p < 1 else 2 - p)
+    return lambda y, x: (y == 1) if x < at else (y != 1 and (x + y // 2) % 2 == 0)
+
+
+def fx_breathe(t, w):
+    r = 8 * (0.5 - 0.5 * math.cos(TAU * t / 8.0))
+    return lambda y, x: math.hypot(x - 6, (y - 1) * 1.6) < r
+
+
+HEART = (".##..##.", "########", "..####..")
+HEART_SMALL = ("........", "..#..#..", "...##...")
+
+
+def fx_heart(t, w):
+    p = fx_turn(t, 2)[1]
+    rows = HEART if p < 0.12 or 0.22 < p < 0.4 else HEART_SMALL
+    return lambda y, x: fx_sprite(rows, 5, x, y)
+
+
+WIDE_FX = {"COMET": fx_comet, "COMETS": fx_comets, "SHOCK": fx_shock, "WARP": fx_warp, "MONSTER": fx_monster,
+           "SCAN": fx_scan, "UFO": fx_ufo, "ROCKET": fx_rocket, "TRAIN": fx_train, "CRAWLER": fx_crawler, "SAW": fx_saw,
+           "HELIX": fx_helix, "TSUNAMI": fx_tsunami, "BALL": fx_ball, "WHEEL": fx_wheel, "SEARCH": fx_search,
+           "LASER": fx_laser, "BULLETS": fx_bullets, "CRASH": fx_crash, "HOLE": fx_hole, "METEORS": fx_meteors,
+           "BELT": fx_belt, "STORM": fx_storm, "TRAFFIC": fx_traffic, "TORNADO": fx_tornado, "MEANDER": fx_meander,
+           "LIGHTNING": fx_lightning}
+LOCAL_FX = {"FIRE": fx_fire, "MATRIX": fx_matrix, "SPARKS": fx_sparks, "BARS": fx_bars, "EKG": fx_ekg, "DISCO": fx_disco,
+            "CHECKER": fx_checker, "ORBIT": fx_orbit, "STACK": fx_stack, "BOUNCE": fx_bounce, "SIREN": fx_siren,
+            "PUMP": fx_pump, "CURTAIN": fx_curtain, "SPIRAL": fx_spiral, "PLASMA": fx_plasma, "DOMINO": fx_domino,
+            "TWINS": fx_twins, "BUILDUP": fx_buildup, "TEKK": fx_tekk, "MILL": fx_mill, "ZIP": fx_zip,
+            "BREATHE": fx_breathe, "HEARTS": fx_heart}
+FX_NAMES = tuple(WIDE_FX) + tuple(LOCAL_FX)         # dieselbe Reihenfolge wie im FL Tool
+
+
+def fx_mix(kind, slot):
+    """MIX = alle, MIXWIDE = nur die grossen: jeder kommt einmal dran, dann neu gemischt"""
+    names = tuple(WIDE_FX) if kind == "MIXWIDE" else FX_NAMES
+    k = slot // len(names)
+    order = sorted(range(len(names)), key=lambda i: (fx_rnd(k, i, 77), i))
+    return names[order[slot % len(names)]]
+
+
+def fx_mask(name, t, w, offset):
+    """30 LEDs einer nano, die bei Spalte offset im Bild der Breite w sitzt"""
+    if name in WIDE_FX:
+        lit = WIDE_FX[name](t, w)
+    else:
+        lit, offset = LOCAL_FX[name](t, WIDTH), 0
+    return [bool(lit(led_row(i), led_col(i) + offset)) for i in range(30)]
+
+
+class World:
+    """Laeuft an der Uhr des Rechners statt an eigenen Zaehlern: so sind mehrere nanos (jede mit eigenem Skript)
+    ohne Absprache immer an derselben Stelle. Der Takt kommt von FL."""
+    cut = 0.5
+
+    def __init__(self, kind):
+        self.kind = kind
+        self.width, self.offset = WIDTH, 0
+        self.base = None            # Takte, die vor dem Zaehler von FL lagen
+        self.at = -1.0
+        self.light = {}
+        self.name = None
+
+    def look(self, port):
+        """Aus OnIdle, alle paar Sekunden: wer steht noch neben mir und zeigt dasselbe?"""
+        same = [p for p in PORTS if SHOWS.get(p, CHASE) == self.kind and (p == port or team.read(p) is not None)]
+        if FX_SWAP:
+            same.reverse()
+        if port in same:
+            self.width = len(same) * (WIDTH + FX_GAP) - FX_GAP
+            self.offset = same.index(port) * (WIDTH + FX_GAP)
+        else:
+            self.width, self.offset = WIDTH, 0
+
+    def beats(self):
+        """Schlaege seit Mitternacht. Kennt FL den Takt schon, zaehlt die Uhr von FL (faellt genau auf den Schlag),
+        die Uhrzeit legt nur fest, der wievielte Takt es ist - das ist auf allen nanos derselbe."""
+        clock = engine.clock
+        wall = time.time() % 86400.0 * clock.bpm / 60.0
+        if not transport_seen:
+            return wall
+        beats = clock.now()
+        if self.base is None:
+            self.base = 4 * math.floor((wall - beats) / 4.0 + 0.5)
+        return beats + self.base
+
+    def levels(self, seconds, beats):
+        now = time.perf_counter()
+        if now - self.at < 0.012:                           # 80 Bilder je Sekunde reichen
+            return self.light
+        self.at = now
+        self.light = self.picture(self.beats())
+        return self.light
+
+    def picture(self, t):
+        name = self.kind
+        if name in FX_MIXES:
+            slot = int(t // GAMING_BEATS)
+            name = fx_mix(name, slot)
+            t -= slot * GAMING_BEATS
+            if GAMING_BEATS - t < 0.3:
+                self.name = name
+                return {}                                   # kurz dunkel vor dem naechsten Effekt
+        self.name = name
+        lit = fx_mask(name, t * FX_SPEED, self.width, self.offset)
+        return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
+
+
 def make_chase():
     kind = CHASE
     if SHOWS:
@@ -1005,6 +1510,13 @@ def make_chase():
             kind = SHOWS.get(device.getPortNumber(), CHASE)     # eigene Lichtshow dieser nano?
         except Exception:
             pass                        # beim Laden des Skripts noch kein Port: OnInit holt es nach
+    if kind in FX_CODES:
+        world = World(kind)
+        try:
+            world.look(device.getPortNumber())
+        except Exception:
+            pass
+        return world
     return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column, "STUDIO": Studio,
             "SEQ": Sequencer, "AUDIO": AudioChase, "BWK": Banner}.get(kind, lambda: None)()
 
@@ -2047,6 +2559,8 @@ intro = None        # laufendes Intro
 ident = None        # "Geraet zeigen" aus dem FL Tool
 bridge = Bridge()
 chase = make_chase()
+transport_seen = False  # lief FL seit dem Laden schon einmal? Dann kennt die Uhr den Takt
+world_at = 0.0      # naechstes Nachsehen, welche nanos nebeneinander laufen
 refresh_at = None   # einmaliges Nachsenden kurz nach dem Start
 look_up_at = 0.0    # naechstes Nachsehen von Verknuepfungen und Steps
 
@@ -2098,8 +2612,11 @@ def render():
 
 
 def update_buttons():
-    global look_up_at, chase
+    global look_up_at, chase, transport_seen, world_at
     now = time.perf_counter()
+    if now >= world_at and isinstance(chase, World):
+        world_at = now + 2.0
+        chase.look(device.getPortNumber())
     if now >= look_up_at:
         look_up_at = now + 0.5
         if MAPS:
@@ -2109,6 +2626,8 @@ def update_buttons():
             button.look_up()
     position = current_position()
     engine.clock.sync(position)
+    if position is not None:
+        transport_seen = True
     for button in buttons.values():
         button.follow_channel()
     scene = pick_scene(position)

@@ -3,6 +3,7 @@
 #include <array>
 #include <map>
 #include "NanoStudio.h"
+#include "NanoFx.h"
 #include "NanoSequencer.h"
 #include "NanoAudio.h"
 #include "FLMidiSetup.h"
@@ -81,6 +82,8 @@ namespace Nano
         bool chaseWhenStopped = true, chaseWhenPlaying = false, smooth = true, autoSetup = true;
         int ledEarlyMs = 15, fadeBeats = 16, gamingBeats = 16, eyeSeconds = 10;
         double chaseBeats = 0.5;
+        double fxSpeed = 1.0;                       // Tempo der grossen Effekte (NanoFx.h)
+        bool fxSwap = false;                        // mehrere nanos stehen andersherum nebeneinander
         juce::String chase = "GAMING", text = "BWK", introText = "BWK";
         // Lichtshow beim Start / Beenden von FL (wie im Skript): MITTE, DIMMEN, FUNKELN, TEXT (nur Start), TV (nur Ende)
         juce::String introMode = "TEXT", outroMode = "MITTE";
@@ -167,6 +170,8 @@ namespace Nano
             l.add ("CHASE_WHEN_STOPPED=" + b (chaseWhenStopped));
             l.add ("CHASE_WHEN_PLAYING=" + b (chaseWhenPlaying));
             l.add ("CHASE_BEATS=" + juce::String (chaseBeats, 2));
+            l.add ("FX_SPEED=" + juce::String (fxSpeed, 2));
+            l.add ("FX_SWAP=" + b (fxSwap));
             l.add ("SMOOTH=" + b (smooth));
             l.add ("AUTO_SETUP=" + b (autoSetup));
             l.add ("FN_SOLO=" + fnSolo.joinIntoString (","));
@@ -247,6 +252,8 @@ namespace Nano
                 else if (key == "CHASE_WHEN_STOPPED") chaseWhenStopped = flag();
                 else if (key == "CHASE_WHEN_PLAYING") chaseWhenPlaying = flag();
                 else if (key == "CHASE_BEATS") chaseBeats = v.getDoubleValue();
+                else if (key == "FX_SPEED") fxSpeed = v.getDoubleValue();
+                else if (key == "FX_SWAP") fxSwap = flag();
                 else if (key == "SMOOTH") smooth = flag();
                 else if (key == "AUTO_SETUP") autoSetup = flag();
                 else if (key == "FN_SOLO") list (fnSolo);
@@ -295,7 +302,8 @@ namespace Nano
             if (! Audio::modes().contains (audioMode)) audioMode = "KICK";
             audioTrack = juce::jlimit (0, 125, audioTrack);
             audioGain = juce::jlimit (0.25, 4.0, audioGain);
-            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", "" }.contains (chase.toUpperCase())) chase = "GAMING";
+            fxSpeed = juce::jlimit (0.25, 4.0, fxSpeed);
+            if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", "" }.contains (chase.toUpperCase()) && ! Fx::isCode (chase)) chase = "GAMING";
         }
     };
 

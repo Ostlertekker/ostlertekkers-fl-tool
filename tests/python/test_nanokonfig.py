@@ -305,6 +305,45 @@ class NanoKonfigTests(unittest.TestCase):
         a, b, fl = self.studio(extra=[("SHOW1", "OFF")])
         self.assertIsNone(a.chase); self.assertIsNotNone(b.chase)
 
+    def test_big_show_masks(self):
+        """Jeder Effekt leuchtet, bewegt sich und ist auf mehreren nanos ein durchgehendes Bild"""
+        m = self.load(None)
+        self.assertEqual(m.FX_CODES, m.FX_MIXES + m.FX_NAMES); self.assertEqual(len(m.FX_NAMES), 50)
+        for name in m.FX_NAMES:
+            pictures = [tuple(m.fx_mask(name, k / 8.0 + 0.01, 13, 0)) for k in range(400)]
+            self.assertGreater(len(set(pictures)), 1, name)
+            on = sum(map(sum, pictures)) / 400.0 / 30
+            self.assertTrue(0.04 < on < 0.8, "%s %.2f" % (name, on))
+        for name in m.WIDE_FX:
+            both = [[any(m.fx_mask(name, k / 8.0 + 0.01, 27, off)) for k in range(400)] for off in (0, 14)]
+            self.assertTrue(any(both[0]) and any(both[1]), name)
+        self.assertEqual(len(set(m.fx_mix("MIX", i) for i in range(50))), 50, "jeder kommt dran")
+        self.assertTrue(all(m.fx_mix("MIXWIDE", i) in m.WIDE_FX for i in range(60)))
+
+    def test_big_show_wanders_between_nanos(self):
+        """Zwei nanos zeigen ein gemeinsames Bild, ohne Absprache an derselben Stelle"""
+        a, b, fl = self.studio(extra=[("CHASE", "COMET")])
+        fl.play = True; fl.run(3); fl.play = False; fl.run(3)
+        self.assertEqual((type(a.chase).__name__, type(b.chase).__name__), ("World", "World"))
+        for m in (a, b): m.team.save()
+        for m, port in ((a, 1), (b, 2)): m.chase.look(port)
+        self.assertEqual([(m.chase.width, m.chase.offset) for m in (a, b)], [(27, 0), (27, 14)])
+        self.assertLess(abs(a.chase.beats() - b.chase.beats()), 0.1, "gleiche Zeit")
+        for m, port in ((a, 1), (b, 2)): m.FX_SWAP = True; m.chase.look(port)
+        self.assertEqual([m.chase.offset for m in (a, b)], [14, 0])
+        a, b, fl = self.studio(extra=[("CHASE", "COMET"), ("SHOW2", "FIRE")])
+        for m, port in ((a, 1), (b, 2)): m.chase.look(port)
+        self.assertEqual([(m.chase.width, m.chase.offset) for m in (a, b)], [(13, 0), (13, 0)], "verschiedene Effekte: jede fuer sich")
+
+    def test_big_show_on_the_beat(self):
+        m = self.load([("CHASE", "PUMP"), ("FX_SPEED", "2")])
+        self.assertEqual(m.FX_SPEED, 2.0); self.assertEqual(m.chase.kind, "PUMP")
+        m.transport_seen = True; w = m.chase
+        for _ in range(5):
+            m.time.sleep(0.003); gap = (w.beats() - m.engine.clock.beats) % 4
+            self.assertTrue(gap < 0.01 or gap > 3.99, "volle Schlaege fallen auf den Takt")
+        self.assertEqual(self.load([("CHASE", "MIX")]).chase.kind, "MIX"); self.assertEqual(self.load([("CHASE", "UNSINN")]).CHASE, "GAMING")
+
     def test_bad_map_is_ignored(self):
         m = self.load([("MAP1", "S1:zz@1;Q9:4b@1;S2:4b69636b@x;S3:4b69636b@2")])
         self.assertEqual(m.MAPS, {1: {"S3": [("Kick", 2)]}})

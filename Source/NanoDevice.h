@@ -92,6 +92,8 @@ public:
         if (c == "STUDIO") return de ("Lauflicht: Lichtstudio");
         if (c == "SEQ") return de ("Lauflicht: Sequencer");
         if (c == "AUDIO") return de ("Lauflicht: Audio-reaktiv");
+        if (Nano::Fx::isMix (c)) return Nano::Fx::label (c) + (fxNow != nullptr ? ": " + de (fxNow->label) : juce::String());
+        if (Nano::Fx::isCode (c)) return de ("Lichtshow: ") + Nano::Fx::label (c);
         return "Lauflicht aus";
     }
 
@@ -103,10 +105,14 @@ public:
         // Geraet im Seitenverhaeltnis des Originals (ca. 3,9 : 1)
         auto& img = photo();
         float aspect = img.isValid() ? (float) img.getWidth() / (float) img.getHeight() : 3.9f;
-        float w = juce::jmin (area.getWidth(), area.getHeight() * aspect);
+        // Effekte, die ueber den Rand hinausgehen: Geraet etwas kleiner, das Licht draussen ist angedeutet
+        const bool outside = view == View::chase && settings.chase.isNotEmpty() && fxNow != nullptr && fxNow->wide && Nano::Fx::isCode (settings.chase);
+        bodyScale += ((outside || (view == View::chase && settings.chase.equalsIgnoreCase ("MIXWIDE")) ? 0.76f : 1.0f) - bodyScale) * 0.18f;
+        float w = juce::jmin (area.getWidth(), area.getHeight() * aspect) * bodyScale;
         auto body = area.withSizeKeepingCentre (w, w / aspect);
         if (img.isValid()) drawPhoto (g, body, img);
         else drawBody (g, body);
+        if (outside && bodyScale < 0.95f) drawOutside (g, area, body);
 
         g.setColour (Theme::chrome);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
@@ -114,6 +120,25 @@ public:
     }
 
 private:
+    // Was der Effekt gerade neben, ueber und unter dem Geraet macht (dort sind keine LEDs)
+    void drawOutside (juce::Graphics& g, juce::Rectangle<float> area, juce::Rectangle<float> b)
+    {
+        auto lit = fxNow->make (fxTime, Nano::Fx::width);
+        const float col = 221.7f / 2600.0f * b.getWidth(), row = 122.5f / 664.0f * b.getHeight(), size = 74.0f / 2600.0f * b.getWidth();
+        const float x5 = b.getX() + 807.0f / 2600.0f * b.getWidth(), y0 = b.getY() + 292.0f / 664.0f * b.getHeight();
+        for (int x = -4; x < Nano::Fx::width + 4; ++x)
+            for (int y = -1; y <= 3; ++y)
+            {
+                const bool side = x < 0 || x >= Nano::Fx::width;
+                if ((! side && y >= 0 && y <= 2) || ! lit (y, x)) continue;
+                const float cx = x < 0 ? b.getX() + col * ((float) x + 0.45f) : x < 5 ? b.getX() + (130.0f + 125.0f * (float) x) / 2600.0f * b.getWidth() : x < 13 ? x5 + col * (float) (x - 5) : b.getRight() + col * ((float) (x - 13) + 0.55f);
+                const float cy = y < 0 ? b.getY() - size * 0.6f : y > 2 ? b.getBottom() + size * 0.6f : y0 + row * (float) y;
+                auto r = juce::Rectangle<float> (size, size).withCentre ({ cx, cy }); if (! area.contains (r)) continue;
+                const float a = side ? 0.75f - 0.14f * (float) (x < 0 ? -1 - x : x - 13) : 0.6f; const auto red = juce::Colour (0xffff2020);
+                g.setColour (red.withAlpha (0.14f * a)); g.fillRoundedRectangle (r.expanded (size * 0.25f), size * 0.4f); g.setColour (red.withAlpha (0.6f * a)); g.fillRoundedRectangle (r, size * 0.22f);
+            }
+    }
+
     // ------------------------------------------------------------------ Zeichnen
     void drawBody (juce::Graphics& g, juce::Rectangle<float> b)
     {
@@ -543,6 +568,12 @@ public:
             auto m = Nano::Studio::mask (settings.studio, beats);
             for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
         }
+        else if (Nano::Fx::isCode (c))
+        {
+            fxNow = Nano::Fx::playing (c, beats, juce::jmax (1, settings.gamingBeats), settings.fxSpeed, fxTime);
+            const auto m = fxNow != nullptr ? Nano::Fx::mask (*fxNow, fxTime) : (Nano::Studio::Mask) 0;
+            for (int i = 0; i < 30; ++i) ledLevel[i] = Nano::Studio::has (m, i) ? 1.0f : 0.0f;
+        }
         else if (c == "LICHT")
         {
             double p = std::fmod (beats / perCol, 24.0);
@@ -584,6 +615,9 @@ public:
     std::function<Nano::Studio::Mask()> audioMask;      // CHASE = "AUDIO": liefert die Seite aus dem Audio-Eingang
 private:
     int studioFrame = -1;
+    const Nano::Fx::Info* fxNow = nullptr;              // laeuft gerade (grosse Lichtshow)
+    double fxTime = 0.0;
+    float bodyScale = 1.0f;
     bool studioAnimate = true;
     double studioStart = 0.0;
     double clockSeconds = 0.0, introStart = 0.0, outroStart = 0.0, textShift = 0.0;

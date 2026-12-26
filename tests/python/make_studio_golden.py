@@ -79,3 +79,17 @@ for mode in m.AUDIO_MODES:
 with open(os.path.join(HERE, "..", "data", "audio_masks.json"), "w") as f:
     json.dump({"signal": signal, "cases": audio}, f, separators=(",", ":"))
 print(len(audio), "Audio-Faelle")
+
+# ---------------------------------------------------------------- Grosse Lichtshow
+fx = []
+for name in m.FX_NAMES:
+    for w, off in (((13, 0), (27, 0), (27, 14), (41, 28)) if name in m.WIDE_FX else ((13, 0),)):
+        masks = []
+        for k in range(160):
+            lit = m.fx_mask(name, 0.013 + k * 0.137 + (k // 80) * 500, w, off)
+            masks.append(sum(1 << i for i in range(30) if lit[i]))
+        fx.append({"fx": name, "w": w, "off": off, "masks": masks})
+mixes = {kind: [m.fx_mix(kind, slot) for slot in range(120)] for kind in m.FX_MIXES}
+with open(os.path.join(HERE, "..", "data", "fx_masks.json"), "w") as f:
+    json.dump({"names": m.FX_NAMES, "wide": list(m.WIDE_FX), "mixes": mixes, "cases": fx}, f, separators=(",", ":"))
+print(len(fx), "Lichtshow-Faelle")

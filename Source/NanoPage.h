@@ -83,7 +83,17 @@ public:
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
         fillChase();
-        show.add ("Effekt", {}, &chase, 280);
+        chaseHolder.addAndMakeVisible (chase); chaseHolder.addAndMakeVisible (chasePrev); chaseHolder.addAndMakeVisible (chaseNext);
+        chasePrev.setButtonText (juce::String::fromUTF8 ("‹")); chaseNext.setButtonText (juce::String::fromUTF8 ("›"));
+        chasePrev.onClick = [this] { stepChase (-1); }; chaseNext.onClick = [this] { stepChase (1); };
+        chaseHolder.setSize (360, 30);
+        chaseHolder.onResize = [this] { auto r = chaseHolder.getLocalBounds(); chasePrev.setBounds (r.removeFromLeft (34)); chaseNext.setBounds (r.removeFromRight (34)); chase.setBounds (r.reduced (6, 0)); };
+        chaseRow = show.add ("Effekt", {}, &chaseHolder, 360);
+        fxSpeed.setSliderStyle (juce::Slider::LinearHorizontal); fxSpeed.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20); fxSpeed.setRange (0.25, 4.0, 0.05); fxSpeed.setSkewFactorFromMidPoint (1.0);
+        fxSpeed.setNumDecimalPlacesToDisplay (2); fxSpeed.setTextValueSuffix (juce::String::fromUTF8 (" ×")); fxSpeed.setDoubleClickReturnValue (true, 1.0); fxSpeed.onValueChange = [this] { store(); };
+        fxSpeedRow = show.add ("Tempo", {}, &fxSpeed, 280);
+        fxSwap.onClick = [this] { store(); };
+        fxSwapRow = show.add (de ("Geräte andersherum"), de ("Wandert das Licht falsch von einer nano zur anderen? Dann einschalten."), &fxSwap, 44);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
         ownShowRow = show.add (de ("Anderer Effekt auf einem Gerät"), {}, &ownShowHolder, 300);
         buildOwnShow();
@@ -292,7 +302,8 @@ public:
     {
         static const std::vector<std::pair<const char*, const char*>> v { { "", "Wie oben" }, { "GAMING", "Gaming (Regen, Snake, Auge …)" }, { "TEXT", "Laufschrift" },
             { "LICHT", "Lichtsäule" }, { "OFF", "Aus" } };
-        return v;
+        static const auto all = [] { auto a = v; std::vector<std::pair<const char*, const char*>> fx { { "MIX", "Mega-Mix (alle neuen)" }, { "MIXWIDE", "Mix über den Rand hinaus" } }; for (auto& i : Nano::Fx::all()) fx.push_back ({ i.code, i.label }); a.insert (a.end() - 1, fx.begin(), fx.end()); return a; }();
+        return all;
     }
     int ownShowPort() const { return samplePortList.empty() ? 1 : samplePortList[(size_t) juce::jlimit (0, (int) samplePortList.size() - 1, ownShowDevice.getSelectedItemIndex())]; }
     void refreshOwnShow()
@@ -307,11 +318,47 @@ public:
     {
         auto c = settings.nano.chase.toUpperCase();
         chase.clear (juce::dontSendNotification);
-        chase.addItem (de ("Gaming (Regen, Snake, Auge …)"), 1); chase.addItem (de ("Laufschrift"), 2); chase.addItem (de ("Lichtsäule"), 3);
+        chase.addSectionHeading (de ("Abwechselnd"));
+        chase.addItem (de ("Gaming (Regen, Snake, Auge …)"), 1); chase.addItem (Nano::Fx::label ("MIX"), idMix); chase.addItem (Nano::Fx::label ("MIXWIDE"), idMixWide);
+        chase.addSectionHeading (de ("Klassiker"));
+        chase.addItem (de ("Laufschrift"), 2); chase.addItem (de ("Lichtsäule"), 3);
         if (c == "STUDIO") chase.addItem (de ("Mein Lichtstudio-Effekt"), 4);
         if (c == "SEQ") chase.addItem (de ("Mein Sequencer-Muster"), 6);
         if (c == "AUDIO") chase.addItem ("Audio-reaktiv", 7);
         chase.addItem (de ("Aus"), 5);
+        for (bool wide : { true, false })
+        {
+            chase.addSectionHeading (wide ? de ("Über den Rand hinaus") : de ("Auf dem Gerät"));
+            for (size_t i = 0; i < Nano::Fx::all().size(); ++i) if (auto& f = Nano::Fx::all()[i]; f.wide == wide) chase.addItem (de (f.label), idFx + (int) i);
+        }
+    }
+    Nano::Settings& nanoSettings() { return settings.nano; }
+    NanoDevice& deviceForTests() { return device; }
+    static constexpr int idMix = 90, idMixWide = 91, idFx = 100;
+    // Pfeile neben der Auswahl: einfach durchblaettern
+    void stepChase (int by)
+    {
+        const int n = chase.getNumItems(); if (n == 0) return;
+        chase.setSelectedItemIndex (((chase.getSelectedItemIndex() + by) % n + n) % n, juce::sendNotificationSync);
+    }
+    static int chaseId (const juce::String& code)
+    {
+        const auto c = code.toUpperCase(); if (c == "MIX") return idMix; if (c == "MIXWIDE") return idMixWide;
+        for (size_t i = 0; i < Nano::Fx::all().size(); ++i) if (c == Nano::Fx::all()[i].code) return idFx + (int) i;
+        return c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : c == "SEQ" ? 6 : c == "AUDIO" ? 7 : 5;
+    }
+    static juce::String chaseCode (int id)
+    {
+        if (id == idMix) return "MIX"; if (id == idMixWide) return "MIXWIDE";
+        if (id >= idFx && id < idFx + (int) Nano::Fx::all().size()) return Nano::Fx::all()[(size_t) (id - idFx)].code;
+        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ", "AUDIO" }; return codes[juce::jlimit (0, 6, id - 1)];
+    }
+    void updateFxRows()
+    {
+        const auto& c = settings.nano.chase; const bool fx = Nano::Fx::isCode (c); auto* i = Nano::Fx::find (c);
+        const bool wide = Nano::Fx::isMix (c) || (i != nullptr && i->wide), several = samplePortList.size() > 1;
+        fxSpeedRow->setVisible (fx); fxSwapRow->setVisible (wide && several);
+        chaseRow->setDescription (! wide ? juce::String() : several ? de ("Wandert von einer nano zur anderen.") : de ("Größer als das Gerät: kommt von draußen und fliegt wieder raus."));
     }
     int samplePort() const { return samplePortList.empty() ? 1 : samplePortList[(size_t) juce::jlimit (0, (int) samplePortList.size() - 1, sampleDevice.getSelected())]; }
 
@@ -354,7 +401,7 @@ public:
         rescanBtn.setEnabled (running); identBtn.setEnabled (running);
         updateSampleKey();
         const bool several = samplePortList.size() > 1;         // Geraeteauswahl nur, wenn es etwas auszuwaehlen gibt
-        sampleDeviceRow->setVisible (several); ownShowRow->setVisible (several); identBtn.setVisible (several);
+        sampleDeviceRow->setVisible (several); ownShowRow->setVisible (several); identBtn.setVisible (several); updateFxRows();
         if (all) refreshOwnShow();
         if (all) relayout();
     }
@@ -495,6 +542,7 @@ public:
         if (c == "STUDIO") return "Lichtstudio";
         if (c == "SEQ") return "Sequencer";
         if (c == "AUDIO") return "Audio-reaktiv";
+        if (Nano::Fx::isCode (c)) return Nano::Fx::label (c);
         return "Aus";
     }
 
@@ -1805,7 +1853,8 @@ private:
         auto& n = settings.nano;
         auto c = n.chase.toUpperCase();
         fillChase();
-        chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : c == "SEQ" ? 6 : c == "AUDIO" ? 7 : 5, juce::dontSendNotification);
+        chase.setSelectedId (chaseId (c), juce::dontSendNotification);
+        fxSpeed.setValue (n.fxSpeed, juce::dontSendNotification); fxSwap.setToggleState (n.fxSwap, juce::dontSendNotification);
         text.setText (n.text, false);
         introText.setText (n.introText, false);
         intro.setToggleState (n.intro, juce::dontSendNotification);
@@ -1819,7 +1868,7 @@ private:
         for (int i = 0; i < 5; ++i) toggles[i]->setToggleState (flagValues[i], juce::dontSendNotification);
         double values[] = { (double) n.ledEarlyMs, (double) n.fadeBeats, (double) n.gamingBeats, (double) n.eyeSeconds, n.chaseBeats };
         for (int i = 0; i < 5; ++i) sliders[i]->setValue (values[i], juce::dontSendNotification);
-        textRow->setVisible (chase.getSelectedId() == 2);
+        textRow->setVisible (chase.getSelectedId() == 2); updateFxRows();
         updateShowRows();
         for (int i = 0; i < advancedRows.size(); ++i) advancedRows[i]->setVisible (i == 5 || i == advancedRows.size() - 1);    // nur "LEDs frueher" und Zuruecksetzen
         sampleShow.setToggleState (n.sampleShow, juce::dontSendNotification);
@@ -1875,8 +1924,8 @@ private:
     {
         if (loading) return;
         auto& n = settings.nano;
-        const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ", "AUDIO" };
-        n.chase = codes[juce::jlimit (0, 6, chase.getSelectedId() - 1)];
+        n.chase = chaseCode (chase.getSelectedId());
+        n.fxSpeed = fxSpeed.getValue(); n.fxSwap = fxSwap.getToggleState();
         n.text = Nano::cleanText (text.getText());
         n.introText = Nano::cleanText (introText.getText());
         n.intro = intro.getToggleState();
@@ -1893,7 +1942,7 @@ private:
         n.eyeSeconds = (int) sliders[3]->getValue();
         n.chaseBeats = sliders[4]->getValue();
         saveAll();
-        textRow->setVisible (chase.getSelectedId() == 2);
+        textRow->setVisible (chase.getSelectedId() == 2); updateFxRows();
         updateShowRows();
         relayout();
     }
@@ -2012,7 +2061,11 @@ private:
     // Samples
     struct SampleTimer : juce::Timer { std::function<void()> tick; void timerCallback() override { if (tick) tick(); } ~SampleTimer() override { stopTimer(); } };
     NanoUi::SegmentBar sampleDevice { juce::StringArray() };
-    NanoUi::Holder ownShowHolder;
+    NanoUi::Holder ownShowHolder, chaseHolder;
+    juce::TextButton chasePrev, chaseNext;
+    juce::Slider fxSpeed;
+    juce::ToggleButton fxSwap;
+    Ui::Row *chaseRow = nullptr, *fxSpeedRow = nullptr, *fxSwapRow = nullptr;
     juce::ComboBox ownShowDevice;
     juce::TextButton sampleKeyBtn;
     Ui::Row* sampleKeyRow = nullptr;

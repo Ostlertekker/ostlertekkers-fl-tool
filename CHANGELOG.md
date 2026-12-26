@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.76 – 50 neue Lichtshow-Effekte für den nanoKONTROL2
+
+- **27 Effekte, die größer sind als das Gerät:** Komet, UFO, Güterzug, Tsunami, Schwarzes Loch, Laser von außen und mehr. Sie
+  kommen von draußen, fliegen durch und verschwinden wieder. Mit mehreren nanos wandern sie von einem Gerät zum anderen.
+- **23 Effekte auf dem Gerät:** Feuer, Equalizer, Kick-Pumpe, Tekk-Stampfer, Build-up & Drop und mehr.
+- **Mega-Mix** spielt alle im Wechsel, „Mix über den Rand hinaus“ nur die großen. Mit Pfeilen durchblättern, Tempo einstellbar.
+- Alles läuft im Takt von FL. Die bisherigen Effekte sind unverändert dabei.
+
 ## 2.0.75 – Bildschirmschoner für die APC Mini MK2
 
 - **NovaStage → APC Mini MK2:** Laufschrift, Uhrzeit oder Rainbow auf den Pads, solange FL Studio zu ist. Mit Vorschau,
