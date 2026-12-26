@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.78 – Abriss: die Lichtshow, die deinen Track mitspielt
+
+- **Neu: Abriss.** Jedes Sample schlägt genau an seiner Taste ein, die Kick als fette Welle über das ganze Gerät. Treffen sich
+  zwei Wellen, kracht es.
+- **Alle Kicks stumm:** Ein Licht nach dem anderen geht aus, bis nur noch ein Herzschlag bleibt. **Kick zurück:** Drop, alle 30 Lichter.
+- Kicks werden am Namen erkannt (auch „Kikk“ oder „Kigg“), mehrere sind kein Problem: Wechseln läuft weiter, erst wenn alle
+  stumm sind, stirbt das Licht. Du kannst auch eine bestimmte Kick wählen. Mit mehreren nanos laufen Kick und Drop über alle Geräte.
+
 ## 2.0.77 – Lichtshow kommt auf der nano an, zwei Ostler-Effekte
 
 - **Behoben:** Der gewählte Effekt lief nicht auf der nano, wenn für sie früher ein eigener Effekt eingestellt war. Die Auswahl

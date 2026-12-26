@@ -92,6 +92,8 @@ public:
         fxSpeed.setSliderStyle (juce::Slider::LinearHorizontal); fxSpeed.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20); fxSpeed.setRange (0.25, 4.0, 0.05); fxSpeed.setSkewFactorFromMidPoint (1.0);
         fxSpeed.setNumDecimalPlacesToDisplay (2); fxSpeed.setTextValueSuffix (juce::String::fromUTF8 (" ×")); fxSpeed.setDoubleClickReturnValue (true, 1.0); fxSpeed.onValueChange = [this] { store(); };
         fxSpeedRow = show.add ("Tempo", {}, &fxSpeed, 280);
+        kickBox.onChange = [this] { if (loading) return; settings.nano.kickName = kickBox.getSelectedId() > 1 ? kickBox.getText() : juce::String(); saveAll(); };
+        kickRow = show.add ("Kick", de ("Sind alle stumm, stirbt das Licht. Kommt eine zurück, knallt der Drop."), &kickBox, 280);
         fxSwap.onClick = [this] { store(); };
         fxSwapRow = show.add (de ("Geräte andersherum"), de ("Wandert das Licht falsch von einer nano zur anderen? Dann einschalten."), &fxSwap, 44);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
@@ -358,13 +360,24 @@ public:
         if (id >= idFx && id < idFx + (int) Nano::Fx::all().size()) return Nano::Fx::all()[(size_t) (id - idFx)].code;
         const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ", "AUDIO" }; return codes[juce::jlimit (0, 6, id - 1)];
     }
+    // Abriss: welcher Kanal ist die Kick? Namen aus dem offenen Projekt, dazu der gespeicherte
+    void fillKicks()
+    {
+        juce::StringArray names; for (auto& c : samplesView.report.channels) if (c.name.isNotEmpty()) names.addIfNotAlreadyThere (c.name);
+        const auto& now = settings.nano.kickName; if (now.isNotEmpty()) names.addIfNotAlreadyThere (now);
+        if (names == kickNames && kickBox.getNumItems() > 0 && kickBox.getSelectedId() == (now.isEmpty() ? 1 : names.indexOf (now) + 2)) return;
+        kickNames = names; kickBox.clear (juce::dontSendNotification); kickBox.addItem (de ("Automatisch (alle Kicks an Tasten)"), 1);
+        for (int i = 0; i < names.size(); ++i) kickBox.addItem (names[i], i + 2);
+        kickBox.setSelectedId (now.isEmpty() ? 1 : names.indexOf (now) + 2, juce::dontSendNotification);
+    }
     void updateFxRows()
     {
+        const bool smash = settings.nano.chase.equalsIgnoreCase ("ABRISS"); kickRow->setVisible (smash); if (smash) fillKicks();
         const auto& c = settings.nano.chase; const bool fx = Nano::Fx::isCode (c); auto* i = Nano::Fx::find (c);
         const bool wide = Nano::Fx::isMix (c) || (i != nullptr && i->wide), several = samplePortList.size() > 1;
-        fxSpeedRow->setVisible (fx); fxSwapRow->setVisible (wide && several);
+        fxSpeedRow->setVisible (fx && ! smash); fxSwapRow->setVisible (wide && several);
         oldScript = Nano::oldScriptRunning();
-        chaseRow->setDescription (oldScript ? de ("FL läuft noch mit der alten Version. Starte FL einmal neu, dann zeigt die nano die neuen Effekte.") : ! wide ? juce::String() : several ? de ("Wandert von einer nano zur anderen.") : de ("Größer als das Gerät: kommt von draußen und fliegt wieder raus."));
+        chaseRow->setDescription (oldScript ? de ("FL läuft noch mit der alten Version. Starte FL einmal neu, dann zeigt die nano die neuen Effekte.") : smash ? de ("Jedes Sample schlägt an seiner Taste ein. Bei Pause läuft eine Vorführung.") : ! wide ? juce::String() : several ? de ("Wandert von einer nano zur anderen.") : de ("Größer als das Gerät: kommt von draußen und fliegt wieder raus."));
     }
     int samplePort() const { return samplePortList.empty() ? 1 : samplePortList[(size_t) juce::jlimit (0, (int) samplePortList.size() - 1, sampleDevice.getSelected())]; }
 
@@ -2072,6 +2085,9 @@ private:
     juce::TextButton chasePrev, chaseNext;
     juce::Slider fxSpeed;
     juce::ToggleButton fxSwap;
+    juce::ComboBox kickBox;
+    juce::StringArray kickNames;
+    Ui::Row* kickRow = nullptr;
     bool oldScript = false;                                // FL braucht nach einem Update einen Neustart
     Ui::Row *chaseRow = nullptr, *fxSpeedRow = nullptr, *fxSwapRow = nullptr;
     juce::ComboBox ownShowDevice;

@@ -82,6 +82,7 @@ namespace Nano
         bool chaseWhenStopped = true, chaseWhenPlaying = false, smooth = true, autoSetup = true;
         int ledEarlyMs = 15, fadeBeats = 16, gamingBeats = 16, eyeSeconds = 10;
         double chaseBeats = 0.5;
+        juce::String kickName;                      // Abriss: Kanal mit der Kick, leer = selbst suchen
         double fxSpeed = 1.0;                       // Tempo der grossen Effekte (NanoFx.h)
         bool fxSwap = false;                        // mehrere nanos stehen andersherum nebeneinander
         juce::String chase = "GAMING", text = "BWK", introText = "BWK";
@@ -170,6 +171,7 @@ namespace Nano
             l.add ("CHASE_WHEN_STOPPED=" + b (chaseWhenStopped));
             l.add ("CHASE_WHEN_PLAYING=" + b (chaseWhenPlaying));
             l.add ("CHASE_BEATS=" + juce::String (chaseBeats, 2));
+            l.add ("KICK_NAME=" + Samples::hex (kickName));
             l.add ("FX_SPEED=" + juce::String (fxSpeed, 2));
             l.add ("FX_SWAP=" + b (fxSwap));
             l.add ("SMOOTH=" + b (smooth));
@@ -252,6 +254,7 @@ namespace Nano
                 else if (key == "CHASE_WHEN_STOPPED") chaseWhenStopped = flag();
                 else if (key == "CHASE_WHEN_PLAYING") chaseWhenPlaying = flag();
                 else if (key == "CHASE_BEATS") chaseBeats = v.getDoubleValue();
+                else if (key == "KICK_NAME") kickName = Samples::unhex (v);
                 else if (key == "FX_SPEED") fxSpeed = v.getDoubleValue();
                 else if (key == "FX_SWAP") fxSwap = flag();
                 else if (key == "SMOOTH") smooth = flag();
@@ -303,6 +306,7 @@ namespace Nano
             audioTrack = juce::jlimit (0, 125, audioTrack);
             audioGain = juce::jlimit (0.25, 4.0, audioGain);
             fxSpeed = juce::jlimit (0.25, 4.0, fxSpeed);
+            kickName = kickName.substring (0, 80);
             if (! juce::StringArray { "GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO", "" }.contains (chase.toUpperCase()) && ! Fx::isCode (chase)) chase = "GAMING";
         }
     };

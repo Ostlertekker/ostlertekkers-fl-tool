@@ -6,7 +6,7 @@
 #include "NanoStudio.h"
 #include "Text.h"
 
-// Grosse Lichtshow fuer den nanoKONTROL2: 52 Effekte, jeder eine reine Rechnung aus Zeit t (Schlaege) und Bildbreite w.
+// Grosse Lichtshow fuer den nanoKONTROL2: 53 Effekte, jeder eine reine Rechnung aus Zeit t (Schlaege) und Bildbreite w.
 // DIESELBE Rechnung steckt im FL-Skript (fx_...), tests/data/fx_masks.json prueft beide gegeneinander.
 // "wide" = groesser als das Geraet: Dinge kommen von draussen, fliegen durch und verschwinden wieder. Mehrere nanos zeigen
 // nebeneinander ein gemeinsames Bild.
@@ -50,6 +50,51 @@ namespace Nano::Fx
     }
 
     // ---------------------------------------------------------------- groesser als das Geraet
+    // Abriss: in FL spielt diese Show den Track mit (Smash im Skript), hier laeuft die Vorfuehrung
+    struct Wave { double age, y, x; int kind; };
+    inline Lit smash (std::vector<Wave> waves, bool isDead, double dead, bool isDrop, double drop, int w)
+    {
+        const double c = (w - 1) / 2.0; const int spot = (int) c - ((int) c % (width + gap) == width ? 3 : 0);
+        auto covered = [waves] (int y, int x)
+        {
+            int n = 0;
+            for (auto& v : waves)
+            {
+                const double d = std::hypot (x - v.x, (y - v.y) * (v.kind == 0 ? 0.6 : 1.0));
+                if (v.kind == 0) n += -1.6 < d - v.age * 14 && d - v.age * 14 < 1.2 ? 1 : 0; else if (v.kind == 1) n += std::abs (d - v.age * 10) < 0.75 && d < 6 ? 1 : 0; else n += v.age < 0.2 && d < 1.1 ? 1 : 0;
+            }
+            return n;
+        };
+        return [=] (int y, int x)
+        {
+            if (isDrop && drop < 2.5)
+            {
+                if (drop < 0.35) return true;
+                const double r = (drop - 0.5) * 12, d = std::hypot (x - c, (y - 1) * 1.4); if (drop < 0.5) return false;
+                for (double back : { 0.0, 3.5, 7.0 }) if (std::abs (d - r + back) < 1.0) return true;
+                return false;
+            }
+            if (covered (y, x) > 0) return true;
+            if (covered (y, x + 1) > 1 || covered (y, x - 1) > 1 || covered (y + 1, x) > 1 || covered (y - 1, x) > 1) return true;
+            if (! isDead) return false;
+            if (dead < 8.0) return rnd ({ x, y, 31 }) > dead / 8.0;
+            const double p = turn (dead, 2).p; return y == 1 && x == spot && (p < 0.14 || (0.24 < p && p < 0.42));
+        };
+    }
+    inline Lit abriss (double t, int w)
+    {
+        const double u = turn (t, 32).p * 32, c = (w - 1) / 2.0; const auto last = fl (u * 4); std::vector<Wave> v;
+        for (int j = 0; j < 12; ++j)
+        {
+            const auto s = last - j; if (s < 0) break;
+            const double age = u - (double) s / 4.0; const bool kick = s < 64 || s >= 112;
+            if (kick && s % 4 == 0) v.push_back ({ age, 1, c, 0 });
+            if (s % 4 == 2) v.push_back ({ age, 2, std::floor (rnd ({ s, 1 }) * w), 2 });
+            if (kick && s % 8 == 4) v.push_back ({ age, 0, w - 4.0, 1 });
+            if (s % 4 == 3 && rnd ({ s, 2 }) < (kick ? 0.6 : 0.25)) v.push_back ({ age, (double) row (rnd ({ s, 3 })), std::floor (rnd ({ s, 4 }) * w), 1 });
+        }
+        return smash (v, u >= 16 && u < 28, u - 16, u >= 28, u - 28, w);
+    }
     inline Lit ostler (double t, int w)
     {
         const double u = turn (t, 16).p * 16, p = frac (u), c = (w - 1) / 2.0; const int part = (int) (u / 4); const auto q = fl (t * 8);
@@ -200,7 +245,7 @@ namespace Nano::Fx
     inline const std::vector<Info>& all()                                        // Reihenfolge wie FX_NAMES im Skript
     {
         static const std::vector<Info> v {
-            { "OSTLER", "Ostler 1", true, ostler }, { "OSTLER2", "Ostler 2", true, ostler2 },
+            { "ABRISS", "Abriss (spielt deinen Track mit)", true, abriss }, { "OSTLER", "Ostler 1", true, ostler }, { "OSTLER2", "Ostler 2", true, ostler2 },
             { "COMET", "Komet", true, comet }, { "COMETS", "Kometenschauer", true, comets }, { "SHOCK", "Schockwelle", true, shock }, { "WARP", "Warp-Tunnel", true, warp }, { "MONSTER", "Monsterwelle", true, monster },
             { "SCAN", "Riesen-Scanner", true, scan }, { "UFO", "UFO-Überflug", true, ufo }, { "ROCKET", "Rakete", true, rocket }, { "TRAIN", "Güterzug", true, train }, { "CRAWLER", "Riesenraupe", true, crawler }, { "SAW", "Sägezahn", true, saw },
             { "HELIX", "Doppelhelix", true, helix }, { "TSUNAMI", "Tsunami", true, tsunami }, { "BALL", "Abrissbirne", true, ball }, { "WHEEL", "Riesenrad", true, wheel }, { "SEARCH", "Suchscheinwerfer", true, search },

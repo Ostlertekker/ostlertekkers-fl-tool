@@ -308,7 +308,7 @@ class NanoKonfigTests(unittest.TestCase):
     def test_big_show_masks(self):
         """Jeder Effekt leuchtet, bewegt sich und ist auf mehreren nanos ein durchgehendes Bild"""
         m = self.load(None)
-        self.assertEqual(m.FX_CODES, m.FX_MIXES + m.FX_NAMES); self.assertEqual(len(m.FX_NAMES), 52)
+        self.assertEqual(m.FX_CODES, m.FX_MIXES + m.FX_NAMES); self.assertEqual(len(m.FX_NAMES), 53)
         for name in m.FX_NAMES:
             pictures = [tuple(m.fx_mask(name, k / 8.0 + 0.01, 13, 0)) for k in range(400)]
             self.assertGreater(len(set(pictures)), 1, name)
@@ -317,7 +317,7 @@ class NanoKonfigTests(unittest.TestCase):
         for name in m.WIDE_FX:
             both = [[any(m.fx_mask(name, k / 8.0 + 0.01, 27, off)) for k in range(400)] for off in (0, 14)]
             self.assertTrue(any(both[0]) and any(both[1]), name)
-        self.assertEqual(len(set(m.fx_mix("MIX", i) for i in range(52))), 52, "jeder kommt dran")
+        self.assertEqual(len(set(m.fx_mix("MIX", i) for i in range(53))), 53, "jeder kommt dran")
         self.assertTrue(all(m.fx_mix("MIXWIDE", i) in m.WIDE_FX for i in range(60)))
 
     def test_big_show_wanders_between_nanos(self):
@@ -343,6 +343,45 @@ class NanoKonfigTests(unittest.TestCase):
             m.time.sleep(0.003); gap = (w.beats() - m.engine.clock.beats) % 4
             self.assertTrue(gap < 0.01 or gap > 3.99, "volle Schlaege fallen auf den Takt")
         self.assertEqual(self.load([("CHASE", "MIX")]).chase.kind, "MIX"); self.assertEqual(self.load([("CHASE", "UNSINN")]).CHASE, "GAMING")
+
+    def test_smash_plays_along(self):
+        """Abriss: Samples schlagen an ihrer Taste ein, Kick stumm = Licht stirbt, Kick zurueck = Drop auf den ersten Schlag"""
+        a, b, fl = self.studio(extra=[("CHASE", "ABRISS"), ("SAMPLE_SHOW", "false")], rack=["Bass", "Kick Hart", "Hat 1"], links={(1, "S1"): (0 << 16) | 1, (1, "M3"): (2 << 16) | 1})
+        s = a.chase; clock = [1000.0]
+        for m in (a, b): m.chase.beats = lambda: clock[0]
+        def step(beats=0.25, **level):
+            clock[0] += beats; fl.level = {i: level.get(n, 0.0) for i, n in enumerate(("bass", "kick", "hat"))}
+            for m in (a, b): m.time.sleep(0.07)
+            fl.run(1)
+        fl.play = True; step(); step()
+        self.assertTrue(s.live); self.assertIs(a.engine.scene, s, "laeuft beim Spielen, auch wenn die Show sonst nur in der Pause laeuft")
+        self.assertEqual(list(s.kicks), [1], "Kick am Namen erkannt, obwohl sie an keiner Taste haengt")
+        step(bass=0.9); self.assertEqual([w[1:] for w in s.waves], [(0, 5, a.HIT)])
+        step(bass=0.9); self.assertEqual(len(s.waves), 1, "ein langer Ton ist ein Einschlag")
+        step(kick=0.9); step(hat=0.9)
+        self.assertEqual([w[3] for w in s.waves], [a.HIT, a.KICK, a.SPARK]); self.assertEqual([w[3] for w in b.chase.waves], [b.KICK], "die Kick kommt auf beiden an")
+        fl.muted = {1}; step(); self.assertIsNotNone(s.dead); clock[0] += 5; dying = sum(s.picture(clock[0]).values()); clock[0] += 5
+        self.assertTrue(0 < dying < 30); self.assertLessEqual(sum(s.picture(clock[0]).values()), 1, "nur noch der Herzschlag")
+        fl.muted = set(); step(); self.assertIsNone(s.drop, "wartet auf den Schlag"); step(kick=0.9)
+        self.assertEqual((s.dead, s.drop), (None, clock[0])); self.assertEqual(sum(s.picture(clock[0] + 0.1).values()), 30, "Drop: alles an"); self.assertEqual(b.chase.drop, clock[0])
+        step(); fl.muted = {1}; step(); fl.muted = set(); step(kick=0.9); self.assertIsNone(s.dead); self.assertEqual(s.waves[-1][3], a.KICK, "nur angetippt: kein Drop")
+        fl.play = False; fl.run(2); self.assertFalse(a.chase.live, "Pause: Vorfuehrung"); self.assertTrue(any(a.chase.picture(k / 7.0) for k in range(9)))
+        a, b, fl = self.studio(extra=[("CHASE", "ABRISS"), ("KICK_NAME", "Hat 1".encode().hex())], rack=["Bass", "Kick", "Hat 1"])
+        fl.play = True; fl.run(2); self.assertEqual(list(a.chase.kicks), [2], "im FL Tool gewaehlt")
+        a, b, fl = self.studio(extra=[("CHASE", "ABRISS")], rack=["Bass", "Lead"]); fl.play = True; fl.run(2); self.assertEqual(a.chase.kicks, {}); self.assertIsNone(a.chase.dead)
+
+    def test_smash_with_many_kicks(self):
+        """Echtes Hardtekk-Projekt: mehrere Kicks an den Tasten, eigenwillig geschrieben. Wechseln ist kein Ende"""
+        rack = ["Lead", "ATAKK kIkK", "Seekick alt", "CrunchKIGG 5", "METAL SERUM KIGG_3", "Bring Me The Horizon", "OSTLA SNARE", "Viking"]
+        a, b, fl = self.studio(extra=[("CHASE", "ABRISS")], rack=rack, links={(1, "S1"): (3 << 16) | 1, (2, "M1"): (4 << 16) | 1, (1, "M8"): (1 << 16) | 1, (1, "S8"): (6 << 16) | 1})
+        fl.muted = {1, 4}; fl.play = True; fl.run(2)
+        for m in (a, b): self.assertEqual(sorted(m.chase.kicks), [1, 3, 4], "nur Kicks an Tasten, auf beiden nanos dieselben"); self.assertIsNone(m.chase.dead)
+        clock = [500.0]
+        for m in (a, b): m.chase.beats = lambda: clock[0]
+        fl.muted = {1, 3}; clock[0] += 1; fl.run(1); self.assertIsNone(a.chase.dead, "Kick gewechselt: es geht weiter")
+        fl.muted = {1, 3, 4}; clock[0] += 1; fl.run(1); self.assertEqual((a.chase.dead, b.chase.dead), (501.0 + 1, 502.0), "alle Kicks weg")
+        fl.muted = {3, 4}; clock[0] += 4; fl.run(1); fl.level = {1: 0.9}; fl.run(1); self.assertEqual((a.chase.drop, b.chase.drop), (506.0, 506.0), "Drop mit einer anderen Kick")
+        self.assertTrue(all(a.Smash.is_kick(n) for n in ("Kick", "kIkK", "KIGG_3", "BD 1", "Ostl serum kick"))); self.assertFalse(any(a.Smash.is_kick(n) for n in ("Viking", "Snare", "King", "Bass")))
 
     def test_bad_map_is_ignored(self):
         m = self.load([("MAP1", "S1:zz@1;Q9:4b@1;S2:4b69636b@x;S3:4b69636b@2")])

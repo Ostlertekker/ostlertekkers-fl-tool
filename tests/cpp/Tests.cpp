@@ -783,11 +783,11 @@ struct FLMidiSetupTests : juce::UnitTest
             page.setSample (1, "S7", 1); expect (Nano::Samples::store().maps.count (1) == 0, "wieder automatisch");
             {   // Lichtshow mit den Pfeilen durchblaettern: jeder Effekt laesst sich waehlen und bleibt gespeichert
                 auto& chaseNow = page.nanoSettings().chase; const auto before = chaseNow; std::set<juce::String> seen;
-                for (int k = 0; k < 59; ++k) { page.stepChase (1); seen.insert (chaseNow); expect (NanoPage::chaseCode (NanoPage::chaseId (chaseNow)) == chaseNow, chaseNow); page.deviceForTests().createComponentSnapshot (page.deviceForTests().getLocalBounds()); }
-                expect (seen.count ("UFO") == 1 && seen.count ("MIX") == 1 && seen.count ("") == 1 && seen.size() >= 58, juce::String ((int) seen.size()) + " Effekte");
+                for (int k = 0; k < 60; ++k) { page.stepChase (1); seen.insert (chaseNow); expect (NanoPage::chaseCode (NanoPage::chaseId (chaseNow)) == chaseNow, chaseNow); page.deviceForTests().createComponentSnapshot (page.deviceForTests().getLocalBounds()); }
+                expect (seen.count ("UFO") == 1 && seen.count ("MIX") == 1 && seen.count ("") == 1 && seen.size() >= 59, juce::String ((int) seen.size()) + " Effekte");
                 if (auto d = juce::SystemStats::getEnvironmentVariable ("OTFL_FXSHOT", {}); d.isNotEmpty())
                 {
-                    page.setSize (960, 780); page.showTab (NanoPage::menuTabs[2]); while (chaseNow != "TRAIN") page.stepChase (1);
+                    page.setSize (960, 780); page.showTab (NanoPage::menuTabs[2]); while (chaseNow != "ABRISS") page.stepChase (1);
                     for (int k = 0; k < 40; ++k) { juce::MessageManager::getInstance()->runDispatchLoopUntil (50); page.deviceForTests().createComponentSnapshot (page.deviceForTests().getLocalBounds()); }
                     auto img = page.createComponentSnapshot (page.getLocalBounds(), true, 1.5f); juce::File f (d); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
                 }
@@ -1557,8 +1557,8 @@ struct NanoCenterTests : juce::UnitTest
         beginTest ("Grosse Lichtshow: FL Tool und FL-Skript rechnen gleich");
         {
             auto j = juce::JSON::parse (dataFile ("fx_masks.json").loadFileAsString()); int checked = 0, wrong = 0;
-            expectEquals ((int) Fx::all().size(), 52); expectEquals (j["names"].size(), 52);
-            for (int i = 0; i < 52; ++i) { expectEquals (juce::String (Fx::all()[(size_t) i].code), j["names"][i].toString()); expect (Fx::all()[(size_t) i].wide == j["wide"].getArray()->contains (j["names"][i])); }
+            expectEquals ((int) Fx::all().size(), 53); expectEquals (j["names"].size(), 53);
+            for (int i = 0; i < 53; ++i) { expectEquals (juce::String (Fx::all()[(size_t) i].code), j["names"][i].toString()); expect (Fx::all()[(size_t) i].wide == j["wide"].getArray()->contains (j["names"][i])); }
             for (auto& c : *j["cases"].getArray())
             {
                 auto* f = Fx::find (c["fx"].toString()); int bad = 0;
@@ -1566,8 +1566,9 @@ struct NanoCenterTests : juce::UnitTest
                 wrong += bad; expect (bad == 0, c["fx"].toString() + " w" + c["w"].toString() + ": " + juce::String (bad) + " Bilder anders");
             }
             for (auto* kind : { "MIX", "MIXWIDE" }) for (int s = 0; s < 120; ++s) expectEquals (juce::String (Fx::mix (kind, s).code), j["mixes"][kind][s].toString());
-            expect (checked == (29 * 4 + 23) * 160 && wrong == 0, juce::String (checked) + " Bilder, " + juce::String (wrong) + " anders");
+            expect (checked == (30 * 4 + 23) * 160 && wrong == 0, juce::String (checked) + " Bilder, " + juce::String (wrong) + " anders");
             Settings s; s.loadLines ({ "CHASE=ufo", "FX_SPEED=99", "FX_SWAP=true" }); expect (s.chase.equalsIgnoreCase ("UFO") && s.fxSpeed <= 4.0 && s.fxSwap); s.loadLines ({ "CHASE=QUATSCH" }); expectEquals (s.chase, juce::String ("GAMING"));
+            s.kickName = juce::String::fromUTF8 ("Kick Ä=;1"); Settings back; back.loadLines (s.lines()); expectEquals (back.kickName, s.kickName);
         }
 
         beginTest ("Gewaehlter Effekt kommt auch auf der nano an");

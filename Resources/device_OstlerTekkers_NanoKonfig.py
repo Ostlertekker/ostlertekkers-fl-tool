@@ -108,6 +108,7 @@ EYE_SECONDS = 10            # so lange schaut das Auge
 CHASE_WHEN_STOPPED = True   # bei Pause / Stop
 CHASE_WHEN_PLAYING = False  # False = aus, solange FL spielt (nicht verwirrend beim Live-Spielen)
 FX_SPEED = 1.0              # Tempo der grossen Effekte (0.25 bis 4)
+KICK_NAME = ""              # Abriss: Name des Kanals mit der Kick, leer = alle Kicks an den Tasten
 FX_SWAP = False             # mehrere nanos: True, wenn sie andersherum nebeneinander stehen
 CHASE_BEATS = 0.5           # BWK / LICHT: Schlaege pro Spalte (0.5 = Achtel)
 
@@ -238,7 +239,7 @@ def valid_fn(value):
 CONTROL_IDS = tuple("%s%d" % (row, i) for row in "SMR" for i in range(1, 9)) + MODE_KEYS     # Reihenfolge = 30 LEDs
 FX_MIXES = ("MIX", "MIXWIDE")
 FX_CODES = FX_MIXES + (
-            "OSTLER", "OSTLER2",
+            "ABRISS", "OSTLER", "OSTLER2",
             "COMET", "COMETS", "SHOCK", "WARP", "MONSTER", "SCAN", "UFO", "ROCKET", "TRAIN", "CRAWLER", "SAW",
             "HELIX", "TSUNAMI", "BALL", "WHEEL", "SEARCH", "LASER", "BULLETS", "CRASH", "HOLE", "METEORS", "BELT",
             "STORM", "TRAFFIC", "TORNADO", "MEANDER", "LIGHTNING", "FIRE", "MATRIX", "SPARKS", "BARS", "EKG",
@@ -336,6 +337,11 @@ def apply_config(text, target):
                 target[key] = frames
         elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO", "STUDIO", "SEQ") and len(value) <= 20:
             target[key] = value.upper()
+        elif key == "KICK_NAME":
+            try:
+                target[key] = bytes.fromhex(value).decode("utf-8")
+            except ValueError:
+                pass
         elif key == "INTRO_MODE" and value.upper() in INTRO_MODES:
             target[key] = value.upper()
         elif key == "OUTRO_MODE" and value.upper() in OUTRO_MODES:
@@ -1041,6 +1047,69 @@ def fx_sprite(rows, left, x, y):
     return 0 <= y < 3 and 0 <= c < len(rows[0]) and rows[y][c] == "#"
 
 
+KICK, HIT, SPARK = 0, 1, 2      # Wucht eines Einschlags: ueber alles / nah / kurzer Funke
+SMASH_DYING = 8.0               # Schlaege, bis nach dem Muten der Kick das letzte Licht aus ist
+
+
+def fx_smash(waves, dead, drop, w):
+    """Abriss: Bild aus Einschlaegen (Alter in Schlaegen, Zeile, Spalte, Wucht). dead = Schlaege seit die Kick weg ist,
+    drop = Schlaege seit sie wieder da ist (sonst None)"""
+    c = (w - 1) / 2.0
+    spot = int(c) - (3 if int(c) % (WIDTH + FX_GAP) == WIDTH else 0)       # Herzschlag nie in der Luecke zwischen zwei nanos
+
+    def covered(y, x):
+        count = 0
+        for age, wy, wx, kind in waves:
+            d = math.hypot(x - wx, (y - wy) * (0.6 if kind == KICK else 1.0))
+            if kind == KICK:
+                count += -1.6 < d - age * 14 < 1.2
+            elif kind == HIT:
+                count += abs(d - age * 10) < 0.75 and d < 6
+            else:
+                count += age < 0.2 and d < 1.1
+        return count
+
+    def lit(y, x):
+        if drop is not None and drop < 2.5:
+            if drop < 0.35:
+                return True
+            r = (drop - 0.5) * 12
+            d = math.hypot(x - c, (y - 1) * 1.4)
+            return drop >= 0.5 and any(abs(d - r + back) < 1.0 for back in (0, 3.5, 7))
+        if covered(y, x):
+            return True
+        if any(covered(y + a, x + b) > 1 for a, b in ((0, 1), (0, -1), (1, 0), (-1, 0))):
+            return True                         # zwei Wellen treffen sich: kleine Explosion
+        if dead is None:
+            return False
+        if dead < SMASH_DYING:
+            return fx_rnd(x, y, 31) > dead / SMASH_DYING
+        p = fx_turn(dead, 2)[1]
+        return y == 1 and x == spot and (p < 0.14 or 0.24 < p < 0.42)
+    return lit
+
+
+def fx_abriss(t, w):
+    """Vorfuehrung ohne laufenden Track (Pause, Vorschau): 16 Schlaege Vollgas, Kick weg, Herzschlag, Drop"""
+    u = fx_turn(t, 32)[1] * 32
+    c, last, waves = (w - 1) / 2.0, math.floor(u * 4), []
+    for j in range(12):                         # Einschlaege der letzten drei Schlaege
+        s = last - j
+        if s < 0:
+            break
+        age = u - s / 4.0
+        kick = s < 64 or s >= 112
+        if kick and s % 4 == 0:
+            waves.append((age, 1, c, KICK))
+        if s % 4 == 2:
+            waves.append((age, 2, math.floor(fx_rnd(s, 1) * w), SPARK))
+        if kick and s % 8 == 4:
+            waves.append((age, 0, w - 4, HIT))
+        if s % 4 == 3 and fx_rnd(s, 2) < (0.6 if kick else 0.25):
+            waves.append((age, int(fx_rnd(s, 3) * 3), math.floor(fx_rnd(s, 4) * w), HIT))
+    return fx_smash(waves, u - 16 if 16 <= u < 28 else None, u - 28 if u >= 28 else None, w)
+
+
 def fx_ostler(t, w):
     """Vollgas in vier Teilen zu je vier Schlaegen: Kick-Waende, Peitsche, Bombe, Dauerfeuer bis alles brennt"""
     u = fx_turn(t, 16)[1] * 16
@@ -1465,7 +1534,7 @@ def fx_heart(t, w):
     return lambda y, x: fx_sprite(rows, 5, x, y)
 
 
-WIDE_FX = {"OSTLER": fx_ostler, "OSTLER2": fx_ostler2, "COMET": fx_comet, "COMETS": fx_comets, "SHOCK": fx_shock, "WARP": fx_warp, "MONSTER": fx_monster,
+WIDE_FX = {"ABRISS": fx_abriss, "OSTLER": fx_ostler, "OSTLER2": fx_ostler2, "COMET": fx_comet, "COMETS": fx_comets, "SHOCK": fx_shock, "WARP": fx_warp, "MONSTER": fx_monster,
            "SCAN": fx_scan, "UFO": fx_ufo, "ROCKET": fx_rocket, "TRAIN": fx_train, "CRAWLER": fx_crawler, "SAW": fx_saw,
            "HELIX": fx_helix, "TSUNAMI": fx_tsunami, "BALL": fx_ball, "WHEEL": fx_wheel, "SEARCH": fx_search,
            "LASER": fx_laser, "BULLETS": fx_bullets, "CRASH": fx_crash, "HOLE": fx_hole, "METEORS": fx_meteors,
@@ -1554,6 +1623,115 @@ class World:
         return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
 
 
+class Smash(World):
+    """CHASE = "ABRISS": die Show spielt den Track mit. Jedes Sample schlaegt an seiner Taste ein, die Kick ueber alle
+    nanos. Kick stumm = das Licht stirbt, Kick wieder da = Drop. Steht FL, laeuft die Vorfuehrung."""
+    SPARKS = ("hat", "hh", "shaker", "ride", "cymbal", "crash", "perc", "tamb", "click")
+
+    def __init__(self, kind):
+        World.__init__(self, kind)
+        self.live = False
+        self.waves = []
+        self.on = {}                    # klang der Kanal beim letzten Mal schon?
+        self.kicks = {}                 # Kanal: zuhoerende "Taste" ohne LED
+        self.dead = self.drop = None
+        self.armed = False
+        self.look_at = 0.0
+
+    @staticmethod
+    def is_kick(name):
+        """Kick, kIkK, KIGG, KIK ... so wie Hardtekk-Kicks eben heissen"""
+        name = name.lower()
+        return any(part in name for part in ("kick", "kik", "kig", "bassdrum", "bass drum")) or "bd" in name.replace("_", " ").split()
+
+    def find_kicks(self):
+        """Im FL Tool gewaehlt, sonst alle Kicks, die an einer Taste irgendeiner nano haengen (wer live wechselt, hat mehrere).
+        Haengt keine an einer Taste: der erste Kanal, der wie eine Kick heisst"""
+        if KICK_NAME and KICK_NAME in rack:
+            return [rack.index(KICK_NAME)]
+        linked = set(b.channel for b in buttons.values() if b.channel is not None and not b.auto)
+        for port in PORTS:
+            for cc in SOLO_CC + MUTE_CC + REC_CC:
+                event_id = find_link(port, GROUP_CH - 1, cc)
+                if event_id is not None and event_id & 0xFFFF == midi.REC_Chan_Mute:
+                    linked.add(event_id >> 16)
+        named = [i for i, name in enumerate(rack) if self.is_kick(name)]
+        return [i for i in named if i in linked] or named[:1]
+
+    def listen(self, position):
+        """Aus OnIdle: was klingt gerade neu, ist die Kick stumm?"""
+        self.live = position is not None
+        if not self.live:
+            self.waves, self.on = [], {}
+            self.dead = self.drop = None
+            self.armed = False
+            return
+        now, t = time.perf_counter(), self.beats()
+        if now >= self.look_at:
+            self.look_at = now + 1.0
+            read_rack()
+            kicks = {}
+            for channel in self.find_kicks():
+                button = self.kicks.get(channel)
+                if button is None:
+                    button = Button("S", GROUP_CH, 0, True)
+                    button.channel, button.active = channel, True
+                button.hits = []
+                button.look_up_steps()
+                button.track = fl_try(lambda: channels.getTargetFxTrack(channel, True), lambda: channels.getTargetFxTrack(channel))
+                kicks[channel] = button
+            self.kicks = kicks
+        seen = set(self.kicks)
+        if self.kicks:
+            alive = [c for c, b in self.kicks.items() if not channel_muted(c) and not (b.track and track_muted(b.track))]
+            if not alive and self.dead is None:
+                self.dead, self.drop, self.armed = t, None, False
+            elif alive and self.dead is not None and not self.armed:
+                if t - self.dead < 2:
+                    self.dead = None                    # nur gewechselt oder kurz angetippt: kein Drop
+                else:
+                    self.armed = True                   # Drop genau auf den ersten Schlag der Kick
+            struck = [c for c, b in self.kicks.items() if self.hit(c, c in alive and b.sounds(position))]
+            if struck and self.armed:
+                self.dead, self.drop, self.armed = None, t, False
+            elif struck:
+                self.waves.append((t, 1, self.place(struck[0]), KICK))
+        for button in buttons.values():
+            channel = button.channel if button.channel is not None else None if button.track is None else -1 - button.track
+            if channel is None or channel in seen or button.row is None:
+                continue
+            seen.add(channel)
+            sound = button.sounds(position) if button.channel is not None else button.active and bool(track_hit(button.track))
+            if self.hit(channel, sound):
+                name = rack[channel].lower() if 0 <= channel < len(rack) else ""
+                self.waves.append((t, button.row, button.column + self.offset, SPARK if any(n in name for n in self.SPARKS) else HIT))
+        self.waves = [wave for wave in self.waves if t - wave[0] < 3][-14:]
+
+    def hit(self, key, sound):
+        before, self.on[key] = self.on.get(key, False), bool(sound)
+        return self.on[key] and not before
+
+    def place(self, kick):
+        """Eine nano: von der Taste der Kick aus. Mehrere: aus der Mitte, damit alle dieselbe Welle zeigen"""
+        if self.width == WIDTH:
+            for button in buttons.values():
+                if button.channel == kick and button.column is not None:
+                    return button.column
+        return (self.width - 1) / 2.0
+
+    def picture(self, t):
+        if not self.live:
+            return World.picture(self, t)
+        lit = fx_smash([(t - at, y, x, kind) for at, y, x, kind in list(self.waves)],
+                       None if self.dead is None else t - self.dead, None if self.drop is None else t - self.drop, self.width)
+        return {(led_row(i), led_col(i)): 1.0 if lit(led_row(i), led_col(i) + self.offset) else 0.0 for i in range(30)}
+
+
+def show_over():
+    """Laeuft die Lichtshow auch beim Spielen? Abriss immer, der lebt davon"""
+    return SAMPLE_SHOW or isinstance(chase, Smash)
+
+
 def make_chase():
     kind = CHASE
     if SHOWS:
@@ -1562,7 +1740,7 @@ def make_chase():
         except Exception:
             pass                        # beim Laden des Skripts noch kein Port: OnInit holt es nach
     if kind in FX_CODES:
-        world = World(kind)
+        world = Smash(kind) if kind == "ABRISS" else World(kind)
         try:
             world.look(device.getPortNumber())
         except Exception:
@@ -2638,11 +2816,11 @@ def pick_scene(position):
         intro = None
     if chase is None or (position is None and not CHASE_WHEN_STOPPED):
         return None
-    if position is not None and SAMPLE_SHOW:
+    if position is not None and show_over():
         return chase                            # beim Spielen: Show laeuft, Samples leuchten darueber
     if position is not None and not CHASE_WHEN_PLAYING:
         return None
-    if position is None and (SAMPLE_SHOW or team.active()):      # Pause / Stop = Lichtshow auf allen nanos
+    if position is None and (show_over() or team.active()):      # Pause / Stop = Lichtshow auf allen nanos
         return None if time.perf_counter() < team.keys_until and any(b.active for b in buttons.values()) else chase
     for button in buttons.values():
         if button.auto:
@@ -2682,7 +2860,9 @@ def update_buttons():
     for button in buttons.values():
         button.follow_channel()
     scene = pick_scene(position)
-    if intro is None and chase is not None and (SAMPLE_SHOW or (position is None and CHASE_WHEN_STOPPED and team.active())):
+    if isinstance(chase, Smash):
+        chase.listen(position)
+    if intro is None and chase is not None and (show_over() or (position is None and CHASE_WHEN_STOPPED and team.active())):
         if team.fresh or (position is None and team.playing):   # Pause beginnt: auf allen nanos derselbe neue Effekt
             team.fresh, team.playing = False, position is not None
             team.next_show()
@@ -2701,7 +2881,7 @@ def update_buttons():
     engine.scene = scene
     if scene is ident and scene is not None:
         engine.faders = engine.forced = ()
-    elif scene is not None and SAMPLE_SHOW and position is not None:
+    elif scene is not None and show_over() and position is not None:
         # Rangfolge je LED: 1. klingendes Sample / Beat-Blinken der Taste, 2. Fade der Taste, 3. Lichtshow
         engine.faders = [b for b in buttons.values() if b.fades()]
         engine.forced = [b for b in buttons.values() if b not in engine.faders and b.wants_light(position)]
