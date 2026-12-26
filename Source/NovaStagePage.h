@@ -4,6 +4,7 @@
 #include "AppSettings.h"
 #include "FLMidiSetup.h"
 #include "KickBuilderPage.h"
+#include "Background.h"
 #include "MidiPorts.h"
 #include "NanoWidgets.h"
 #include "Platform.h"
@@ -306,6 +307,21 @@ namespace NovaStage
            #endif
         }
         bool unlocked() const { return open; }
+        void releaseMidi()                                                  // FL startet gleich: APC freigeben
+        {
+           #if OTFL_NOVASTAGE
+            if (suite != nullptr) suite->apc.holdOff();
+           #endif
+        }
+        void goHome()
+        {
+           #if OTFL_NOVASTAGE
+            if (suite != nullptr) suite->show (Nova::Suite::home);
+           #endif
+        }
+       #if OTFL_NOVASTAGE
+        Nova::Suite* suiteForTests() { return suite.get(); }
+       #endif
         bool fullPage() const { return open && OTFL_NOVASTAGE != 0; }       // linkes Menue weg wie beim Kick Builder
         std::function<void()> onWantVisible, onLayoutChanged;
 

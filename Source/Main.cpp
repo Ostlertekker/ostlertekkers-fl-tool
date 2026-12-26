@@ -11,6 +11,7 @@
 #include "ScaledHost.h"
 #include "WindowCharm.h"
 #include "FLMidiSetup.h"
+#include "Background.h"
 
 class FLToolApplication : public juce::JUCEApplication
 {
@@ -48,7 +49,15 @@ public:
         midiWatch.onTick = [this] { keepNanoRight(); };
         midiWatch.startTimer (3000);
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
-        showSettings();                                   // immer zuerst die Einstellungen
+        const bool hidden = commandLine.contains (Background::argument);
+        showSettings (! hidden);                          // immer zuerst die Einstellungen (ausser beim Start mit dem Rechner)
+        Platform::onReopen ([this] { bringBack(); });
+        if (hidden)
+        {
+            goToBackground();
+            // Lizenz weg (z. B. gesperrt): dann gibt es im Hintergrund nichts zu tun. Kurz warten, die Pruefung laeuft gerade.
+            juce::Timer::callAfterDelay (30000, [this] { if (tray != nullptr && content != nullptr && ! content->wantsBackground()) quit(); });
+        }
         if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)
             content->importSetupFile (f);
         if (commandLine.contains ("--splash-test"))
@@ -80,6 +89,7 @@ public:
     void shutdown() override
     {
         midiWatch.stopTimer();
+        tray.reset();
         overlay.reset();
         bootSound.reset();
         splash.reset();
@@ -96,6 +106,7 @@ public:
 
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
+        if (commandLine.contains (Background::argument)) return;                  // laeuft schon, Fenster in Ruhe lassen
         bringBack();
         if (auto f = setupFileFrom (commandLine); f.existsAsFile() && content != nullptr)
             content->importSetupFile (f);
@@ -118,7 +129,7 @@ private:
     class MainWindow : public juce::DocumentWindow, private juce::Timer
     {
     public:
-        MainWindow (juce::Component* content)
+        MainWindow (juce::Component* content, bool show)
             : DocumentWindow ("OstlerTekkers FL Tool", Theme::bg, DocumentWindow::allButtons),
               main (content), host (*content)
         {
@@ -127,7 +138,7 @@ private:
             setResizable (true, false);
             setResizeLimits (900, 600, 8000, 5000);         // die Oberflaeche skaliert mit, siehe ScaledHost
             setBounds (ScaledHost::initialBounds());
-            setVisible (true);
+            setVisible (show);
             startTimer (1000);                              // passt sich an Bildschirmwechsel / neue Aufloesung an
         }
         ~MainWindow() override { stopTimer(); clearContentComponent(); }
@@ -147,7 +158,8 @@ private:
             if (nb != getBounds()) setBounds (nb);
         }
         void timerCallback() override { fitToScreen(); }
-        void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+        std::function<void()> onClose;
+        void closeButtonPressed() override { if (onClose) onClose(); else juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
         // Vollbild-Kuerzel auch, wenn gerade nichts im Fenster den Fokus hat
         bool keyPressed (const juce::KeyPress& k) override
         {
@@ -161,7 +173,30 @@ private:
         juce::Point<int> lastMin;
     };
 
-    void showSettings()
+    // Fenster zu, Symbol in der Menueleiste / im Infobereich. Zurueck ueber das Symbol oder durch normales Oeffnen.
+    void goToBackground()
+    {
+        if (window == nullptr || content == nullptr) return;
+        content->goToBackground();
+        if (window->isFullScreen())                       // Mac: Vollbild erst verlassen, sonst bleibt ein schwarzer Bildschirm stehen
+        {
+            window->setFullScreen (false);
+           #if JUCE_MAC
+            juce::Timer::callAfterDelay (1200, [this] { if (window != nullptr && tray == nullptr && ! window->isFullScreen()) goToBackground(); });
+            return;
+           #endif
+        }
+        window->setVisible (false);
+        if (tray == nullptr)
+            tray = std::make_unique<Background::Tray> (juce::ImageCache::getFromMemory (BinaryData::trayicon_png, BinaryData::trayicon_pngSize),
+                                                       [this] { bringBack(); }, [this] { quit(); });
+       #if JUCE_MAC
+        juce::Process::setDockIconVisible (false);
+       #endif
+        juce::Logger::writeToLog ("Hintergrund: Fenster zu, laeuft weiter");
+    }
+
+    void showSettings (bool show)
     {
         settings->save();
         content = new MainComponent (*settings,
@@ -169,7 +204,13 @@ private:
                                      [this] { showSplash (false); },
                                      [this] { if (overlay) overlay->settingsChanged(); },
                                      [this] { previewOverlay(); });
-        window = std::make_unique<MainWindow> (content);
+        content->onBringBack = [this] { bringBack(); };
+        window = std::make_unique<MainWindow> (content, show);
+        window->onClose = [this]
+        {
+            if (content != nullptr && content->wantsBackground() && Background::enabled()) goToBackground();
+            else systemRequestedQuit();
+        };
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
         charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; },
                                                  [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
@@ -181,6 +222,15 @@ private:
         // seine Einstellungen beim Beenden - darum kurz warten)
         juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) setupFLMidi ("FL beendet"); });
         if (window == nullptr) return;
+        if (tray != nullptr)
+        {
+            tray.reset();
+           #if JUCE_MAC
+            juce::Process::setDockIconVisible (true);
+           #endif
+            juce::Process::makeForegroundProcess();
+            juce::Logger::writeToLog ("Hintergrund: Fenster wieder da");
+        }
         window->setMinimised (false);
         window->setVisible (true);
         window->toFront (true);
@@ -323,6 +373,7 @@ private:
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<AppSettings> settings;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<Background::Tray> tray;               // nur solange das Fenster zu ist
     std::unique_ptr<Charm::Window> charm;                 // nach window: wird zuerst abgebaut
     struct Auditor : juce::Timer
     {

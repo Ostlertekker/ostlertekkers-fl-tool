@@ -29,4 +29,9 @@ namespace Platform
     juce::StringArray regSubKeys (const juce::String& path);
     bool regRead (const juce::String& path, const juce::String& name, juce::String& value, juce::uint32& type);
     bool regWrite (const juce::String& path, const juce::String& name, const juce::String& value, juce::uint32 type);
+    bool regDelete (const juce::String& path, const juce::String& name);
+
+    // Mac: die laufende App wurde im Finder/Dock noch einmal geoeffnet (Fenster war zu). Windows/Linux: nichts, dort meldet
+    // sich der zweite Start selbst.
+    void onReopen (std::function<void()> callback);
 }

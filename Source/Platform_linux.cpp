@@ -10,4 +10,6 @@ namespace Platform
     juce::StringArray regSubKeys (const juce::String&) { return {}; }
     bool regRead (const juce::String&, const juce::String&, juce::String&, juce::uint32&) { return false; }
     bool regWrite (const juce::String&, const juce::String&, const juce::String&, juce::uint32) { return false; }
+    bool regDelete (const juce::String&, const juce::String&) { return false; }
+    void onReopen (std::function<void()>) {}
 }

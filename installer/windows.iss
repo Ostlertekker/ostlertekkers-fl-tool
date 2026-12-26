@@ -1,7 +1,7 @@
 ﻿; Windows-Installer fuer OstlerTekkers FL Tool (Inno Setup 6, Datei ist UTF-8 mit BOM)
 #define AppName "OstlerTekkers FL Tool"
 #ifndef AppVersion
-  #define AppVersion "2.0.74"
+  #define AppVersion "2.0.75"
 #endif
 #define AppExe "OstlerTekkers FL Tool.exe"
 
@@ -97,6 +97,9 @@ Root: HKA; Subkey: "Software\Classes\.otfl"; ValueType: string; ValueName: ""; V
 Root: HKA; Subkey: "Software\Classes\OstlerTekkers.Setup"; ValueType: string; ValueName: ""; ValueData: "OSTLERTEKKER Setup"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\OstlerTekkers.Setup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
 Root: HKA; Subkey: "Software\Classes\OstlerTekkers.Setup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --import-setup ""%1"""
+
+; "Im Hintergrund laufen" traegt das FL Tool nur auf Wunsch selbst ein - beim Deinstallieren wieder entfernen
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

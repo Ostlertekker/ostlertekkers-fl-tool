@@ -155,4 +155,15 @@ namespace Platform
         RegCloseKey (k);
         return res == ERROR_SUCCESS;
     }
+
+    bool regDelete (const juce::String& path, const juce::String& name)
+    {
+        HKEY k = nullptr;
+        if (RegOpenKeyExW (HKEY_CURRENT_USER, path.toWideCharPointer(), 0, KEY_WRITE, &k) != ERROR_SUCCESS) return false;
+        const LONG res = RegDeleteValueW (k, name.toWideCharPointer());
+        RegCloseKey (k);
+        return res == ERROR_SUCCESS;
+    }
+
+    void onReopen (std::function<void()>) {}
 }
