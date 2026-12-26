@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.79 – APC Mini MK2 mit eigenem Menüpunkt, NovaStage aufgeräumt
+
+- **APC Mini MK2** steht jetzt direkt in der linken Leiste: Skript „Link Pads“ installieren und Bildschirmschoner einstellen.
+- **Performance Monitor** öffnet sich immer im FL Tool, nicht mehr auf einem zweiten Bildschirm oder 7-Zoll-Display.
+- Die Skripte „OnePattern“ und „Akai Fire“ sind nicht mehr dabei. Schon installierte bleiben in FL unverändert.
+- Credits: neuer Link zu AKSSIR.
+
 ## 2.0.78 – Abriss: die Lichtshow, die deinen Track mitspielt
 
 - **Neu: Abriss.** Jedes Sample schlägt genau an seiner Taste ein, die Kick als fette Welle über das ganze Gerät. Treffen sich

@@ -846,12 +846,12 @@ public:
           overlay (s, std::move (overlayChanged), std::move (overlayPreview)),
           look (s), nano (s), nova (s, midiPorts, licenses), updates (s, updater, [this] { updateNow(); })
     {
-        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "Über FL", "KORG Custom Lab", "NovaStage", "Kick Builder", "Updates" };
-        pages = { &start, &splash, &look, &nano, &overlay, &korgLab, &nova, &kickHost, &updates };
+        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "APC Mini MK2", "Über FL", "KORG Custom Lab", "NovaStage", "Kick Builder", "Updates" };
+        pages = { &start, &splash, &look, &nano, &nova.apcPage, &overlay, &korgLab, &nova, &kickHost, &updates };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
-                                          Theme::Symbol::sliders, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::sliders, Theme::Symbol::kick, Theme::Symbol::update };
-        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff32ade6, 0xffff6b00, 0xff00d8ff, 0xffff375f, 0xff8e8e93 };
-        for (int i = 0; i < 9; ++i)
+                                          Theme::Symbol::sliders, Theme::Symbol::pads, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::sliders, Theme::Symbol::kick, Theme::Symbol::update };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff5e5ce6, 0xff32ade6, 0xffff6b00, 0xff00d8ff, 0xffff375f, 0xff8e8e93 };
+        for (int i = 0; i < (int) pages.size(); ++i)
         {
             auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
             b->onClick = [this, i] { show (i); };
@@ -867,7 +867,7 @@ public:
         kick.onStateChanged = [this]
         {
             const bool bought = licenses.unlocked ("kickbuilder");          // ein Schluessel fuer beide Bereiche
-            for (int p : { kickPage, novaPage }) nav[p]->setTag (bought ? juce::String() : juce::String ("PAID"));
+            for (int p : { kickPage, novaPage, apcPage }) nav[p]->setTag (bought ? juce::String() : juce::String ("PAID"));
         };
         kick.onStateChanged();
         kickHost.onLayoutChanged = [this] { if (currentPage == kickPage) { resized(); repaint(); } };
@@ -957,8 +957,8 @@ public:
             nav[i]->repaint();
         }
         if (index == 0) start.refresh();
-        if (index == 4) overlay.refresh();
-        if (index == novaPage) nova.refresh();
+        if (index == overlayPage) overlay.refresh();
+        if (index == novaPage || index == apcPage) nova.refresh();
         if (index == updatesPage) updates.refresh();
         if (index == kickPage) kickHost.refresh();
         currentPage = index;
@@ -1252,7 +1252,7 @@ private:
         }
     };
     MenuButton menuBtn;
-    static constexpr int korgPage = 5, novaPage = 6, kickPage = 7, updatesPage = 8;
+    static constexpr int apcPage = 4, overlayPage = 5, korgPage = 6, novaPage = 7, kickPage = 8, updatesPage = 9;
     AppSettings& settings;
     Updater updater;
     bool installWhenReady = false;

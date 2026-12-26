@@ -20,7 +20,7 @@ namespace Theme
 
     // Kleine Symbole fuer die Seitenleiste (wie in den macOS-Systemeinstellungen):
     // weisses Zeichen auf farbigem, abgerundetem Quadrat
-    enum class Symbol { home, display, palette, sliders, layers, update, kick, chip };
+    enum class Symbol { home, display, palette, sliders, layers, update, kick, chip, pads };
 
     inline void drawSymbol (juce::Graphics& g, Symbol s, juce::Rectangle<float> r, juce::Colour tile)
     {
@@ -78,6 +78,9 @@ namespace Theme
             case Symbol::kick:                              // Bassdrum von vorn
                 g.drawEllipse (c.reduced (u * 0.04f), u * 0.11f);
                 g.fillEllipse (c.reduced (u * 0.3f));
+                break;
+            case Symbol::pads:                              // 3 x 3 Pads
+                for (int i = 0; i < 9; ++i) g.fillRoundedRectangle (juce::Rectangle<float> (u * 0.22f, u * 0.22f).withPosition (c.getX() + u * (0.09f + 0.3f * (float) (i % 3)), c.getY() + u * (0.09f + 0.3f * (float) (i / 3))), u * 0.05f);
                 break;
             case Symbol::chip:                              // Chip mit Beinchen (Firmware)
                 g.drawRoundedRectangle (c.reduced (u * 0.2f), u * 0.08f, u * 0.1f);

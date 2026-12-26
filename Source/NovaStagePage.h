@@ -23,15 +23,9 @@ namespace NovaStage
     inline const char* portName = "Nova Stage Runtime";
 
     struct Script { const char* folder; const char* title; const char* hint; };
-    inline const std::vector<Script>& scripts()
-    {
-        static const std::vector<Script> v {
-            { "Nova Stage Runtime", "Runtime", "Meldet Melo, BPM und Playlist an NovaStage. Läuft auch ohne Controller." },
-            { "Akai FL Studio Fire", "Akai Fire", "Ersetzt das Fire-Skript in FL. Dein bisheriges wird vorher gesichert." },
-            { "Apc Mini Mk2 OnePattern Mode", "APC Mini MK2 – OnePattern", "Pads, Szenen und Prüfmodus für die APC Mini MK2." },
-            { "APC Mini MK2 Link Pads", "APC Mini MK2 – Link Pads", "Pads frei mit FL verknüpfen (Link to controller)." } };
-        return v;
-    }
+    static const Script runtimeScript { "Nova Stage Runtime", "Runtime", "Meldet Melo, BPM und Playlist an NovaStage. Läuft auch ohne Controller." };
+    static const Script linkPadsScript { "APC Mini MK2 Link Pads", "Link Pads", "Pads frei mit FL verknüpfen (Link to controller)." };
+    static const char* const akssirLink = "https://beacons.ai/akssir?utm_source=ig&utm_medium=social&utm_content=link_in_bio";
 
     enum class State { missing, outdated, current };
 
@@ -83,22 +77,52 @@ namespace NovaStage
         return juce::Result::ok();
     }
 
+    inline juce::File hardwareDir() { return FLMidiSetup::flUserDataFolder().getChildFile ("FL Studio/Settings/Hardware"); }
+
+    // Eine Zeile "Skript installieren": Zustand, Rueckfrage, Sicherung
+   #if OTFL_NOVASTAGE
+    class ScriptRow
+    {
+    public:
+        ScriptRow (Ui::Card& card, const Script& x, AppSettings& s, std::function<void (const juce::String&)> sayText) : script (x), settings (s), say (std::move (sayText))
+        {
+            button.setSize (150, 28); card.add (de (x.title), de (x.hint), &button, 150);
+            button.onClick = [this] { ask(); }; refresh();
+        }
+        void refresh()
+        {
+            const auto st = stateOf (zip, script.folder, hardwareDir());
+            button.setButtonText (st == State::current ? de ("Installiert") : st == State::outdated ? de ("Ersetzen …") : de ("Installieren")); button.setEnabled (st != State::current);
+        }
+        juce::TextButton button;
+    private:
+        void ask()
+        {
+            if (stateOf (zip, script.folder, hardwareDir()) != State::outdated) { run(); return; }
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, de ("Skript ersetzen"),
+                de ("In FL liegt schon ein anderes Skript in diesem Ordner. Es wird gesichert und dann ersetzt."), de ("Ersetzen"), de ("Abbrechen"), nullptr,
+                juce::ModalCallbackFunction::create ([this, safe = juce::Component::SafePointer<juce::TextButton> (&button)] (int ok) { if (ok != 0 && safe != nullptr) run(); }));
+        }
+        void run()
+        {
+            auto r = install (zip, script.folder, hardwareDir(), settings.file->getFile().getSiblingFile ("Sicherungen").getChildFile ("FL-Skripte"));
+            say (r.wasOk() ? de ("Installiert. In FL unter Options → MIDI Settings beim Gerät als „Controller type“ wählen.") : r.getErrorMessage()); refresh();
+        }
+        Script script; AppSettings& settings; std::function<void (const juce::String&)> say;
+        juce::MemoryInputStream data { NovaData::skripte_zip, (size_t) NovaData::skripte_zipSize, false };
+        juce::ZipFile zip { data };
+    };
+   #endif
+
     class SetupPage : public Ui::Page
     {
     public:
         explicit SetupPage (AppSettings& s, MidiPorts::Manager& m)
-            : Ui::Page (OTFL_NOVASTAGE ? de ("Einrichten") : juce::String ("NovaStage"), de ("Live spielen mit einem Pattern: Skripte für FL Studio und der passende MIDI-Port.")), settings (s), ports (m)
+            : Ui::Page (OTFL_NOVASTAGE ? de ("Einrichten") : juce::String ("NovaStage"), de ("Live spielen mit einem Pattern: das Skript für FL Studio und der passende MIDI-Port.")), settings (s), ports (m)
         {
            #if OTFL_NOVASTAGE
-            zipData = std::make_unique<juce::MemoryInputStream> (NovaData::skripte_zip, (size_t) NovaData::skripte_zipSize, false);
-            zip = std::make_unique<juce::ZipFile> (*zipData);
-            auto& sc = form.section (de ("Skripte für FL Studio"), de ("Nur installieren, was du benutzt. Danach in FL unter MIDI Settings auswählen."));
-            for (auto& x : scripts())
-            {
-                auto* b = installBtns.add (new juce::TextButton());
-                rows.add (sc.add (de (x.title), de (x.hint), b, 150));
-                b->onClick = [this, x] { installScript (x.folder); };
-            }
+            auto& sc = form.section (de ("Skript für FL Studio"), de ("Danach in FL unter MIDI Settings auswählen."));
+            runtime = std::make_unique<ScriptRow> (sc, runtimeScript, settings, [this] (const juce::String& t) { say (t); });
            #endif
             auto& mp = form.section (de ("MIDI-Ports"), de ("Ein Kabel im Rechner: Was ein Programm an den Port schickt, kommt am gleichnamigen Eingang an."));
             addHolder.addAndMakeVisible (nameEdit); addHolder.addAndMakeVisible (addBtn);
@@ -117,8 +141,8 @@ namespace NovaStage
             toolsRow = mp.add (de ("Windows MIDI Services"), de ("Windows 11 kann solche Ports selbst. Dafür fehlen noch Microsofts MIDI-Werkzeuge."), &midiToolsBtn, 170);
            #endif
             auto& cr = form.section ("Credits");
-            siteBtn.setButtonText (de ("Website öffnen"));
-            siteBtn.onClick = [] { juce::URL ("https://nova-stage.de/index.html").launchInDefaultBrowser(); };
+            siteBtn.setButtonText (de ("Zu AKSSIR"));
+            siteBtn.onClick = [] { juce::URL (akssirLink).launchInDefaultBrowser(); };
             cr.add ("NovaStage", de ("Idee, Skripte und Programm von AKSSIR. Mit Erlaubnis im FL Tool."), &siteBtn, 150);
             form.addFooter (&status, 40);
             Ui::caption (status, 12.0f);
@@ -128,16 +152,11 @@ namespace NovaStage
         }
         ~SetupPage() override { ports.onChange = nullptr; ports.onTick = nullptr; }
 
-        static juce::File hardwareDir() { return FLMidiSetup::flUserDataFolder().getChildFile ("FL Studio/Settings/Hardware"); }
-
         void refresh()
         {
-            for (int i = 0; i < installBtns.size(); ++i)
-            {
-                auto st = stateOf (*zip, scripts()[(size_t) i].folder, hardwareDir());
-                installBtns[i]->setButtonText (st == State::current ? de ("Installiert") : st == State::outdated ? de ("Ersetzen …") : de ("Installieren"));
-                installBtns[i]->setEnabled (st != State::current);
-            }
+           #if OTFL_NOVASTAGE
+            runtime->refresh();
+           #endif
            #if JUCE_WINDOWS
             toolsRow->setVisible (! ports.system().available());
             addBtn.setEnabled (ports.system().available());
@@ -151,24 +170,6 @@ namespace NovaStage
             juce::String err;
             if (ports.add (nameEdit.getText(), err)) say (de ("Port angelegt. In FL unter Options → MIDI Settings einschalten (vorher ggf. „Rescan“)."));
             else say (err);
-        }
-        void installScript (const juce::String& folder)
-        {
-            if (stateOf (*zip, folder, hardwareDir()) == State::outdated)
-            {
-                juce::Component::SafePointer<SetupPage> safe (this);
-                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, de ("Skript ersetzen"),
-                    de ("In FL liegt schon ein anderes Skript in diesem Ordner. Es wird gesichert und dann ersetzt."), de ("Ersetzen"), de ("Abbrechen"), nullptr,
-                    juce::ModalCallbackFunction::create ([safe, folder] (int ok) { if (ok != 0 && safe != nullptr) safe->doInstall (folder); }));
-                return;
-            }
-            doInstall (folder);
-        }
-        void doInstall (const juce::String& folder)
-        {
-            auto r = install (*zip, folder, hardwareDir(), settings.file->getFile().getSiblingFile ("Sicherungen").getChildFile ("FL-Skripte"));
-            say (r.wasOk() ? de ("Installiert. In FL unter Options → MIDI Settings beim Gerät als „Controller type“ wählen.") : r.getErrorMessage());
-            refresh();
         }
         void say (const juce::String& t) { status.setText (t, juce::dontSendNotification); }
         juce::String statusText() const { return status.getText(); }
@@ -227,10 +228,9 @@ namespace NovaStage
 
         AppSettings& settings;
         MidiPorts::Manager& ports;
-        std::unique_ptr<juce::MemoryInputStream> zipData;
-        std::unique_ptr<juce::ZipFile> zip;
-        juce::OwnedArray<juce::TextButton> installBtns;
-        juce::Array<Ui::Row*> rows;
+       #if OTFL_NOVASTAGE
+        std::unique_ptr<ScriptRow> runtime;
+       #endif
         Holder addHolder;
         juce::TextEditor nameEdit;
         juce::TextButton addBtn, midiToolsBtn, siteBtn;
@@ -246,14 +246,13 @@ namespace NovaStage
     class LockPage : public Ui::Page
     {
     public:
-        explicit LockPage (License::Manager& m)
-            : Ui::Page ("NovaStage", de ("Live spielen mit einem Pattern: Melos, Restzeit und Playlist immer im Blick.")), manager (m)
+        LockPage (License::Manager& m, const juce::String& name, const juce::String& text) : Ui::Page (name, text), manager (m)
         {
             auto& c = form.section (de ("Freischalten"), de ("Gleiche Lizenz wie beim Kick Builder: Ein Schlüssel schaltet beides frei."));
             c.addCustom (&benefits, 142);
             keyRow = c.add (de ("Lizenzschlüssel"), de ("Du hast schon einen Schlüssel? Hier eingeben."), &activateBtn, 170);
             c.add (de ("Lizenz kaufen"), de ("Im BWK-Discord bei OSTLERTEKKER."), &buyBtn, 170);
-            loginRow = c.add (de ("Kick Builder schon gekauft?"), de ("Mit deinem Konto anmelden, dann ist NovaStage sofort frei."), &loginBtn, 170);
+            loginRow = c.add (de ("Kick Builder schon gekauft?"), de ("Mit deinem Konto anmelden, dann ist alles sofort frei."), &loginBtn, 170);
             activateBtn.setButtonText (de ("Lizenz aktivieren")); activateBtn.getProperties().set ("hot", true);
             activateBtn.onClick = [this] { KickUi::activate (this, manager); };
             buyBtn.setButtonText (de ("Zum BWK-Discord"));
@@ -270,7 +269,7 @@ namespace NovaStage
                         : manager.proof().reason == "expired" ? de ("Der Offline-Nachweis ist abgelaufen – bitte einmal online prüfen.")
                         : de ("Für dieses Konto ist noch keine Lizenz aktiv."))
                      : (manager.lastProblem == "device_replaced" || manager.lastProblem == "device_mismatch") ? License::message (manager.lastProblem)
-                     : de ("Mit deinem Konto anmelden, dann ist NovaStage sofort frei."));
+                     : de ("Mit deinem Konto anmelden, dann ist alles sofort frei."));
             loginBtn.setButtonText (in ? de ("Erneut prüfen") : de ("Anmelden"));
             loginBtn.setEnabled (! manager.busy);
             keyRow->setVisible (License::configured());
@@ -283,20 +282,58 @@ namespace NovaStage
         Ui::Row *keyRow = nullptr, *loginRow = nullptr;
     };
 
+    // Eigener Punkt im Menue: APC Mini MK2 (Skript + Bildschirmschoner). Wird vom Host gefuellt, sobald die Lizenz da ist
+    class ApcPage : public juce::Component
+    {
+    public:
+        explicit ApcPage (License::Manager& m) : lock (m, "APC Mini MK2", de ("Skript für FL Studio und Bildschirmschoner auf den Pads.")) { addAndMakeVisible (lock); }
+        void resized() override
+        {
+            lock.setBounds (getLocalBounds());
+           #if OTFL_NOVASTAGE
+            if (view != nullptr) view->setBounds (getLocalBounds());
+           #endif
+        }
+        LockPage lock;
+       #if OTFL_NOVASTAGE
+        void open (Nova::ApcSaver& saver, AppSettings& settings)
+        {
+            view = std::make_unique<Nova::ApcView> (saver, [this, &settings] (Ui::Form& form)
+            {
+                auto& c = form.section (de ("Skript für FL Studio"), de ("Danach in FL unter MIDI Settings beim APC auswählen."));
+                script = std::make_unique<ScriptRow> (c, linkPadsScript, settings, [this] (const juce::String& t) { status.setText (t, juce::dontSendNotification); });
+                Ui::caption (status, 12.0f); form.addFooter (&status, 40);
+            });
+            addAndMakeVisible (*view); lock.setVisible (false); resized();
+        }
+        void close() { view.reset(); script.reset(); lock.setVisible (true); lock.refresh(); }
+        void refresh() { if (script != nullptr) script->refresh(); else lock.refresh(); }
+        juce::Label status; std::unique_ptr<ScriptRow> script; std::unique_ptr<Nova::ApcView> view;
+       #else
+        void refresh() { lock.refresh(); }
+       #endif
+    };
+
     // Die ganze Seite. Ohne Lizenz: Freischalt-Seite. Mit Lizenz und privatem Teil: NovaStage direkt hier drin (wie der Kick Builder),
     // sonst nur die Einrichtung. Vor dem Freischalten wird nichts von NovaStage gestartet, auch keine MIDI-Ports.
     class Host : public juce::Component, private juce::ChangeListener
     {
     public:
-        Host (AppSettings& s, MidiPorts::Manager& m, License::Manager& l) : licenses (l), lock (l), setup (s, m), settings (s), ports (m)
+        Host (AppSettings& s, MidiPorts::Manager& m, License::Manager& l) : licenses (l), apcPage (l), lock (l, "NovaStage", de ("Live spielen mit einem Pattern: Melos, Restzeit und Playlist immer im Blick.")), setup (s, m), settings (s), ports (m)
         {
             addAndMakeVisible (lock);
             licenses.addChangeListener (this);
             update();
         }
-        ~Host() override { licenses.removeChangeListener (this); }
+        ~Host() override
+        {
+            licenses.removeChangeListener (this);
+           #if OTFL_NOVASTAGE
+            apcPage.close();                                                // vor dem Schoner, den sie anzeigt
+           #endif
+        }
 
-        void refresh() { update(); setup.refresh(); }
+        void refresh() { update(); setup.refresh(); apcPage.refresh(); }
         void resized() override
         {
             lock.setBounds (getLocalBounds());
@@ -310,7 +347,7 @@ namespace NovaStage
         void releaseMidi()                                                  // FL startet gleich: APC freigeben
         {
            #if OTFL_NOVASTAGE
-            if (suite != nullptr) suite->apc.holdOff();
+            if (saver != nullptr) saver->holdOff();
            #endif
         }
         void goHome()
@@ -321,6 +358,7 @@ namespace NovaStage
         }
        #if OTFL_NOVASTAGE
         Nova::Suite* suiteForTests() { return suite.get(); }
+        Nova::ApcSaver& saverForTests() { return *saver; }
        #endif
         bool fullPage() const { return open && OTFL_NOVASTAGE != 0; }       // linkes Menue weg wie beim Kick Builder
         std::function<void()> onWantVisible, onLayoutChanged;
@@ -338,13 +376,14 @@ namespace NovaStage
                 suite = std::make_unique<Nova::Suite> (setup);
                 suite->onWantVisible = [this] { if (onWantVisible) onWantVisible(); };
                 addAndMakeVisible (*suite);
+                saver = std::make_unique<Nova::ApcSaver>(); apcPage.open (*saver, settings);
             }
-            if (! on) suite.reset();
+            if (! on && suite != nullptr) { suite.reset(); apcPage.close(); saver.reset(); }
            #else
             if (on) addAndMakeVisible (setup); else removeChildComponent (&setup);
            #endif
             lock.setVisible (! on);
-            if (! on) lock.refresh();
+            if (! on) { lock.refresh(); apcPage.lock.refresh(); }
             if (! changed) return;
             resized();
             if (onLayoutChanged) onLayoutChanged();
@@ -353,6 +392,7 @@ namespace NovaStage
         License::Manager& licenses;
         bool open = false, restored = false;
     public:
+        ApcPage apcPage;                                                    // eigener Menuepunkt, haengt nicht in dieser Seite
         LockPage lock;
         SetupPage setup;
     private:
@@ -360,6 +400,7 @@ namespace NovaStage
         MidiPorts::Manager& ports;
        #if OTFL_NOVASTAGE
         std::unique_ptr<Nova::Suite> suite;
+        std::unique_ptr<Nova::ApcSaver> saver;
        #endif
     };
 }
