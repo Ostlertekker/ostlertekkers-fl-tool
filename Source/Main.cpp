@@ -51,7 +51,8 @@ public:
         LocalServer::get().start();                       // fuer YouTube & Co. im Startscreen / Overlay / FL
         const bool hidden = commandLine.contains (Background::argument);
         showSettings (! hidden);                          // immer zuerst die Einstellungen (ausser beim Start mit dem Rechner)
-        Platform::onReopen ([this] { bringBack(); });
+        // erst wenn die App ganz gestartet ist, vorher traegt macOS noch seine eigenen Handler ein
+        juce::Timer::callAfterDelay (1000, [this] { Platform::onReopen ([this] { if (tray != nullptr) bringBack(); }); });
         if (hidden)
         {
             goToBackground();
