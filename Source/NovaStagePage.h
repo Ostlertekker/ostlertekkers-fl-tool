@@ -23,7 +23,7 @@ namespace NovaStage
     inline const char* portName = "Nova Stage Runtime";
 
     struct Script { const char* folder; const char* title; const char* hint; };
-    static const Script runtimeScript { "Nova Stage Runtime", "Runtime", "Meldet Melo, BPM und Playlist an NovaStage. Läuft auch ohne Controller." };
+    static const Script runtimeScript { "Nova Stage Runtime", "Runtime", "Läuft in FL mit und meldet Melo, BPM und Restzeit an NovaStage. Geht auch ohne Controller." };
     static const Script linkPadsScript { "APC Mini MK2 Link Pads", "Link Pads", "Pads frei mit FL verknüpfen (Link to controller)." };
     static const char* const akssirLink = "https://beacons.ai/akssir?utm_source=ig&utm_medium=social&utm_content=link_in_bio";
 
@@ -94,6 +94,7 @@ namespace NovaStage
             const auto st = stateOf (zip, script.folder, hardwareDir());
             button.setButtonText (st == State::current ? de ("Installiert") : st == State::outdated ? de ("Ersetzen …") : de ("Installieren")); button.setEnabled (st != State::current);
         }
+        State state() { return stateOf (zip, script.folder, hardwareDir()); }
         juce::TextButton button;
     private:
         void ask()
@@ -121,6 +122,19 @@ namespace NovaStage
             : Ui::Page (OTFL_NOVASTAGE ? de ("Einrichten") : juce::String ("NovaStage"), de ("Live spielen mit einem Pattern: das Skript für FL Studio und der passende MIDI-Port.")), settings (s), ports (m)
         {
            #if OTFL_NOVASTAGE
+            auto& dc = form.section ("Detect", de ("Prüft live, ob FL mit NovaStage verbunden ist und welche Melos erkannt werden."));
+            detectBtn.onClick = [this] { setDetect (! detect.isOn()); };
+            dc.add (de ("Verbindung und Melos prüfen"), {}, &detectBtn, 150);
+            detectRow = dc.add (de ("Ergebnis"), {}, &detect, 0);
+            detect.scriptState = [this] { const auto st = runtime->state(); return st == State::current ? Nova::Detect::Script::current : st == State::outdated ? Nova::Detect::Script::old : Nova::Detect::Script::missing; };
+            detect.portThere = [this]
+            {
+                if (auto* p = ports.find (portName); p != nullptr && p->active()) return true;
+                for (auto& d : juce::MidiInput::getAvailableDevices()) if (d.name.containsIgnoreCase (portName)) return true;
+                return false;
+            };
+            detect.onLayout = [this] { relayout(); };
+            detect.onHidden = [this] { setDetect (false); };
             auto& sc = form.section (de ("Skript für FL Studio"), de ("Danach in FL unter MIDI Settings auswählen."));
             runtime = std::make_unique<ScriptRow> (sc, runtimeScript, settings, [this] (const juce::String& t) { say (t); });
            #endif
@@ -155,7 +169,7 @@ namespace NovaStage
         void refresh()
         {
            #if OTFL_NOVASTAGE
-            runtime->refresh();
+            runtime->refresh(); setDetect (detect.isOn());
            #endif
            #if JUCE_WINDOWS
             toolsRow->setVisible (! ports.system().available());
@@ -165,6 +179,13 @@ namespace NovaStage
             portList.rebuild();
             relayout();
         }
+       #if OTFL_NOVASTAGE
+        void setDetect (bool on)
+        {
+            detect.setOn (on); detectBtn.setButtonText (on ? de ("Detect beenden") : de ("Detect starten")); detectRow->setVisible (on); relayout();
+        }
+        Nova::DetectView detect;
+       #endif
         void addPort()
         {
             juce::String err;
@@ -230,6 +251,7 @@ namespace NovaStage
         MidiPorts::Manager& ports;
        #if OTFL_NOVASTAGE
         std::unique_ptr<ScriptRow> runtime;
+        juce::TextButton detectBtn; Ui::Row* detectRow = nullptr;
        #endif
         Holder addHolder;
         juce::TextEditor nameEdit;

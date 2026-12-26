@@ -2,6 +2,12 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.81 – NovaStage: Detect
+
+- **Detect** im Fenster „Einrichten“: prüft live Skript, MIDI-Port, FL Studio und Verbindung und sagt bei jedem Punkt, was noch zu tun ist.
+- Zeigt alle Kanäle aus FL: welche als Melo erkannt sind (mit BPM und Länge), welche gerade laufen und welche nicht zählen.
+- Das Runtime-Skript ist dafür neu: im FL Tool auf „Ersetzen“ klicken und FL einmal neu starten.
+
 ## 2.0.80 – Eigene Lichtshow-Effekte und Live-Vorschau auf der nano
 
 - **Neuer Reiter „Eigene Effekte“:** Lichter mit der Maus auf das Gerät malen, Bild für Bild. Kopieren, verschieben, umkehren,
