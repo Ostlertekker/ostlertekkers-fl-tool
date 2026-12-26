@@ -86,7 +86,10 @@ for name in m.FX_NAMES:
     for w, off in (((13, 0), (27, 0), (27, 14), (41, 28)) if name in m.WIDE_FX else ((13, 0),)):
         masks = []
         for k in range(160):
-            lit = m.fx_mask(name, 0.013 + k * 0.137 + (k // 80) * 500, w, off)
+            t = 0.0137519 + k * 0.1371237 + (k // 80) * 500
+            lit = m.fx_mask(name, t, w, off)
+            # nie genau auf der Kante zwischen zwei Bildern messen: dort entscheidet die letzte Nachkommastelle des Rechners
+            assert lit == m.fx_mask(name, t - 1e-9, w, off) == m.fx_mask(name, t + 1e-9, w, off), (name, k)
             masks.append(sum(1 << i for i in range(30) if lit[i]))
         fx.append({"fx": name, "w": w, "off": off, "masks": masks})
 mixes = {kind: [m.fx_mix(kind, slot) for slot in range(120)] for kind in m.FX_MIXES}

@@ -1562,7 +1562,7 @@ struct NanoCenterTests : juce::UnitTest
             for (auto& c : *j["cases"].getArray())
             {
                 auto* f = Fx::find (c["fx"].toString()); int bad = 0;
-                for (int k = 0; k < c["masks"].size(); ++k) { ++checked; if (Fx::mask (*f, 0.013 + k * 0.137 + (k / 80) * 500, (int) c["w"], (int) c["off"]) != (Studio::Mask) (juce::int64) c["masks"][k]) ++bad; }
+                for (int k = 0; k < c["masks"].size(); ++k) { ++checked; if (Fx::mask (*f, 0.0137519 + k * 0.1371237 + (k / 80) * 500, (int) c["w"], (int) c["off"]) != (Studio::Mask) (juce::int64) c["masks"][k]) ++bad; }
                 wrong += bad; expect (bad == 0, c["fx"].toString() + " w" + c["w"].toString() + ": " + juce::String (bad) + " Bilder anders");
             }
             for (auto* kind : { "MIX", "MIXWIDE" }) for (int s = 0; s < 120; ++s) expectEquals (juce::String (Fx::mix (kind, s).code), j["mixes"][kind][s].toString());
