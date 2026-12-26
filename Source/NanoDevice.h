@@ -28,7 +28,7 @@ public:
                 pressTime[index] = clockSeconds;
                 if (view == View::studio)                    // Lichtstudio: LED an-/abwaehlen statt Taste bearbeiten
                 {
-                    if (index < 30 && onStudioClick) onStudioClick (index);
+                    if (index < 30 && onStudioClick) { painting = index; onStudioClick (index); }
                     return;
                 }
                 select (index);
@@ -36,6 +36,13 @@ public:
                 return;
             }
     }
+
+    void mouseDrag (const juce::MouseEvent& e) override      // Eigene Effekte: ueber mehrere Tasten malen
+    {
+        if (view != View::studio || painting < 0 || ! onStudioDrag) return;
+        for (auto& [index, area] : hitAreas) if (index < 30 && index != painting && area.contains (e.position)) { painting = index; onStudioDrag (index); return; }
+    }
+    void mouseUp (const juce::MouseEvent&) override { if (painting >= 0) { painting = -1; if (onStudioUp) onStudioUp(); } }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
@@ -51,6 +58,15 @@ public:
         externalMask = nullptr;
     }
     bool isStudio() const        { return view == View::studio; }
+    bool isStudioPlaying (const Nano::Studio::Scene* s) const { return view == View::studio && studioScene == s && studioAnimate && ! externalMask; }
+    int studioFrameNow() const                          // welches Bild des eigenen Effekts ist gerade zu sehen
+    {
+        if (studioScene == nullptr || studioScene->frames.empty()) return 0;
+        const auto step = (long long) std::floor ((clockSeconds - studioStart) * 150.0 / 60.0 / juce::jlimit (0.0625, 8.0, studioScene->rate) + 1e-9);
+        return Nano::Studio::seqIndex (step, (int) studioScene->frames.size(), studioScene->dir == "OUT" ? juce::String ("LR") : studioScene->dir);
+    }
+    std::function<void (int)> onStudioDrag;
+    std::function<void()> onStudioUp;
     // Sequencer: die Seite liefert das Bild selbst (eigene Uhr mit Start/Pause/Stop)
     void showExternal (std::function<Nano::Studio::Mask()> source)
     {
@@ -89,7 +105,7 @@ public:
         if (c == "GAMING") return "Lauflicht: Gaming (Regen, Sternschnuppen, Wellen, Snake, Auge)";
         if (c == "TEXT" || c == "BWK") return "Lauflicht: Laufschrift \"" + Nano::cleanText (settings.text) + "\"";
         if (c == "LICHT") return de ("Lauflicht: Lichtsäule");
-        if (c == "STUDIO") return de ("Lauflicht: Lichtstudio");
+        if (c == "STUDIO") return de ("Lichtshow: Eigener Effekt");
         if (c == "SEQ") return de ("Lauflicht: Sequencer");
         if (c == "AUDIO") return de ("Lauflicht: Audio-reaktiv");
         if (Nano::Fx::isMix (c)) return Nano::Fx::label (c) + (fxNow != nullptr ? ": " + de (fxNow->label) : juce::String());
@@ -583,7 +599,7 @@ public:
 
     Nano::Settings& settings;
     View view = View::chase;
-    int focusIndex = -1, selectedIndex = 0;
+    int focusIndex = -1, selectedIndex = 0, painting = -1;
     std::map<int, juce::Rectangle<float>> hitAreas;
     double pressTime[35] { -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10 };
     const Nano::Studio::Scene* studioScene = nullptr;

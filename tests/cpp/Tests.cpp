@@ -1580,6 +1580,21 @@ struct NanoCenterTests : juce::UnitTest
             write (s, s - 3600); expect (startedBefore (f, now - juce::RelativeTime::minutes (5), now), "FL lief schon vor dem Update"); write (s, s - 60); expect (! startedBefore (f, now - juce::RelativeTime::minutes (5), now), "danach gestartet"); write (s - 100, s - 3600); expect (! startedBefore (f, now, now), "FL laeuft nicht mehr"); f.deleteFile();
         }
 
+        beginTest ("Eigene Effekte: Vorlagen, Verschieben, Speichern");
+        {
+            for (auto* fx : { "RUN", "REVERSE", "ALL", "ALT", "CHASE", "HEART", "STROBE", "WAVE" }) for (auto* dir : { "LR", "RL", "PING", "OUT" }) for (double rate : { 0.25, 0.5 })
+            {
+                Studio::Scene a; a.fx = fx; a.dir = dir; a.rate = rate; auto b = Own::bake (a); int wrong = 0;
+                for (int k = 0; k < 400; ++k) { const double at = 0.013 + k * 0.0625; if (std::abs (std::remainder (at, b.rate)) > 0.02 && Studio::mask (a, at) != Studio::mask (b, at)) ++wrong; }
+                expectEquals (wrong, 0, juce::String (fx) + " " + dir);
+            }
+            for (int i = 0; i < 30; ++i) { Studio::Mask m = 1u << i; for (int k = 0; k < 40; ++k) m = Own::shift (m, 1, 0); expect (m == 1u << i, "40 x nach rechts = wieder am Anfang"); }
+            expect (Own::shift (Own::shift (0x155u, 1, 1), -1, -1) == 0x155u && Own::shift (Studio::allMask(), 1, -1) == Studio::allMask());
+            auto t = Own::fromText ("TEKK"); expect (t.frames.size() > 10 && t.frames[0] == 0u && t.frames[4] != 0u);
+            std::vector<Own::Effect> v { { "A|b", t }, { juce::String::fromUTF8 ("Größe"), Own::make ({ 1, 2, 3 }, 0.0625) } }; v[1].scene.dir = "PING";
+            auto w = Own::parse (Own::toText (v)); expect (w.size() == 2 && w[0].name == "Ab" && w[0].scene == t && w[1].name == juce::String::fromUTF8 ("Größe") && w[1].scene == v[1].scene);
+            expect (Own::parse ("quatsch\nx|1|LR|111\n|1|LR|").empty(), "kaputte Zeilen fliegen raus");
+        }
         beginTest ("Lichtstudio: Grundverhalten");
         {
             Studio::Scene sc; sc.fx = "RUN"; sc.dir = "LR"; sc.rate = 0.25;
@@ -1674,42 +1689,34 @@ struct NanoCenterTests : juce::UnitTest
                 page.setSize (1100, 1000);
                 for (int t = 0; t < 6; ++t) { page.showTab (t); expectEquals (page.currentTab(), t); }
                 page.showTab (NanoPage::tabStudio);
-                // LEDs an-/abwaehlen
-                app.nano.studio.leds = Studio::allMask();
-                page.studioLedClicked (3);
-                expect (! Studio::has (app.nano.studio.leds, 3), "Klick waehlt LED ab");
-                page.studioLedClicked (3);
-                expect (Studio::has (app.nano.studio.leds, 3), "Klick waehlt LED wieder aus");
-                // Gruppen
-                page.selectGroup (Studio::builtInGroups()[2].leds);
-                expectEquals ((int) app.nano.studio.leds, 255);
-                page.addGroup ("Kick-Spalte");
-                expect (page.userGroups().size() == 1 && page.userGroups()[0].leds == 255u);
-                page.removeGroup ("Kick-Spalte");
-                expect (page.userGroups().empty());
-                // eigenes Muster
-                app.nano.studio.fx = "CUSTOM"; app.nano.studio.frames.clear();
-                page.refreshStudio();
-                page.studioLedClicked (0);
-                expect (app.nano.studio.frames.size() == 1 && app.nano.studio.frames[0] == 1u, "erster Klick legt Bild 1 an");
-                page.addFrame (true);
-                expect (app.nano.studio.frames.size() == 2 && app.nano.studio.frames[1] == 1u, "Bild kopiert");
-                page.studioLedClicked (1);
-                expect (app.nano.studio.frames[1] == 3u);
-                page.deleteFrame();
-                expect (app.nano.studio.frames.size() == 1);
-                // Verwenden: schaltet das Lauflicht auf das Lichtstudio
-                page.setStudioUse (true, false);
-                expect (app.nano.chase == "STUDIO" && app.nano.chaseWhenStopped);
+                expect (page.ownEffects().empty() && page.ownSelected() == -1, "am Anfang nichts Eigenes");
+                { juce::File f ("/tmp/nano_own_leer.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (page.createComponentSnapshot (page.getLocalBounds()), o); }
+                auto& fr = app.nano.studio.frames;
+                page.paintLed (0, true); page.paintLed (1, false); page.ownChanged();
+                expect (page.ownEffects().size() == 1 && fr.size() == 1 && fr[0] == 3u, "erster Klick legt einen Effekt an, Ziehen malt weiter");
+                page.paintLed (0, true); page.paintLed (1, false); page.ownChanged(); expect (fr[0] == 0u, "Klick auf ein Licht radiert, Ziehen auch");
+                page.paintLed (0, true); page.ownChanged(); page.addFrame (true); expect (fr.size() == 2 && fr[1] == 1u && page.ownFrame() == 1, "Bild kopiert");
+                page.changeFrame ([] (Studio::Mask m) { return Own::shift (m, 1, 1); }); expect (fr[0] == 1u && fr[1] == 1u << 9, "nur dieses Bild verschoben");
+                page.addFrame (false); expect (fr.size() == 3 && fr[2] == 0u); page.deleteFrame(); expect (fr.size() == 2);
+                expect (page.ownEffects()[0].scene == app.nano.studio, "Sammlung und Einstellung gleich");
+                page.useOwn(); expect (app.nano.chase == "STUDIO"); page.renameOwn ("Kick | Wand"); expectEquals (page.ownEffects()[0].name, juce::String ("Kick  Wand"));
+                const auto mine = app.nano.studio;
+                for (int id : { 100, 103, 106, 107, 108 }) { page.newOwn (id); expect (fr.size() > 1 && fr.size() <= 64, "Vorlage " + juce::String (id)); }
+                for (int k = 0; k < (int) Fx::all().size(); k += 9) { page.newOwn (200 + k); expect (fr.size() > 1, "Vorlage aus der Show"); }
+                expect (page.ownEffects().size() > 8 && ! (app.nano.studio == mine)); page.selectOwn (0); expect (app.nano.studio == mine, "Wechsel holt den ersten zurueck");
+                { AppSettings again; NanoPage other (again); expect (other.ownEffects().size() == page.ownEffects().size() && other.ownSelected() == 0 && other.ownEffects()[0].scene == mine, "nach Neustart alles da"); }
+                while (page.ownEffects().size() > 2) { page.selectOwn ((int) page.ownEffects().size() - 1); page.deleteOwn(); }
+                page.newOwn (200 + 3); page.showTab (NanoPage::tabStudio); page.setSize (900, 1000);
                 { auto im = page.createComponentSnapshot (page.getLocalBounds()); juce::File f ("/tmp/nano_studio.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
                 // Presets ueber die Seite
                 auto pf = page.saveNewPreset ("Mein Setup");
                 expect (pf.existsAsFile() && page.presets().size() == 1);
-                app.nano.chase = "GAMING"; app.nano.studio.frames.clear();
+                const auto saved = app.nano.studio; app.nano.chase = "GAMING"; app.nano.studio.frames.clear();
                 expect (page.loadPreset (pf));
-                expect (app.nano.chase == "STUDIO" && app.nano.studio.frames.size() == 1, "Preset stellt alles wieder her");
+                expect (app.nano.chase == "STUDIO" && app.nano.studio == saved, "Preset stellt alles wieder her");
                 page.showTab (NanoPage::tabPresets);
                 { auto im = page.createComponentSnapshot (page.getLocalBounds()); juce::File f ("/tmp/nano_presets.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
+                page.showTab (NanoPage::tabStudio); while (! page.ownEffects().empty()) page.deleteOwn(); expect (app.nano.chase == "GAMING", "ohne eigenen Effekt laeuft wieder der normale");
                 page.showTab (NanoPage::tabOverview);
                 { auto im = page.createComponentSnapshot (page.getLocalBounds()); juce::File f ("/tmp/nano_overview.png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
             }

@@ -11,6 +11,7 @@
 #include "NanoSeqGrid.h"
 #include "NanoMidi.h"
 #include "NanoSamplesView.h"
+#include "NanoOwn.h"
 
 // nanoKONTROL2: Taste am Geraet anklicken, rechts daneben einstellen. Alles andere sind wenige,
 // klar benannte Optionen. Feinheiten liegen unter "Erweitert".
@@ -27,8 +28,10 @@ public:
         // --- echtes Geraet
         buildOverview();                       // Start ganz oben
         buildDiagnose();
-        auto& hw = form.section (de ("Echtes Gerät"));
-        liveRow = hw.add ("Live auf der nano zeigen", {}, &liveSwitch, 44);
+        liveTitle.setText (de ("Live auf der nano"), juce::dontSendNotification); liveTitle.setFont (juce::FontOptions (13.5f)); liveTitle.setColour (juce::Label::textColourId, Theme::chrome);
+        Ui::caption (liveInfo, 11.5f);
+        for (auto* l : { &liveTitle, &liveInfo }) { l->setJustificationType (juce::Justification::centredRight); l->setInterceptsMouseClicks (false, false); l->setBorderSize ({}); addAndMakeVisible (*l); }
+        addAndMakeVisible (liveSwitch); liveSwitch.setTooltip (de ("Zeigt auf der echten nano, was du hier auswählst oder malst"));
         liveSwitch.onClick = [this] { settings.nanoLive = liveSwitch.getToggleState(); settings.save(); updateLive(); };
         live.getLevels = [this] () -> const float*
         {
@@ -42,7 +45,7 @@ public:
             }
             return device.hardwareLevels();
         };
-        live.onStatusChange = [this] { liveRow->setDescription (live.statusText()); relayout(); };
+        live.onStatusChange = [this] { showLiveState(); previewOwn(); };
 
         // --- Taste
         auto& key = form.section ("Taste", de ("Tippe oben auf eine Taste, um sie einzustellen."));
@@ -82,7 +85,7 @@ public:
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
-        fillChase();
+        loadOwn(); fillChase();
         chaseHolder.addAndMakeVisible (chase); chaseHolder.addAndMakeVisible (chasePrev); chaseHolder.addAndMakeVisible (chaseNext);
         chasePrev.setButtonText (juce::String::fromUTF8 ("‹")); chaseNext.setButtonText (juce::String::fromUTF8 ("›"));
         chasePrev.onClick = [this] { stepChase (-1); }; chaseNext.onClick = [this] { stepChase (1); };
@@ -221,13 +224,12 @@ public:
                 de ("Zurücksetzen"), de ("Abbrechen"), nullptr, juce::ModalCallbackFunction::create ([safe] (int ok) { if (ok != 0 && safe != nullptr) safe->resetAll(); }));
         };
 
-        buildStudio();
+        buildOwn();
         buildSequencer();
         buildPresets();
         buildAudio();
         buildMidi();
         // Bereiche den Reitern zuordnen
-        cardTab[&hw] = tabMidi;
         cardTab[&key] = tabKeys; cardTab[&pat] = tabKeys; cardTab[&sync] = tabNone;
         cardTab[&show] = tabShow; cardTab[&adv] = tabMidi;
         addAndMakeVisible (tabs);
@@ -237,6 +239,8 @@ public:
         showTab (tabOverview);
     }
 
+    ~NanoPage() override { if (ownPreview) previewOnDevice ("END"); }
+
     void resetAll()
     {
         settings.nano = Nano::Settings(); Nano::Samples::store() = {};
@@ -244,10 +248,10 @@ public:
     }
 
     // ================================================================== Reiter
-    // Im Menue stehen nur vier Reiter: Start, Tasten, Licht, Hilfe. Lichtstudio, Sequencer, Presets, Audio, Profile und
+    // Im Menue stehen fuenf Reiter: Start, Tasten, Licht, Eigene Effekte (tabStudio), Hilfe. Sequencer, Presets, Audio, Profile und
     // MIDI-Monitor sind (auf Wunsch, 2.0.73) nicht mehr erreichbar - was damit schon eingestellt wurde, laeuft in FL weiter.
     enum { tabOverview, tabKeys, tabShow, tabStudio, tabSeq, tabPresets, tabAudio, tabMidi, tabMidiOld, tabNone = 99, tabSamples = tabKeys };
-    static constexpr int menuTabs[] = { tabOverview, tabKeys, tabShow, tabMidi };
+    static constexpr int menuTabs[] = { tabOverview, tabKeys, tabShow, tabStudio, tabMidi };
     void showTab (int t)
     {
         shownTab = t;
@@ -261,7 +265,7 @@ public:
         else device.showChase();
         if (t == tabOverview) refreshOverview();
         if (t == tabPresets) refreshPresetList();
-        if (t == tabStudio) refreshStudio();
+        if (t == tabStudio) refreshStudio(); previewOwn();
         if (t == tabSeq) refreshSeq();
         if (t == tabAudio) refreshAudio();
         if (t == tabMidi) refreshMidi();
@@ -308,7 +312,7 @@ public:
     static const std::vector<std::pair<const char*, const char*>>& showItems()
     {
         static const std::vector<std::pair<const char*, const char*>> v { { "", "Wie oben" }, { "GAMING", "Gaming (Regen, Snake, Auge …)" }, { "TEXT", "Laufschrift" },
-            { "LICHT", "Lichtsäule" }, { "OFF", "Aus" } };
+            { "LICHT", "Lichtsäule" }, { "STUDIO", "Eigener Effekt" }, { "OFF", "Aus" } };
         static const auto all = [] { auto a = v; std::vector<std::pair<const char*, const char*>> fx { { "MIX", "Mega-Mix (alle neuen)" }, { "MIXWIDE", "Mix über den Rand hinaus" } }; for (auto& i : Nano::Fx::all()) fx.push_back ({ i.code, i.label }); a.insert (a.end() - 1, fx.begin(), fx.end()); return a; }();
         return all;
     }
@@ -325,11 +329,11 @@ public:
     {
         auto c = settings.nano.chase.toUpperCase();
         chase.clear (juce::dontSendNotification);
+        if (! own.empty()) { chase.addSectionHeading (de ("Eigene Effekte")); for (size_t i = 0; i < own.size(); ++i) chase.addItem (own[i].name, idOwn + (int) i); }
         chase.addSectionHeading (de ("Abwechselnd"));
         chase.addItem (de ("Gaming (Regen, Snake, Auge …)"), 1); chase.addItem (Nano::Fx::label ("MIX"), idMix); chase.addItem (Nano::Fx::label ("MIXWIDE"), idMixWide);
         chase.addSectionHeading (de ("Klassiker"));
         chase.addItem (de ("Laufschrift"), 2); chase.addItem (de ("Lichtsäule"), 3);
-        if (c == "STUDIO") chase.addItem (de ("Mein Lichtstudio-Effekt"), 4);
         if (c == "SEQ") chase.addItem (de ("Mein Sequencer-Muster"), 6);
         if (c == "AUDIO") chase.addItem ("Audio-reaktiv", 7);
         chase.addItem (de ("Aus"), 5);
@@ -341,7 +345,9 @@ public:
     }
     Nano::Settings& nanoSettings() { return settings.nano; }
     NanoDevice& deviceForTests() { return device; }
-    static constexpr int idMix = 90, idMixWide = 91, idFx = 100;
+    static constexpr int idMix = 90, idMixWide = 91, idFx = 100, idOwn = 1000;
+    int chaseIdNow() const { return settings.nano.chase.equalsIgnoreCase ("STUDIO") ? idOwn + juce::jmax (0, ownIndex) : chaseId (settings.nano.chase); }
+    void fillChaseKeep() { const bool was = loading; loading = true; fillChase(); chase.setSelectedId (chaseIdNow(), juce::dontSendNotification); loading = was; updateFxRows(); }
     // Pfeile neben der Auswahl: einfach durchblaettern
     void stepChase (int by)
     {
@@ -356,7 +362,7 @@ public:
     }
     static juce::String chaseCode (int id)
     {
-        if (id == idMix) return "MIX"; if (id == idMixWide) return "MIXWIDE";
+        if (id >= idOwn) return "STUDIO"; if (id == idMix) return "MIX"; if (id == idMixWide) return "MIXWIDE";
         if (id >= idFx && id < idFx + (int) Nano::Fx::all().size()) return Nano::Fx::all()[(size_t) (id - idFx)].code;
         const char* codes[] = { "GAMING", "TEXT", "LICHT", "STUDIO", "", "SEQ", "AUDIO" }; return codes[juce::jlimit (0, 6, id - 1)];
     }
@@ -559,7 +565,7 @@ public:
         if (c == "GAMING") return "Gaming";
         if (c == "TEXT" || c == "BWK") return "Laufschrift \"" + Nano::cleanText (settings.nano.text) + "\"";
         if (c == "LICHT") return de ("Lichtsäule");
-        if (c == "STUDIO") return "Lichtstudio";
+        if (c == "STUDIO") return ownIndex >= 0 ? own[(size_t) ownIndex].name : de ("Eigener Effekt");
         if (c == "SEQ") return "Sequencer";
         if (c == "AUDIO") return "Audio-reaktiv";
         if (Nano::Fx::isCode (c)) return Nano::Fx::label (c);
@@ -582,276 +588,227 @@ public:
                + juce::String::fromUTF8 ("  ·  ") + rate + juce::String::fromUTF8 ("  ·  ") + dir + juce::String::fromUTF8 ("  —  ") + where;
     }
 
-    // ================================================================== Lichtstudio
-    void buildStudio()
+    // ================================================================== Eigene Effekte
+    // Oben auf das Geraet malen, Bild fuer Bild. Der gewaehlte Effekt liegt in settings.nano.studio (CHASE = STUDIO)
+    void buildOwn()
     {
-        auto& fxCard = form.section ("Lichtstudio", de ("Eigener Lichteffekt aus den 30 LEDs. Die nano kann pro LED nur an oder aus."));
-        cardTab[&fxCard] = tabStudio;
-        for (auto& e : Nano::Studio::effects()) fxBox.addItem (de (e.label), (int) (&e - &Nano::Studio::effects()[0]) + 1);
-        for (auto& r : Nano::Studio::rates()) rateBox.addItem (r.label, (int) (&r - &Nano::Studio::rates()[0]) + 1);
-        for (auto& d : Nano::Studio::directions()) dirBox.addItem (de (d.label), (int) (&d - &Nano::Studio::directions()[0]) + 1);
-        fxCard.add ("Effekt", {}, &fxBox, 280);
-        fxCard.add ("Tempo", de ("Länge eines Schritts – läuft im Takt von FL."), &rateBox, 280);
-        dirRow = fxCard.add ("Richtung", {}, &dirBox, 280);
-        studioPlayHolder.addAndMakeVisible (studioPlay);
-        studioPlayHolder.addAndMakeVisible (studioOnNano);
-        studioPlayHolder.setSize (300, 30);
-        studioPlayHolder.onResize = [this] { NanoUi::spread (studioPlayHolder.getLocalBounds(), { &studioPlay, &studioOnNano }); };
-        studioOnNano.setButtonText (de ("Auf der nano"));
-        fxCard.add ("Vorschau", de ("„Auf der nano“: läuft FL, zeigt die nano den Effekt 8 Sekunden. Ohne FL: unter „Hilfe“ „Live auf der nano zeigen“ einschalten."),
-                    &studioPlayHolder, 300);
-        fxBox.onChange = rateBox.onChange = dirBox.onChange = [this] { storeStudio(); };
-        studioPlay.onClick = [this] { studioPlaying = ! studioPlaying; updateStudioDevice(); refreshStudio(); };
-        studioOnNano.onClick = [this] { studioPlaying = true; updateStudioDevice(); refreshStudio(); previewOnDevice ("STUDIO"); };
+        auto& c = form.section (de ("Eigene Effekte"), de ("Male oben mit der Maus auf das Gerät. Mehrere Bilder nacheinander ergeben deinen Effekt."));
+        cardTab[&c] = tabStudio; ownCard = &c;
+        auto hold = [] (NanoUi::Holder& h, std::initializer_list<juce::Component*> list, int w) { std::vector<juce::Component*> v (list); for (auto* x : v) h.addAndMakeVisible (x); h.setSize (w, 30); };
+        hold (ownPick, { &ownBox, &ownNew, &ownRename, &ownDelete }, 460);
+        ownNew.setButtonText (de ("Neu …")); ownRename.setButtonText (de ("Umbenennen")); ownDelete.setButtonText (de ("Löschen"));
+        ownPick.onResize = [this] { auto r = ownPick.getLocalBounds(); ownDelete.setBounds (r.removeFromRight (78)); r.removeFromRight (6); ownRename.setBounds (r.removeFromRight (98)); r.removeFromRight (6); ownNew.setBounds (r.removeFromRight (66)); r.removeFromRight (8); ownBox.setBounds (r); };
+        ownPickRow = c.add ("Effekt", {}, &ownPick, 460);
+        ownBox.onChange = [this] { if (! loading) selectOwn (ownBox.getSelectedId() - 1); };
+        ownNew.onClick = [this] { newOwnMenu(); };
+        ownRename.onClick = [this] { if (ownIndex >= 0) askText (de ("Effekt umbenennen"), "Name", own[(size_t) ownIndex].name, [this] (juce::String n) { renameOwn (n); }); };
+        ownDelete.onClick = [this] { if (ownIndex >= 0) confirm (de ("Effekt löschen"), own[(size_t) ownIndex].name + "?", [safe = juce::Component::SafePointer<NanoPage> (this)] { if (safe != nullptr) safe->deleteOwn(); }); };
 
-        // LEDs auswaehlen
-        auto& ledCard = form.section ("LEDs", de ("Tippe oben auf die LEDs, die mitmachen sollen – oder nimm eine Gruppe."));
-        cardTab[&ledCard] = tabStudio;
-        ledCardPtr = &ledCard;
-        ledCard.addCustom (&groupFlow, 62);
-        selHolder.addAndMakeVisible (saveGroupBtn);
-        selHolder.addAndMakeVisible (deleteGroupBtn);
-        selHolder.setSize (300, 30);
-        selHolder.onResize = [this] { NanoUi::spread (selHolder.getLocalBounds(), { &saveGroupBtn, &deleteGroupBtn }); };
-        saveGroupBtn.setButtonText (de ("Als Gruppe speichern …"));
-        deleteGroupBtn.setButtonText (de ("Gruppe löschen …"));
-        selRow = ledCard.add ("Auswahl", {}, &selHolder, 300);
-        saveGroupBtn.onClick = [this] { askText (de ("Gruppe speichern"), de ("Name der Gruppe"), "Gruppe", [this] (juce::String name) { addGroup (name); }); };
-        deleteGroupBtn.onClick = [this] { chooseGroupToDelete(); };
-        rebuildGroups();
+        hold (ownRun, { &studioPlay, &ownUse }, 300);
+        ownRun.onResize = [this] { NanoUi::spread (ownRun.getLocalBounds(), { &studioPlay, &ownUse }); };
+        ownRunRow = c.add (de ("Ansehen und benutzen"), {}, &ownRun, 300);
+        studioPlay.onClick = [this] { studioPlaying = ! studioPlaying; showOwn(); };
+        ownUse.onClick = [this] { useOwn(); };
 
-        // Eigenes Muster
-        auto& frameCard = form.section ("Eigenes Muster", de ("Bild für Bild: tippe oben auf LEDs, um sie im Bild an- oder auszuschalten."));
-        cardTab[&frameCard] = tabStudio;
-        frameCardPtr = &frameCard;
-        frameNav.addAndMakeVisible (prevFrame); frameNav.addAndMakeVisible (frameLabel); frameNav.addAndMakeVisible (nextFrame);
-        prevFrame.setButtonText (juce::String::fromUTF8 ("‹")); nextFrame.setButtonText (juce::String::fromUTF8 ("›"));
-        frameLabel.setJustificationType (juce::Justification::centred);
-        frameLabel.setColour (juce::Label::textColourId, Theme::chrome);
-        frameNav.setSize (300, 30);
-        frameNav.onResize = [this]
+        ownStripRow = c.add (de ("Bilder"), {}, &ownStrip, 0);
+        ownStrip.frames = [this] { return ownIndex >= 0 ? &settings.nano.studio.frames : nullptr; };
+        ownStrip.current = [this] { return studioPlaying ? device.studioFrameNow() : editFrame; };
+        ownStrip.onPick = [this] (int f) { editFrame = f; studioPlaying = false; showOwn(); };
+
+        hold (ownFrameTools, { &frameAdd, &frameCopy, &frameClear, &frameRemove }, 420);
+        ownFrameTools.onResize = [this] { NanoUi::spread (ownFrameTools.getLocalBounds(), { &frameAdd, &frameCopy, &frameClear, &frameRemove }, 6); };
+        frameAdd.setButtonText (de ("+ Leeres Bild")); frameCopy.setButtonText (de ("+ Kopie")); frameClear.setButtonText (de ("Leeren")); frameRemove.setButtonText (de ("Löschen"));
+        ownFrameRow = c.add (de ("Dieses Bild"), {}, &ownFrameTools, 420);
+        frameAdd.onClick = [this] { addFrame (false); }; frameCopy.onClick = [this] { addFrame (true); }; frameRemove.onClick = [this] { deleteFrame(); };
+        frameClear.onClick = [this] { changeFrame ([] (Nano::Studio::Mask) { return (Nano::Studio::Mask) 0; }); };
+
+        hold (ownMove, { &moveLeft, &moveRight, &moveUp, &moveDown, &moveInvert }, 420);
+        ownMove.onResize = [this] { auto r = ownMove.getLocalBounds(); moveInvert.setBounds (r.removeFromRight (130)); r.removeFromRight (6); NanoUi::spread (r, { &moveLeft, &moveRight, &moveUp, &moveDown }, 6); };
+        juce::TextButton* arrows[] = { &moveLeft, &moveRight, &moveUp, &moveDown }; const char* signs[] = { "←", "→", "↑", "↓" }; const int dx[] = { -1, 1, 0, 0 }, dy[] = { 0, 0, -1, 1 };
+        for (int k = 0; k < 4; ++k) { arrows[k]->setButtonText (juce::String::fromUTF8 (signs[k])); arrows[k]->onClick = [this, x = dx[k], y = dy[k]] { changeFrame ([=] (Nano::Studio::Mask m) { return Nano::Own::shift (m, x, y); }); }; }
+        moveInvert.setButtonText (de ("Umkehren")); moveInvert.onClick = [this] { changeFrame ([] (Nano::Studio::Mask m) { return ~m & Nano::Studio::allMask(); }); };
+        ownMoveRow = c.add (de ("Verschieben"), {}, &ownMove, 420);
+
+        for (auto& r : Nano::Studio::rates()) rateBox.addItem (de (r.label), rateBox.getNumItems() + 1);
+        rateBox.addItem ("1/64", rateBox.getNumItems() + 1);
+        dirBox.addItem (de ("Vorwärts"), 1); dirBox.addItem (de ("Rückwärts"), 2); dirBox.addItem (de ("Hin und her"), 3);
+        ownRateRow = c.add ("Tempo", de ("So lange steht ein Bild. Läuft im Takt von FL."), &rateBox, 280);
+        ownDirRow = c.add ("Ablauf", {}, &dirBox, 280);
+        rateBox.onChange = dirBox.onChange = [this]
         {
-            auto r = frameNav.getLocalBounds();
-            prevFrame.setBounds (r.removeFromLeft (44)); nextFrame.setBounds (r.removeFromRight (44)); frameLabel.setBounds (r);
+            if (loading || ownIndex < 0) return;
+            const auto& rates = Nano::Studio::rates(); const int k = rateBox.getSelectedId() - 1;
+            settings.nano.studio.rate = k >= 0 && k < (int) rates.size() ? rates[(size_t) k].beats : 0.0625;
+            settings.nano.studio.dir = juce::StringArray { "LR", "RL", "PING" }[juce::jlimit (0, 2, dirBox.getSelectedId() - 1)];
+            studioPlaying = true; ownChanged();
         };
-        frameCard.add ("Bild", {}, &frameNav, 300);
-        frameActions.addAndMakeVisible (addFrameBtn); frameActions.addAndMakeVisible (copyFrameBtn);
-        frameActions.addAndMakeVisible (deleteFrameBtn); frameActions.addAndMakeVisible (clearFrameBtn);
-        addFrameBtn.setButtonText ("+ Bild"); copyFrameBtn.setButtonText ("Kopieren");
-        deleteFrameBtn.setButtonText (de ("Löschen")); clearFrameBtn.setButtonText ("Leeren");
-        frameActions.setSize (420, 30);
-        frameActions.onResize = [this] { NanoUi::spread (frameActions.getLocalBounds(), { &addFrameBtn, &copyFrameBtn, &deleteFrameBtn, &clearFrameBtn }, 6); };
-        frameCard.add ("Bearbeiten", de ("Höchstens 64 Bilder."), &frameActions, 420);
-        prevFrame.onClick = [this] { stepFrame (-1); };
-        nextFrame.onClick = [this] { stepFrame (1); };
-        addFrameBtn.onClick = [this] { addFrame (false); };
-        copyFrameBtn.onClick = [this] { addFrame (true); };
-        deleteFrameBtn.onClick = [this] { deleteFrame(); };
-        clearFrameBtn.onClick = [this] { auto& f = settings.nano.studio.frames; if (editFrame < (int) f.size()) f[(size_t) editFrame] = 0; studioPlaying = false; storeStudio(); };
 
-        // Verwenden
-        auto& useCard = form.section ("Verwenden", de ("Ersetzt das Lauflicht aus „Lichtshow“."));
-        cardTab[&useCard] = tabStudio;
-        useCard.add ("Bei Stop zeigen", de ("Wenn FL nicht spielt."), &useStopped, 44);
-        useCard.add ("Beim Spielen zeigen", de ("Im Takt des Songs, solange keine Taste aktiv ist."), &usePlaying, 44);
-        useStopped.onClick = usePlaying.onClick = [this] { storeUse(); };
-
-        device.onStudioClick = [this] (int i) { if (currentTab() == tabSeq) seqLedClicked (i); else studioLedClicked (i); };
+        device.onStudioClick = [this] (int i) { if (currentTab() == tabSeq) seqLedClicked (i); else paintLed (i, true); };
+        device.onStudioDrag = [this] (int i) { if (currentTab() == tabStudio) paintLed (i, false); };
+        device.onStudioUp = [this] { if (currentTab() == tabStudio && ownDirty) ownChanged(); };
     }
 
-    void refreshStudio()
+    // ---------- Sammlung (in den Einstellungen des Tools; das FL-Skript bekommt immer nur den gewaehlten Effekt)
+    void loadOwn()
     {
-        loading = true;
-        auto& sc = settings.nano.studio;
-        for (int k = 0; k < (int) Nano::Studio::effects().size(); ++k) if (sc.fx == Nano::Studio::effects()[(size_t) k].code) fxBox.setSelectedId (k + 1, juce::dontSendNotification);
-        for (int k = 0; k < (int) Nano::Studio::directions().size(); ++k) if (sc.dir == Nano::Studio::directions()[(size_t) k].code) dirBox.setSelectedId (k + 1, juce::dontSendNotification);
-        int best = 1; double bd = 1e9;
-        for (int k = 0; k < (int) Nano::Studio::rates().size(); ++k)
-            if (std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate) < bd) { bd = std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate); best = k + 1; }
-        rateBox.setSelectedId (best, juce::dontSendNotification);
-        bool custom = sc.fx == "CUSTOM";
-        bool studioTab = currentTab() == tabStudio;
-        ledCardPtr->setVisible (studioTab && ! custom);
-        frameCardPtr->setVisible (studioTab && custom);
-        bool noDir = sc.fx == "RANDOM" || sc.fx == "ALL" || sc.fx == "STROBE" || sc.fx == "HEART";
-        dirRow->setVisible (! noDir);
-        studioPlay.setButtonText (studioPlaying ? juce::String::fromUTF8 ("■  Stopp") : juce::String::fromUTF8 ("▶  Abspielen"));
-        int n = 0; for (int i = 0; i < 30; ++i) n += Nano::Studio::has (sc.leds, i) ? 1 : 0;
-        selRow->setDescription (juce::String (n) + de (" von 30 LEDs ausgewählt"));
-        int frames = (int) sc.frames.size();
-        editFrame = juce::jlimit (0, juce::jmax (0, frames - 1), editFrame);
-        frameLabel.setText (frames == 0 ? de ("Noch kein Bild") : "Bild " + juce::String (editFrame + 1) + " von " + juce::String (frames), juce::dontSendNotification);
-        prevFrame.setEnabled (frames > 1); nextFrame.setEnabled (frames > 1);
-        copyFrameBtn.setEnabled (frames > 0 && frames < Nano::Studio::kMaxFrames);
-        addFrameBtn.setEnabled (frames < Nano::Studio::kMaxFrames);
-        deleteFrameBtn.setEnabled (frames > 0); clearFrameBtn.setEnabled (frames > 0);
-        bool isStudio = settings.nano.chase.equalsIgnoreCase ("STUDIO");
-        useStopped.setToggleState (isStudio && settings.nano.chaseWhenStopped, juce::dontSendNotification);
-        usePlaying.setToggleState (isStudio && settings.nano.chaseWhenPlaying, juce::dontSendNotification);
-        deleteGroupBtn.setEnabled (! userGroups().empty());
-        loading = false;
-        relayout();
+        own = Nano::Own::parse (settings.file->getValue ("nano.own"));
+        syncOwn();
     }
-
-    void updateStudioDevice()
+    // Zum Effekt in den Einstellungen den Eintrag finden. Ein aelterer Lichtstudio-Effekt, der noch laeuft, wird uebernommen
+    void syncOwn()
     {
         auto& sc = settings.nano.studio;
-        bool custom = sc.fx == "CUSTOM";
-        device.showStudio (&sc, custom && ! studioPlaying ? editFrame : -1, studioPlaying);
-        device.studioMarked = [this] (int i) { return settings.nano.studio.fx != "CUSTOM" && Nano::Studio::has (settings.nano.studio.leds, i); };
-        juce::String fx; for (auto& e : Nano::Studio::effects()) if (sc.fx == e.code) fx = de (e.label);
-        device.studioCaption = custom && ! studioPlaying
-                                   ? (sc.frames.empty() ? de ("Eigenes Muster: tippe auf LEDs, um das erste Bild zu malen")
-                                                        : de ("Bild ") + juce::String (editFrame + 1) + de (" – tippe auf LEDs zum An-/Ausschalten"))
-                                   : studioPlaying ? de ("Lichtstudio: ") + fx + de ("  (Vorschau bei 150 BPM)")
-                                                   : de ("Lichtstudio: tippe auf LEDs, um sie aus- oder abzuwählen");
+        ownIndex = juce::jlimit (-1, (int) own.size() - 1, settings.file->getIntValue ("nano.own.sel", own.empty() ? -1 : 0));
+        if (ownIndex >= 0 && own[(size_t) ownIndex].scene == sc) return;
+        for (size_t i = 0; i < own.size(); ++i) if (own[i].scene == sc) { ownIndex = (int) i; return; }
+        const bool used = settings.nano.chase.equalsIgnoreCase ("STUDIO") || (sc.fx == "CUSTOM" && ! sc.frames.empty());
+        if (used && (int) own.size() < Nano::Own::maxEffects) { sc = Nano::Own::bake (sc); own.push_back ({ freeName (de ("Mein Effekt")), sc }); ownIndex = (int) own.size() - 1; storeOwnList(); }
+        else if (ownIndex >= 0) sc = own[(size_t) ownIndex].scene;
     }
-
-    void storeStudio()
+    void storeOwnList()
     {
-        if (loading) return;
-        auto& sc = settings.nano.studio;
-        sc.fx = Nano::Studio::effects()[(size_t) juce::jlimit (0, (int) Nano::Studio::effects().size() - 1, fxBox.getSelectedId() - 1)].code;
-        sc.rate = Nano::Studio::rates()[(size_t) juce::jlimit (0, (int) Nano::Studio::rates().size() - 1, rateBox.getSelectedId() - 1)].beats;
-        sc.dir = Nano::Studio::directions()[(size_t) juce::jlimit (0, (int) Nano::Studio::directions().size() - 1, dirBox.getSelectedId() - 1)].code;
-        sc.clamp();
-        saveAll();
-        updateStudioDevice();
-        refreshStudio();
+        settings.file->setValue ("nano.own", Nano::Own::toText (own)); settings.file->setValue ("nano.own.sel", ownIndex); settings.file->saveIfNeeded();
     }
-
-    void storeUse()
+    juce::String freeName (const juce::String& wanted) const
     {
-        if (loading) return;
-        auto& n = settings.nano;
-        bool st = useStopped.getToggleState(), pl = usePlaying.getToggleState();
-        if (st || pl) { n.chase = "STUDIO"; n.chaseWhenStopped = st; n.chaseWhenPlaying = pl; }
-        else if (n.chase.equalsIgnoreCase ("STUDIO")) { n.chase = "GAMING"; n.chaseWhenStopped = true; n.chaseWhenPlaying = false; }
-        saveAll();
-        refresh();
-        refreshStudio();
+        auto taken = [this] (const juce::String& n) { for (auto& e : own) if (e.name.equalsIgnoreCase (n)) return true; return false; };
+        auto base = Nano::Own::cleanName (wanted); if (base.isEmpty()) base = Nano::Own::cleanName (de ("Mein Effekt"));
+        auto n = base; for (int k = 2; taken (n); ++k) n = base.substring (0, 28) + " " + juce::String (k);
+        return n;
     }
-
-    void setStudioUse (bool stopped, bool playing)
+    void addOwn (const juce::String& name, Nano::Studio::Scene scene)
     {
-        useStopped.setToggleState (stopped, juce::dontSendNotification);
-        usePlaying.setToggleState (playing, juce::dontSendNotification);
-        storeUse();
+        if ((int) own.size() >= Nano::Own::maxEffects) return;
+        const bool drawn = scene.frames.size() > 1; if (scene.frames.empty()) scene.frames.push_back (0);
+        own.push_back ({ freeName (name), scene }); ownIndex = (int) own.size() - 1; editFrame = 0; studioPlaying = drawn;
+        settings.nano.studio = scene; ownChanged();
     }
-
-    // LED oben angeklickt
-    void studioLedClicked (int i)
+    void selectOwn (int i)
     {
-        auto& sc = settings.nano.studio;
-        if (sc.fx == "CUSTOM")
+        if (i < 0 || i >= (int) own.size()) return;
+        ownIndex = i; editFrame = 0; studioPlaying = true; settings.nano.studio = own[(size_t) i].scene; ownChanged();
+    }
+    void renameOwn (const juce::String& n)
+    {
+        auto clean = Nano::Own::cleanName (n); if (ownIndex < 0 || clean.isEmpty() || clean == own[(size_t) ownIndex].name) return;
+        own[(size_t) ownIndex].name = {}; own[(size_t) ownIndex].name = freeName (clean); storeOwnList(); fillChaseKeep(); showOwn();
+    }
+    void deleteOwn()
+    {
+        if (ownIndex < 0) return;
+        own.erase (own.begin() + ownIndex); ownIndex = juce::jmin (ownIndex, (int) own.size() - 1); editFrame = 0;
+        settings.nano.studio = ownIndex >= 0 ? own[(size_t) ownIndex].scene : Nano::Studio::Scene();
+        if (ownIndex < 0)
         {
-            if (sc.frames.empty()) { sc.frames.push_back (0); editFrame = 0; }
-            studioPlaying = false;
-            sc.frames[(size_t) editFrame] ^= 1u << i;
+            if (settings.nano.chase.equalsIgnoreCase ("STUDIO")) settings.nano.chase = "GAMING";
+            auto& shows = Nano::Samples::store().shows; for (auto i = shows.begin(); i != shows.end();) i = i->second == "STUDIO" ? shows.erase (i) : std::next (i);
         }
-        else sc.leds ^= 1u << i;
-        saveAll();
-        updateStudioDevice();
-        refreshStudio();
+        ownChanged();
+    }
+    // Alles, was sich am gewaehlten Effekt aendert, landet hier: merken, an FL geben, zeigen
+    void ownChanged()
+    {
+        ownDirty = false;
+        if (ownIndex >= 0) { settings.nano.studio.clamp(); own[(size_t) ownIndex].scene = settings.nano.studio; }
+        storeOwnList(); saveAll(); fillChaseKeep(); showOwn();
+    }
+    void newOwnMenu()
+    {
+        juce::PopupMenu m, base, wide, small;
+        m.addItem (1, de ("Leer anfangen")); m.addItem (2, de ("Laufschrift …")); m.addSeparator();
+        int id = 100; for (auto& e : Nano::Studio::effects()) { if (juce::String (e.code) != "CUSTOM") base.addItem (id, de (e.label)); ++id; }
+        id = 200; for (auto& f : Nano::Fx::all()) (f.wide ? wide : small).addItem (id++, de (f.label));
+        m.addSectionHeader (de ("Vorlage zum Umbauen")); m.addSubMenu (de ("Einfach"), base); m.addSubMenu (de ("Auf dem Gerät"), small); m.addSubMenu (de ("Über den Rand hinaus"), wide);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (ownNew), [safe = juce::Component::SafePointer<NanoPage> (this)] (int r) { if (safe != nullptr && r > 0) safe->newOwn (r); });
+    }
+    void newOwn (int id)
+    {
+        if (id == 1) addOwn (de ("Mein Effekt"), Nano::Own::make ({}, 0.25));
+        else if (id == 2) askText (de ("Laufschrift"), de ("Text"), "TEKK", [this] (juce::String t) { if (auto c = Nano::cleanText (t); c.isNotEmpty()) addOwn (c, Nano::Own::fromText (c)); });
+        else if (id >= 200 && id < 200 + (int) Nano::Fx::all().size()) { auto& f = Nano::Fx::all()[(size_t) (id - 200)]; addOwn (de ("Mein ") + de (f.label).upToFirstOccurrenceOf (" (", false, false), Nano::Own::fromShow (f)); }
+        else if (id >= 100 && id < 100 + (int) Nano::Studio::effects().size()) { auto& e = Nano::Studio::effects()[(size_t) (id - 100)]; Nano::Studio::Scene s; s.fx = e.code; addOwn (de ("Mein ") + de (e.label).upToFirstOccurrenceOf (" (", false, false), Nano::Own::bake (s)); }
     }
 
-    void stepFrame (int d)
+    // ---------- Bilder
+    void paintLed (int i, bool first)
     {
-        int n = (int) settings.nano.studio.frames.size();
-        if (n == 0) return;
-        editFrame = (editFrame + d + n) % n;
-        studioPlaying = false;
-        updateStudioDevice(); refreshStudio();
+        if (ownIndex < 0) { if (! first) return; addOwn (de ("Mein Effekt"), Nano::Own::make ({}, 0.25)); }
+        auto& f = settings.nano.studio.frames; if (f.empty()) f.push_back (0);
+        if (studioPlaying) { editFrame = device.studioFrameNow(); studioPlaying = false; }      // mitten im Abspielen: das Bild, das gerade zu sehen ist
+        editFrame = juce::jlimit (0, (int) f.size() - 1, editFrame);
+        auto& m = f[(size_t) editFrame]; if (first) paintOn = ! Nano::Studio::has (m, i);
+        if (paintOn) m |= 1u << i; else m &= ~(1u << i);
+        ownDirty = true; updateStudioDevice(); ownStrip.repaint();
+    }
+    void changeFrame (std::function<Nano::Studio::Mask (Nano::Studio::Mask)> how)
+    {
+        auto& f = settings.nano.studio.frames; if (ownIndex < 0 || f.empty()) return;
+        editFrame = juce::jlimit (0, (int) f.size() - 1, editFrame); f[(size_t) editFrame] = how (f[(size_t) editFrame]); studioPlaying = false; ownChanged();
     }
     void addFrame (bool copy)
     {
-        auto& f = settings.nano.studio.frames;
-        if ((int) f.size() >= Nano::Studio::kMaxFrames) return;
-        Nano::Studio::Mask m = copy && editFrame < (int) f.size() ? f[(size_t) editFrame] : 0;
-        int at = f.empty() ? 0 : editFrame + 1;
-        f.insert (f.begin() + at, m);
-        editFrame = at;
-        studioPlaying = false;
-        saveAll(); updateStudioDevice(); refreshStudio();
+        auto& f = settings.nano.studio.frames; if (ownIndex < 0 || (int) f.size() >= Nano::Studio::kMaxFrames) return;
+        const auto m = copy && editFrame < (int) f.size() ? f[(size_t) editFrame] : (Nano::Studio::Mask) 0; const int at = f.empty() ? 0 : juce::jmin (editFrame + 1, (int) f.size());
+        f.insert (f.begin() + at, m); editFrame = at; studioPlaying = false; ownChanged();
     }
     void deleteFrame()
     {
-        auto& f = settings.nano.studio.frames;
-        if (f.empty()) return;
-        f.erase (f.begin() + juce::jlimit (0, (int) f.size() - 1, editFrame));
-        editFrame = juce::jmax (0, editFrame - 1);
-        studioPlaying = false;
-        saveAll(); updateStudioDevice(); refreshStudio();
+        auto& f = settings.nano.studio.frames; if (ownIndex < 0 || f.empty()) return;
+        if (f.size() == 1) f[0] = 0; else f.erase (f.begin() + juce::jlimit (0, (int) f.size() - 1, editFrame));
+        editFrame = juce::jlimit (0, (int) f.size() - 1, editFrame); studioPlaying = false; ownChanged();
     }
 
-    // ---------- Gruppen (eingebaut + eigene, gespeichert in den Einstellungen)
-    std::vector<Nano::Studio::Group> userGroups() const
+    // ---------- Anzeige
+    bool ownInUse() const { return ownIndex >= 0 && settings.nano.chase.equalsIgnoreCase ("STUDIO"); }
+    void useOwn()
     {
-        std::vector<Nano::Studio::Group> g;
-        for (auto& line : juce::StringArray::fromLines (settings.file->getValue ("nano.groups")))
+        if (ownIndex < 0) return;
+        settings.nano.chase = ownInUse() ? "GAMING" : "STUDIO";
+        if (ownInUse())
         {
-            auto name = line.upToLastOccurrenceOf ("=", false, false).trim();
-            Nano::Studio::Mask m;
-            if (name.isNotEmpty() && Nano::Studio::maskFromString (line.fromLastOccurrenceOf ("=", false, false).trim(), m)) g.push_back ({ name, m });
+            int connected = 0; for (auto& d : juce::MidiOutput::getAvailableDevices()) connected += d.name.containsIgnoreCase ("nanoKONTROL2") ? 1 : 0;
+            if (Nano::dropHidingShows (Nano::Samples::store().shows, samplePortList, connected)) refreshOwnShow();
         }
-        return g;
+        ownChanged();
     }
-    void setUserGroups (const std::vector<Nano::Studio::Group>& g)
+    void showOwn() { updateStudioDevice(); refreshStudio(); previewOwn(); }
+    void refreshStudio()
     {
-        juce::StringArray lines;
-        for (auto& x : g) lines.add (x.name.removeCharacters ("=\n\r") + "=" + Nano::Studio::maskToString (x.leds));
-        settings.file->setValue ("nano.groups", lines.joinIntoString ("\n"));
-        settings.file->saveIfNeeded();
+        const bool any = ownIndex >= 0; auto& sc = settings.nano.studio; const int n = any ? (int) sc.frames.size() : 0; const bool wasLoading = loading; loading = true;
+        ownBox.clear (juce::dontSendNotification); for (size_t i = 0; i < own.size(); ++i) ownBox.addItem (own[i].name, (int) i + 1);
+        ownBox.setTextWhenNothingSelected (de ("Noch keiner")); ownBox.setSelectedId (ownIndex + 1, juce::dontSendNotification); ownBox.setEnabled (any);
+        int rate = (int) Nano::Studio::rates().size(); for (int k = 0; k < rate; ++k) if (std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate) < 0.01) { rate = k; break; }
+        rateBox.setSelectedId (rate + 1, juce::dontSendNotification); dirBox.setSelectedId (juce::jmax (0, juce::StringArray { "LR", "RL", "PING" }.indexOf (sc.dir)) + 1, juce::dontSendNotification);
+        editFrame = juce::jlimit (0, juce::jmax (0, n - 1), editFrame);
+        ownNew.setEnabled ((int) own.size() < Nano::Own::maxEffects); ownRename.setEnabled (any); ownDelete.setEnabled (any);
+        frameAdd.setEnabled (n < Nano::Studio::kMaxFrames); frameCopy.setEnabled (n < Nano::Studio::kMaxFrames);
+        for (auto* r : { ownStripRow, ownFrameRow, ownMoveRow, ownRateRow, ownDirRow, ownRunRow }) r->setVisible (any);
+        ownPickRow->setDescription (any ? juce::String() : de ("Male einfach los oder nimm über „Neu“ eine Vorlage."));
+        ownStripRow->setDescription (juce::String (n) + de (" von höchstens 64. Anklicken zum Bearbeiten."));
+        ownStrip.setSize (juce::jmax (10, ownStrip.getWidth()), Nano::Own::Strip::heightFor (n)); ownStrip.repaint();
+        studioPlay.setButtonText (studioPlaying ? de ("■  Stopp") : de ("▶  Abspielen")); ownUse.setButtonText (ownInUse() ? de ("Nicht mehr benutzen") : de ("Als Lichtshow"));
+        ownRunRow->setDescription (Nano::oldScriptRunning() ? de ("FL läuft noch mit der alten Version. Starte FL einmal neu, dann zeigt die nano die neuen Effekte.") : ownInUse() ? de ("Dieser Effekt ist gerade deine Lichtshow.") : juce::String());
+        loading = wasLoading; relayout();
     }
-    void addGroup (const juce::String& rawName)
+    void updateStudioDevice()
     {
-        auto name = rawName.removeCharacters ("=\n\r").trim().substring (0, 24);
-        if (name.isEmpty()) return;
-        auto g = userGroups();
-        g.erase (std::remove_if (g.begin(), g.end(), [&] (auto& x) { return x.name == name; }), g.end());
-        if (g.size() >= 8) g.erase (g.begin());                          // hoechstens 8 eigene Gruppen
-        g.push_back ({ name, settings.nano.studio.leds });
-        setUserGroups (g);
-        rebuildGroups();
-        refreshStudio();
+        const bool any = ownIndex >= 0; auto& sc = settings.nano.studio; static const Nano::Studio::Scene empty = Nano::Own::make ({ 0 }, 0.25);
+        const bool play = any && studioPlaying;
+        if (! (play && device.isStudioPlaying (&sc))) device.showStudio (any ? &sc : &empty, play ? -1 : editFrame, play);
+        device.studioMarked = {};
+        device.studioCaption = ! any ? de ("Tippe auf die Tasten und male dein erstes Bild") : play ? own[(size_t) ownIndex].name + de ("  (Vorschau bei 150 BPM)")
+                                     : de ("Bild ") + juce::String (editFrame + 1) + de (": mit der Maus Lichter an- und ausmalen");
     }
-    void removeGroup (const juce::String& name)
+    // FL offen: das Skript zeigt den Effekt bzw. das Bild, an dem gerade gemalt wird. FL zu: macht NanoLive direkt
+    void previewOwn()
     {
-        auto g = userGroups();
-        g.erase (std::remove_if (g.begin(), g.end(), [&] (auto& x) { return x.name == name; }), g.end());
-        setUserGroups (g);
-        rebuildGroups();
-        refreshStudio();
+        const bool want = settings.nanoLive && isShowing() && currentTab() == tabStudio && ownIndex >= 0 && live.getStatus() == NanoLive::Status::paused;
+        if (want) { const auto& f = settings.nano.studio.frames; previewOnDevice (studioPlaying ? juce::String ("OWN") : "STILL:" + juce::String::toHexString ((int) (editFrame < (int) f.size() ? f[(size_t) editFrame] : 0))); ownPreview = true; }
+        else if (ownPreview) { ownPreview = false; previewOnDevice ("END"); }
     }
-    void selectGroup (Nano::Studio::Mask m)
-    {
-        settings.nano.studio.leds = m;
-        saveAll(); updateStudioDevice(); refreshStudio();
-    }
-    void rebuildGroups()
-    {
-        groupFlow.clear();
-        auto all = Nano::Studio::builtInGroups();
-        for (auto& g : userGroups()) all.push_back (g);
-        for (auto& g : all)
-        {
-            auto& b = groupFlow.add (g.name);
-            auto m = g.leds;
-            b.onClick = [this, m] { selectGroup (m); };
-        }
-        groupFlow.resized();
-    }
-    void chooseGroupToDelete()
-    {
-        auto g = userGroups();
-        if (g.empty()) return;
-        juce::PopupMenu menu;
-        for (int i = 0; i < (int) g.size(); ++i) menu.addItem (i + 1, g[(size_t) i].name);
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (deleteGroupBtn), [this, g] (int r)
-        {
-            if (r > 0) removeGroup (g[(size_t) r - 1].name);
-        });
-    }
+    std::vector<Nano::Own::Effect>& ownEffects() { return own; }
+    int ownSelected() const { return ownIndex; }
+    int ownFrame() const { return editFrame; }
 
     // ================================================================== Sequencer
     enum class SeqState { stopped, playing, paused };
@@ -978,7 +935,7 @@ public:
         auto live = this->live.getStatus();
         juce::String mode = live == NanoLive::Status::connected ? de ("Läuft auch auf deiner nano.")
                           : live == NanoLive::Status::paused ? de ("FL läuft: dort steuert der Song den Sequencer („Auf der nano“ zeigt ihn).")
-                          : de ("Simulation – nur hier im Tool. Für das echte Gerät unter „Hilfe“ „Live auf der nano zeigen“ einschalten.");
+                          : de ("Simulation – nur hier im Tool. Für das echte Gerät oben rechts „Live auf der nano“ einschalten.");
         juce::String state = seqState == SeqState::playing ? de ("Läuft") : seqState == SeqState::paused ? de ("Pausiert") : de ("Gestoppt");
         seqPlayRow->setDescription (state + juce::String::fromUTF8 ("  ·  ") + mode);
         seqPauseBtn.setEnabled (seqState == SeqState::playing);
@@ -1712,6 +1669,7 @@ public:
     void releaseMidi()
     {
         live.setActive (false);
+        juce::Timer::callAfterDelay (15000, [safe = juce::Component::SafePointer<NanoPage> (this)] { if (safe != nullptr) safe->updateLive(); });      // FL laeuft dann: Vorschau geht ueber das Skript weiter
         if (midiMon.isOpen()) { midiMon.close(); refreshMidi(); }
     }
     void visibilityChanged() override { updateLive(); updateSampleTimer(); }
@@ -1722,15 +1680,21 @@ public:
         bool shouldRun = settings.nanoLive && isShowing();
         live.setActive (shouldRun);
         liveSwitch.setToggleState (settings.nanoLive, juce::dontSendNotification);
-        liveRow->setDescription (settings.nanoLive ? live.statusText()
-                                                   : de ("Aus. Die LEDs am Gerät bleiben unverändert."));
-        relayout();
+        showLiveState(); previewOwn();
+    }
+
+    void showLiveState()
+    {
+        using S = NanoLive::Status; const auto st = live.getStatus();
+        liveInfo.setText (! settings.nanoLive ? de ("Aus") : st == S::connected ? de ("Verbunden") : st == S::paused ? de ("FL ist offen: Licht kommt über FL") : st == S::searching ? de ("Suche nanoKONTROL2 …") : st == S::notFound ? de ("Keine nano gefunden") : juce::String(), juce::dontSendNotification);
+        liveInfo.setColour (juce::Label::textColourId, settings.nanoLive && (st == S::connected || st == S::paused) ? juce::Colour (0xff30d158) : Theme::dim);
     }
 
     void resized() override
     {
+        { auto r = getLocalBounds().withTrimmedRight (150).removeFromTop (76); /* rechts daneben haengt der Becher */ liveSwitch.setBounds (r.getRight() - 44, 24, 44, 28); liveTitle.setBounds (r.getRight() - 50 - 200, 24, 200, 28); liveInfo.setBounds (r.getRight() - 230, 55, 230, 18); }
         device.setBounds (getLocalBounds().withTrimmedTop (84).withHeight (deviceHeight).reduced (32, 0));
-        tabs.setBounds (36, 84 + deviceHeight + 8, juce::jmin (400, getWidth() - 58), 32);
+        tabs.setBounds (36, 84 + deviceHeight + 8, juce::jmin (520, getWidth() - 58), 32);
         Ui::Page::resized();
     }
 
@@ -1872,8 +1836,8 @@ private:
         loading = true;
         auto& n = settings.nano;
         auto c = n.chase.toUpperCase();
-        fillChase();
-        chase.setSelectedId (chaseId (c), juce::dontSendNotification);
+        syncOwn(); fillChase();
+        chase.setSelectedId (chaseIdNow(), juce::dontSendNotification);
         fxSpeed.setValue (n.fxSpeed, juce::dontSendNotification); fxSwap.setToggleState (n.fxSwap, juce::dontSendNotification);
         text.setText (n.text, false);
         introText.setText (n.introText, false);
@@ -1945,6 +1909,7 @@ private:
         if (loading) return;
         auto& n = settings.nano;
         n.chase = chaseCode (chase.getSelectedId());
+        if (const int o = chase.getSelectedId() - idOwn; o >= 0 && o < (int) own.size() && o != ownIndex) { ownIndex = o; editFrame = 0; n.studio = own[(size_t) o].scene; storeOwnList(); }
         n.fxSpeed = fxSpeed.getValue(); n.fxSwap = fxSwap.getToggleState();
         n.text = Nano::cleanText (text.getText());
         n.introText = Nano::cleanText (introText.getText());
@@ -1970,7 +1935,7 @@ private:
     // Laeuft FL, steuert das Skript die LEDs: dann zeigt das Skript die Lichtshow (liest die Einstellungen jede Sekunde neu)
     void previewOnDevice (const juce::String& kind)
     {
-        static int counter = 0;
+        static int counter = (int) (juce::Time::currentTimeMillis() / 1000 % 90000);      // nie dieselbe Nummer wie beim letzten Start
         settings.nano.preview = kind + ":" + juce::String (++counter);
         writeCfg();
         settings.nano.preview = {};
@@ -2014,7 +1979,7 @@ private:
     NanoDevice device;
     NanoLive live;
     juce::ToggleButton liveSwitch;
-    Ui::Row* liveRow = nullptr;
+    juce::Label liveTitle, liveInfo;
     Ui::Card* keyCard = nullptr;
     Ui::Row *modeRow = nullptr, *divRow = nullptr, *applyRow = nullptr, *applyRow_ = nullptr, *textRow = nullptr, *introTextRow = nullptr;
     juce::Array<Ui::Row*> advancedRows;
@@ -2075,7 +2040,7 @@ private:
     bool loading = false;
 
     // ---------- NANO CONTROL CENTER
-    NanoUi::SegmentBar tabs { { "Start", "Tasten", "Licht", "Hilfe" } };
+    NanoUi::SegmentBar tabs { { "Start", "Tasten", "Licht", "Eigene Effekte", "Hilfe" } };
     int shownTab = tabOverview;
     std::map<Ui::Card*, int> cardTab;
     // Samples
@@ -2108,15 +2073,16 @@ private:
     juce::TextButton scriptBtn, toShowBtn, toStudioBtn, toPresetsBtn;
     Ui::Row *scriptRow = nullptr, *devicesRow = nullptr, *chaseSumRow = nullptr, *studioSumRow = nullptr, *presetSumRow = nullptr, *seqSumRow = nullptr;
     juce::TextButton toSeqBtn;
-    // Lichtstudio
-    juce::ComboBox fxBox, rateBox, dirBox;
-    NanoUi::Holder studioPlayHolder, selHolder, frameNav, frameActions;
-    juce::TextButton studioPlay, studioOnNano, saveGroupBtn, deleteGroupBtn, prevFrame, nextFrame, addFrameBtn, copyFrameBtn, deleteFrameBtn, clearFrameBtn;
-    juce::Label frameLabel;
-    NanoUi::ButtonFlow groupFlow { 7 };
-    juce::ToggleButton useStopped, usePlaying;
-    Ui::Row *dirRow = nullptr, *selRow = nullptr;
-    Ui::Card *ledCardPtr = nullptr, *frameCardPtr = nullptr;
+    // Eigene Effekte
+    std::vector<Nano::Own::Effect> own;
+    int ownIndex = -1;
+    bool ownDirty = false, ownPreview = false, paintOn = true;
+    Nano::Own::Strip ownStrip;
+    juce::ComboBox ownBox, rateBox, dirBox;
+    NanoUi::Holder ownPick, ownFrameTools, ownMove, ownRun;
+    juce::TextButton ownNew, ownRename, ownDelete, frameAdd, frameCopy, frameClear, frameRemove, moveLeft, moveRight, moveUp, moveDown, moveInvert, studioPlay, ownUse;
+    Ui::Card* ownCard = nullptr;
+    Ui::Row *ownPickRow = nullptr, *ownStripRow = nullptr, *ownFrameRow = nullptr, *ownMoveRow = nullptr, *ownRateRow = nullptr, *ownDirRow = nullptr, *ownRunRow = nullptr;
     bool studioPlaying = true;
     int editFrame = 0;
     // Presets

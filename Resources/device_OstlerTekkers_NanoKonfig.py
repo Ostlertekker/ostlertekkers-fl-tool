@@ -335,7 +335,7 @@ def apply_config(text, target):
             frames = [f for f in value.split("/") if f]
             if len(frames) <= 64 and all(len(f) == 30 and set(f) <= set("01") for f in frames):
                 target[key] = frames
-        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO", "STUDIO", "SEQ") and len(value) <= 20:
+        elif key == "PREVIEW" and value.split(":")[0].upper() in ("INTRO", "OUTRO", "STUDIO", "SEQ", "OWN", "STILL", "END") and len(value) <= 24:
             target[key] = value.upper()
         elif key == "KICK_NAME":
             try:
@@ -404,7 +404,7 @@ def reload_if_changed():
     if CHASE == "BWK":
         CHASE, TEXT = "TEXT", TEXT or "BWK"
     if PREVIEW and PREVIEW != old_preview:              # "Ansehen" im FL Tool: Lichtshow jetzt am Geraet zeigen
-        intro = preview_show(PREVIEW.split(":")[0])
+        intro = preview_show(PREVIEW)
     old = buttons
     buttons = build()
     for key, button in buttons.items():                 # laufende Zustaende mitnehmen
@@ -877,6 +877,23 @@ class Studio:
             self.done = self.time >= self.limit
         lit = studio_mask(STUDIO_FX, STUDIO_LEDS, STUDIO_RATE, STUDIO_DIR, STUDIO_FRAMES, self.pos)
         return {(led_row(i), led_col(i)): 1.0 if lit[i] else 0.0 for i in range(30)}
+
+
+class Still:
+    """Ein stehendes Bild aus dem Editor des FL Tools (30 Lichter als Hex-Zahl)"""
+    cut = 0.5
+
+    def __init__(self, text):
+        self.time, self.done = 0.0, False
+        try:
+            self.mask = int(text, 16)
+        except ValueError:
+            self.mask, self.done = 0, True
+
+    def levels(self, seconds, beats):
+        self.time += seconds
+        self.done = self.done or self.time >= 600.0
+        return {(led_row(i), led_col(i)): float(self.mask >> i & 1) for i in range(30)}
 
 
 # ---------------------------------------------------------------- LED-Sequencer
@@ -1863,6 +1880,13 @@ class TvShow(LightShow):
 
 def preview_show(kind):
     """Lichtshow zum Ansehen (laeuft wie das Intro, solange FL nicht spielt)"""
+    kind, _, rest = kind.partition(":")
+    if kind == "END":                   # Editor im FL Tool zu: wieder die normale Lichtshow
+        return None
+    if kind == "OWN":                   # eigener Effekt im Editor: bis END, hoechstens zehn Minuten
+        return Studio(600.0)
+    if kind == "STILL":                 # ein Bild, an dem gerade gemalt wird
+        return Still(rest.split(":")[0])
     if kind == "STUDIO":
         return Studio(8.0)
     if kind == "SEQ":
@@ -3177,7 +3201,7 @@ def OnIdle():
     global refresh_at, reload_check_at
     now = time.perf_counter()
     if now >= reload_check_at:                          # einmal pro Sekunde: neue Einstellungen?
-        reload_check_at = now + 1.0
+        reload_check_at = now + (0.15 if isinstance(intro, (Studio, Still)) else 1.0)     # im Editor sofort
         try:
             reload_if_changed()
         except Exception as error:

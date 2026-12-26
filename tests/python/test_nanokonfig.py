@@ -887,5 +887,32 @@ class NanoKonfigTests(unittest.TestCase):
         m.reload_if_changed()
         self.assertTrue(m.intro.opening and m.intro.mode == "FUNKELN")
 
+    def test_editor_in_tool_shows_own_effect_and_single_picture(self):
+        m = self.load([])
+        m.OnInit()
+        m.intro = None
+        cfg = os.path.join(self.dir, "OstlerTekkers_NanoKonfig.cfg")
+        frames = "1" + "0" * 29 + "/" + "0" * 29 + "1"
+        base = [("STUDIO_FX", "CUSTOM"), ("STUDIO_RATE", "1"), ("STUDIO_FRAMES", frames)]
+        write_cfg.write(cfg, base + [("PREVIEW", "OWN:88881")])
+        self.assertTrue(m.reload_if_changed())
+        lit = lambda beats: [k for k, v in m.pick_scene(None).levels(0.05, beats).items() if v > 0]
+        self.assertEqual(lit(0.5), [(0, 5)])
+        self.assertEqual(lit(1.0), [(2, 4)])
+        for _ in range(400): m.intro.levels(0.05, 0.1)          # 20 Sekunden: laeuft weiter
+        self.assertFalse(m.intro.done)
+        write_cfg.write(cfg, base + [("PREVIEW", "STILL:20000003:88882")])
+        m.reload_if_changed()
+        self.assertEqual(sorted(lit(0)), [(0, 5), (0, 6), (2, 4)])
+        write_cfg.write(cfg, base)                              # normales Speichern beendet die Vorschau nicht
+        m.reload_if_changed()
+        self.assertIsInstance(m.intro, m.Still)
+        write_cfg.write(cfg, base + [("PREVIEW", "END:88883")])
+        m.reload_if_changed()
+        self.assertIsNone(m.intro)
+        write_cfg.write(cfg, base + [("PREVIEW", "STILL:QUATSCH:88884")])
+        m.reload_if_changed()
+        self.assertIsNot(m.pick_scene(None), m.intro or 0)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

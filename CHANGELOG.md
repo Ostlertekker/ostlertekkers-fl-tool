@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.80 – Eigene Lichtshow-Effekte und Live-Vorschau auf der nano
+
+- **Neuer Reiter „Eigene Effekte“:** Lichter mit der Maus auf das Gerät malen, Bild für Bild. Kopieren, verschieben, umkehren,
+  Tempo und Ablauf wählen. Bis zu 50 eigene Effekte, jeder mit Namen.
+- **Vorlagen:** leer, Laufschrift oder jeder vorhandene Effekt als Bilder zum Umbauen.
+- Eigene Effekte stehen im Reiter „Licht“ in der Auswahl, auch für ein einzelnes Gerät.
+- **„Live auf der nano“** sitzt wieder oben auf der Seite und ist immer zu sehen. Beim Malen zeigt die nano auch dann live mit,
+  wenn FL offen ist und gerade nicht spielt.
+
 ## 2.0.79 – APC Mini MK2 mit eigenem Menüpunkt, NovaStage aufgeräumt
 
 - **APC Mini MK2** steht jetzt direkt in der linken Leiste: Skript „Link Pads“ installieren und Bildschirmschoner einstellen.
