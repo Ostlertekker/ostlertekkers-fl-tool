@@ -4,6 +4,7 @@
 #include "Text.h"
 #include "Media.h"
 #include "LocalServer.h"
+#include "FLLocator.h"
 #include <array>
 
 // FL-Studio-Theme (.flstheme): Textdatei mit Key=Value, UTF-8 mit BOM, CRLF.
@@ -726,12 +727,65 @@ struct FLTheme
         return out.openedOk() && juce::PNGImageFormat().writeImageToStream (img, out);
     }
 
+    // ---------- Schonfassung fuer aeltere FL-Versionen
+    // Nimmt aus einer Theme-Datei den bewegten HTML-Hintergrund und das eigene Startbild des FL Tools heraus.
+    // Fremde Themes (andere HTML-Datei, anderes Startbild) bleiben unveraendert.
+    static juce::String simplified (const juce::String& content)
+    {
+        auto lines = juce::StringArray::fromLines (content);
+        bool ours = false;
+        for (auto& l : lines)
+            ours |= l.startsWith ("BackHTMLFileName=") && l.replaceCharacter ('\\', '/').trimEnd().endsWith ("_Hintergrund/index.html");
+        juce::StringArray out;
+        for (auto& l : lines)
+        {
+            if (l.startsWith ("SplashAnim=") && l.trimEnd().endsWith ("_Startbild.png")) continue;
+            if (ours && l.startsWith ("BackMode=")) out.add ("BackMode=0");
+            else if (ours && l.startsWith ("BackHTMLFileName=")) out.add ("BackHTMLFileName=Default.txt");
+            else out.add (l);
+        }
+        return out.joinIntoString ("\r\n");
+    }
+
+    // Schon eingetragene Themes entschaerfen - auch "__current.flstheme" (das merkt sich FL als aktives Theme und
+    // laedt es bei jedem Start wieder). Nur aufrufen, wenn FL nicht laeuft. Rueckgabe: Zahl der geaenderten Dateien.
+    static int repairInstalled (const juce::File& dir)
+    {
+        int changed = 0;
+        for (auto& f : dir.findChildFiles (juce::File::findFiles, false, "*.flstheme"))
+        {
+            juce::MemoryBlock raw;
+            if (! f.loadFileAsData (raw)) continue;
+            const auto text = f.loadFileAsString();
+            const auto fixed = simplified (text);
+            if (juce::StringArray::fromLines (fixed) == juce::StringArray::fromLines (text)) continue;
+            auto backups = dir.getChildFile ("_Sicherungen");
+            backups.createDirectory();
+            if (! f.copyFileTo (backups.getChildFile (f.getFileNameWithoutExtension() + "_" + juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".flstheme.bak"))) continue;
+            juce::MemoryOutputStream o;
+            const auto* b = static_cast<const juce::uint8*> (raw.getData());
+            if (raw.getSize() >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) o.write (b, 3);        // BOM behalten
+            o << fixed;
+            if (f.replaceWithData (o.getData(), o.getDataSize())) ++changed;
+        }
+        // Falls FL sich die Seite noch woanders gemerkt hat: Statt der Animation liegt dort jetzt ein stehendes Bild
+        for (auto& d : dir.findChildFiles (juce::File::findDirectories, false, "*_Hintergrund"))
+        {
+            auto page = d.getChildFile ("index.html");
+            if (! page.existsAsFile() || page.loadFileAsString().contains ("OTFL-STILL")) continue;
+            page.replaceWithText ("<!doctype html><html><head><meta charset=\"utf-8\"><!-- OTFL-STILL --><style>html,body{margin:0;height:100%;overflow:hidden;background:#000}"
+                                  "img{width:100%;height:100%}</style></head><body><img src=\"../" + d.getFileName() + ".png\" alt=\"\"></body></html>\n", false, false, "\n");
+        }
+        return changed;
+    }
+
     // Schreibt Theme, Vorschaubild (thm<name>.jpg) und Hintergrund in den Theme-Ordner von FL
     juce::Result install (juce::Point<int> screenSize) const
     {
         auto dir = themeFolder();
         if (! dir.createDirectory()) return juce::Result::fail (de ("Theme-Ordner nicht beschreibbar: ") + dir.getFullPathName());
         auto stem = fileStem();
+        const bool simple = FLLocator::simpleThemes();       // aeltere FL-Version: stehendes Bild, kein eigenes Startbild
 
         auto bg = dir.getChildFile (stem + "_Hintergrund.png");
         auto pic = backgroundPicture (screenSize.x, screenSize.y);
@@ -747,7 +801,7 @@ struct FLTheme
 
         // Bewegter Hintergrund: HTML-Seite (FL unter Windows: View -> Background -> HTML document)
         juce::String htmlPath;
-        if (hasMovingBackground())
+        if (hasMovingBackground() && ! simple)
         {
             Media::Options mo;
             mo.background = backColour;
@@ -796,7 +850,7 @@ struct FLTheme
         // Eigenes FL-Startbild
         juce::String splashAnim;
         auto splashFile = dir.getChildFile (stem + "_Startbild.png");
-        if (usesOwnFLSplash())
+        if (usesOwnFLSplash() && ! simple)
         {
             int fw = 0, fh = 0;
             auto strip = makeBootStrip (fw, fh);

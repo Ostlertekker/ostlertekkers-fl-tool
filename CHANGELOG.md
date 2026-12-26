@@ -2,6 +2,30 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.73 – nanoKONTROL2 kinderleicht, Samples je Gerät, Kick Builder aufgeräumt, Themes ohne Hänger
+
+- **nanoKONTROL2 aufgeräumt:** statt neun Reitern nur noch Start, Tasten, Licht und Hilfe. Lichtstudio, Sequencer, Audio,
+  Presets, Profile, Direktbelegung, MIDI-Monitor und die Experten-Regler sind aus dem Menü entfernt. Was damit schon
+  eingestellt war, läuft weiter. „Alles auf Standard“ fragt jetzt vorher nach.
+- **Kick Builder und ESX-1 Builder:** Export Center entfernt. **Speichern** und **Exportieren** sitzen jetzt auf beiden
+  Seiten oben rechts an derselben Stelle und gelten für die offene Seite.
+- **ESX-1 Builder:** „Übernehmen“, „Samples …“, „Zufall“ und „Nach FL ziehen“ aus der Leiste entfernt.
+
+- **Samples unter „Tasten“:** zeigt für jede nano, welches Sample an welcher Taste hängt. Vorhandene
+  „Link to controller“-Verknüpfungen werden aus dem offenen Projekt gelesen, am Projekt wird nichts geändert.
+- **Von Hand zuweisen:** Klick auf eine Taste, Sample wählen. Gilt nur für diese nano und merkt sich den Kanalnamen, bleibt
+  also beim Umsortieren richtig. Beim erneuten Erkennen bleibt die eigene Wahl erhalten.
+- **Lichtshow läuft bei Play, Pause und Stop.** Klingt ein Sample, leuchtet seine Taste darüber, danach übernimmt wieder die
+  Show. Abschaltbar unter „Licht“.
+- **Eigene Lichtshow je nano** (bei mehreren Geräten) und „Gerät zeigen“ (die gewählte nano blinkt kurz).
+
+- **FL Studio 21 bis 2025:** Themes werden mit stehendem Hintergrundbild und dem normalen FL-Startbild eingetragen. Der
+  bewegte HTML-Hintergrund kann ältere Versionen zum Hängen bringen. Farben und Bild bleiben gleich.
+- **Reparatur:** Ist so ein Theme schon aktiv, stellt das FL Tool es beim Öffnen von selbst um, sobald FL beendet ist.
+  Die alte Datei liegt danach in `Themes/_Sicherungen`.
+- Sind mehrere FL-Versionen installiert, zählt die älteste, weil sich alle denselben Theme-Ordner teilen.
+- Mit FL Studio 2026 bleibt alles wie bisher.
+
 ## 2.0.72 – ESX-1 Builder: eine kompakte Werkzeugleiste
 
 - **ESX-1 Builder:** Aus drei Zeilen über der Wellenform wird eine, geordnet nach Transport, Part, Ansicht, Werkzeugen

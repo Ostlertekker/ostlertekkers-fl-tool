@@ -1,7 +1,7 @@
 """Automatische Tests fuer das FL-Skript "OstlerTekkers NanoKonfig".
 FL Studio wird durch kleine Nachbildungen (stubs/) ersetzt. Start: python3 tests/python/test_nanokonfig.py
 """
-import importlib, os, shutil, sys, tempfile, unittest
+import importlib, os, shutil, sys, tempfile, types, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "..", "Resources", "device_OstlerTekkers_NanoKonfig.py")
@@ -85,10 +85,11 @@ class NanoKonfigTests(unittest.TestCase):
             device.getPortNumber, device.findEventID = old
             if old_rec is not None: general.processRECEvent = old_rec
 
-    def two(self, ports="1,2"):
+    def two(self, ports="1,2", extra=(("SAMPLE_SHOW", "false"),)):
         """Zwei Instanzen im selben Ordner, jede mit eigenem device-Modul (eigener Port, eigener Ausgang)"""
-        import types, device
-        a = self.load([("PORTS", ports), ("INTRO", "false"), ("AUTO_CHANNELS", "false")] if ports else [("INTRO", "false"), ("AUTO_CHANNELS", "false")])
+        import device
+        a = self.load(([("PORTS", ports)] if ports else []) + [("INTRO", "false"), ("AUTO_CHANNELS", "false")]
+                      + list(extra))
         sys.modules.pop(a.__name__)
         sys.path.insert(0, self.dir)
         b = importlib.import_module(a.__name__)
@@ -141,6 +142,172 @@ class NanoKonfigTests(unittest.TestCase):
         a.OnIdle(); self.assertIsNotNone(a.engine.scene)
         a.OnMidiMsg(E(key[0], key[1], 127)); a.team.keys_until = 0.0; a.OnIdle()
         self.assertIsNone(a.engine.scene)
+
+    # ------------------------------------------------ Samples: Erkennung, Zuweisung, LEDs ueber der Lichtshow
+    RACK = ["Kick", "Snare", "HiHat", "Clap", "Vocal", "FX", "Percussion", "Bass"]
+
+    @staticmethod
+    def hexname(name):
+        return name.encode("utf-8").hex()
+
+    def studio(self, extra=(), links=None, rack=None, ports="1,2", count=2):
+        """Nachgebautes FL: Rack mit Namen und Pegeln, Verknuepfungen je Port. links = {(Port, Taste): Ereignis}"""
+        a, b = self.two(ports, tuple(extra))
+        fl = types.SimpleNamespace(rack=list(rack or self.RACK), level={}, muted=set(), play=False, links=dict(links or {}), title="Tekk 1", calls=[])
+        for m, port in ((a, 1), (b, 2)):
+            m.channels.channelCount = lambda *x: len(fl.rack)
+            m.channels.getChannelName = lambda i, *x: fl.rack[i]
+            m.channels.getChannelType = lambda i, *x: 0
+            m.channels.getActivityLevel = lambda i, *x: fl.level.get(i, 0.0)
+            m.channels.getGridBitWithLoop = lambda *x: False
+            m.channels.isChannelMuted = lambda i, *x: i in fl.muted
+            def mute(i, *x):
+                fl.calls.append(i); fl.muted ^= {i}
+            m.channels.muteChannel = mute
+            m.transport.isPlaying = lambda: fl.play
+            m.general.getProjectTitle = lambda: fl.title
+            m.transport.getSongPos = lambda *x, t0=m.time.perf_counter(): (m.time.perf_counter() - t0) * 2.5 * m.general.getRecPPQ()    # 150 BPM
+            m.midi.EncodeRemoteControlID = lambda p, c, cc: (p, c, cc)
+            ids = {(p, cc): cid for cid, cc in list(zip(m.CONTROL_IDS, m.SOLO_CC + m.MUTE_CC + m.REC_CC)) for p in (1, 2)}
+            m.device.findEventID = lambda code, f, ids=ids, g=m.GROUP_CH - 1: fl.links.get((code[0], ids.get((code[0], code[2])))
+                                                                                         if code[1] == g else None, 0xFFFFFFFF)
+            m.device.getLinkedParamName = lambda e: "Mute" if e & 0xFFFF == 1 else "Channel volume"
+            m.look_up_at = 0.0; m.bridge.scan_at = 0.0
+        def run(n=3):
+            for _ in range(n):
+                a.look_up_at = b.look_up_at = 0.0
+                a.OnIdle(); b.OnIdle()
+        fl.run = run
+        run()
+        return a, b, fl
+
+    def table(self, port):
+        with open(os.path.join(self.dir, "OstlerTekkers_NanoKonfig.%d.links" % port), encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        self.assertEqual((lines[0], lines[-1]), ("LINKS1", "END"))
+        return {l.split("\t")[1]: l.split("\t")[2:] for l in lines if l.startswith("L\t")}, lines
+
+    def lit(self, m, control):
+        """Leuchtet die LED im fertigen Bild wegen eines Samples?"""
+        return any(m.control_id(x) == control for x in m.engine.forced)
+
+    def test_samples_found_from_links(self):
+        """Test 1, 3: vorhandene Verknuepfungen je nano werden gelesen, nichts wird erfunden"""
+        links = {(1, "S1"): (0 << 16) | 1, (1, "S2"): (1 << 16) | 1, (1, "M3"): (2 << 16) | 0, (2, "S1"): (4 << 16) | 1}
+        a, b, fl = self.studio(links=links)
+        one, lines = self.table(1); two, _ = self.table(2)
+        self.assertEqual(one["S1"], ["A", "CH", "0", "Kick", "Mute"])
+        self.assertEqual(one["S2"][3], "Snare")
+        self.assertEqual(one["M3"], ["A", "CH", "2", "HiHat", "Channel volume"])
+        self.assertEqual(one["S4"], ["N", "", "", "", ""], "nicht verknuepft = nicht zugeordnet")
+        self.assertEqual(two["S1"][3], "Vocal"); self.assertEqual(two["S2"][0], "N")
+        self.assertEqual(len(one), 46); self.assertIn("P\tTekk 1", lines); self.assertIn("C\t0\t0\tKick", lines)
+        self.assertEqual(fl.calls, [], "Erkennen aendert nichts am Projekt")
+
+    def test_show_runs_in_play_pause_stop(self):
+        """Test 2, 4, 5: Lichtshow laeuft bei Stop, Pause und Play auf beiden, auch mit aktiven Tasten"""
+        a, b, fl = self.studio(links={(1, "S1"): 1, (2, "S1"): (1 << 16) | 1})
+        for play in (False, True, False, True):
+            fl.play = play; fl.run()
+            for m in (a, b):
+                self.assertIs(m.engine.scene, m.chase, "Play" if play else "Pause")
+                sent = len(m.device.sent); end = m.time.perf_counter() + 1.2
+                while m.time.perf_counter() < end:
+                    m.OnIdle(); m.time.sleep(0.01)
+                self.assertGreater(len(m.device.sent), sent, "Animation friert nicht ein")
+        self.assertEqual(a.team.pauses, b.team.pauses)
+
+    def test_sample_leds_over_show(self):
+        """Test 6, 7, 8: klingende Samples leuchten auf ihrer LED, mehrere zugleich, dasselbe Sample auf zwei Tasten"""
+        links = {(1, "S1"): 1, (1, "S2"): (1 << 16) | 1, (2, "R5"): 1}
+        a, b, fl = self.studio(links=links)
+        fl.play = True; fl.run()
+        self.assertFalse(self.lit(a, "S1") or self.lit(a, "S2") or self.lit(b, "R5"))
+        fl.level = {0: 0.9}; fl.run()
+        self.assertTrue(self.lit(a, "S1") and self.lit(b, "R5")); self.assertFalse(self.lit(a, "S2"))
+        self.assertFalse(self.lit(b, "S1"), "auf nano 2 ist S1 nicht zugewiesen")
+        s1 = next(x for x in a.buttons.values() if a.control_id(x) == "S1")
+        for _ in range(12):
+            a.time.sleep(0.006); a.OnIdle(); self.assertEqual(s1.sent, 127, "Sample hat Vorrang, kein Flackern")
+        fl.level = {0: 0.9, 1: 0.5}; fl.run()
+        self.assertTrue(self.lit(a, "S1") and self.lit(a, "S2"))
+        fl.level = {}; a.time.sleep(0.08); fl.run()
+        self.assertFalse(self.lit(a, "S1") or self.lit(a, "S2")); self.assertIs(a.engine.scene, a.chase, "Lichtshow uebernimmt wieder")
+        fl.muted = {0}; fl.level = {0: 0.9}; fl.run()
+        self.assertFalse(self.lit(a, "S1"), "stummer Kanal leuchtet nicht")
+
+    def test_only_changes_are_sent(self):
+        """Keine doppelten MIDI-Ausgaben: nie zweimal derselbe Zustand hintereinander fuer eine LED"""
+        a, b, fl = self.studio(links={(1, "S1"): 1})
+        fl.play = True; a.device.sent.clear(); last = {}
+        for i in range(120):
+            fl.level = {0: 0.9 if i % 20 < 8 else 0.0}; a.OnIdle(); a.time.sleep(0.006)
+        for msg in a.device.sent:
+            key, value = msg & 0xFFFF, msg >> 16
+            self.assertNotEqual(last.get(key), value); last[key] = value
+
+    def test_manual_assignment(self):
+        """Test 4, 9, 12: eigene Zuweisung je nano, nach Namen, bleibt beim Umsortieren und in anderen Projekten richtig"""
+        h = self.hexname
+        maps = [("MAP1", "S1:%s@4;S2:@-1;S3:%s@9;M1:%s@7" % (h("Vocal"), h("Gibtsnicht"), h("Bass"))), ("MAP2", "S1:%s@5" % h("FX"))]
+        a, b, fl = self.studio(extra=maps, links={(1, "S1"): 1, (1, "S2"): (1 << 16) | 1})
+        one, _ = self.table(1); two, _ = self.table(2)
+        self.assertEqual(one["S1"], ["M", "CH", "4", "Vocal", ""], "von Hand geht vor Erkennung")
+        self.assertEqual(one["S2"][0], "0"); self.assertEqual(one["S3"], ["X", "", "", "Gibtsnicht", ""]); self.assertEqual(two["S1"][3], "FX")
+        fl.play = True; fl.level = {4: 0.9}; fl.run()
+        self.assertTrue(self.lit(a, "S1")); self.assertFalse(self.lit(b, "S1") or self.lit(a, "S2"))
+        # Rack umsortiert: gleicher Name, andere Nummer
+        fl.rack = ["Vocal", "Kick", "Snare", "HiHat"]; fl.level = {0: 0.9}; fl.run(); self.assertTrue(self.lit(a, "S1"))
+        # zwei Kanaele mit demselben Namen, keiner an der gemerkten Stelle: Konflikt statt raten
+        fl.rack = ["Vocal", "Vocal", "Snare"]; a.bridge.scan_at = 0.0; fl.run()
+        self.assertEqual(self.table(1)[0]["S1"][0], "C"); self.assertFalse(self.lit(a, "S1"))
+        # anderes Projekt ohne diesen Namen: automatische Erkennung gilt wieder
+        fl.rack = ["Kick 2", "Snare 2"]; fl.title = "Tekk 2"; a.bridge.scan_at = 0.0; fl.run()
+        one, lines = self.table(1)
+        self.assertEqual(one["S1"], ["A", "CH", "0", "Kick 2", "Mute"]); self.assertIn("P\tTekk 2", lines)
+
+    def test_manual_press_mutes_only_when_not_linked(self):
+        h = self.hexname
+        a, b, fl = self.studio(extra=[("MAP1", "S1:%s@4;S2:%s@5" % (h("Vocal"), h("FX")))], links={(1, "S2"): (1 << 16) | 1})
+        g = 0xB0 | (a.GROUP_CH - 1)
+        a.OnMidiMsg(E(g, a.SOLO_CC[0], 127)); self.assertEqual(fl.calls, [4])
+        a.OnMidiMsg(E(g, a.SOLO_CC[1], 127)); self.assertEqual(fl.calls, [4], "in FL verknuepft: FL schaltet selbst")
+
+    def test_relink_and_rescan(self):
+        """Test 9: Verknuepfung in FL geaendert, "Neu erkennen" schreibt sofort neu, eigene Zuweisung bleibt"""
+        import time
+        a, b, fl = self.studio(extra=[("MAP1", "M1:%s@7" % self.hexname("Bass"))], links={(1, "S1"): 1})
+        def live(rescan, port=0, ident=0):
+            with open(os.path.join(self.dir, "OstlerTekkers_NanoKonfig.live"), "w") as f:
+                f.write("LIVE1\n%.3f\n%d\n%d\n%d\nEND" % (time.time(), rescan, port, ident))
+            for m in (a, b): m.bridge.look_at = 0.0
+        live(1); fl.run()
+        fl.links = {(1, "S1"): (3 << 16) | 1}; live(2); fl.run()
+        one, _ = self.table(1)
+        self.assertEqual(one["S1"][3], "Clap"); self.assertEqual(one["M1"][0], "M")
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "OstlerTekkers_NanoKonfig.1.leds")))
+        with open(os.path.join(self.dir, "OstlerTekkers_NanoKonfig.1.leds")) as f: self.assertEqual(len(f.read()), 30)
+        live(2, 2, 1); fl.run()
+        self.assertIsInstance(b.engine.scene, b.Ident); self.assertIs(a.engine.scene, a.chase, "nur die gewaehlte nano blinkt")
+        b.team.ident_until = 0.0; fl.run(); self.assertIs(b.engine.scene, b.chase)
+
+    def test_one_unplugged_other_keeps_running(self):
+        """Test 10: Ausgang der einen nano wirft Fehler / fehlt - die andere laeuft weiter"""
+        a, b, fl = self.studio(links={(2, "S1"): 1})
+        a.device.isAssigned = lambda: False
+        fl.play = True; fl.level = {0: 0.9}; sent = len(b.device.sent); before = len(a.device.sent)
+        for _ in range(60): fl.run(1); b.time.sleep(0.01)
+        self.assertEqual(len(a.device.sent), before); self.assertTrue(self.lit(b, "S1")); self.assertGreater(len(b.device.sent), sent)
+
+    def test_own_show_per_device(self):
+        a, b, fl = self.studio(extra=[("CHASE", "GAMING"), ("SHOW2", "TEXT")])
+        self.assertEqual((type(a.chase).__name__, type(b.chase).__name__), ("Gaming", "Banner"))
+        a, b, fl = self.studio(extra=[("SHOW1", "OFF")])
+        self.assertIsNone(a.chase); self.assertIsNotNone(b.chase)
+
+    def test_bad_map_is_ignored(self):
+        m = self.load([("MAP1", "S1:zz@1;Q9:4b@1;S2:4b69636b@x;S3:4b69636b@2")])
+        self.assertEqual(m.MAPS, {1: {"S3": [("Kick", 2)]}})
 
     def test_links_from_before(self):
         """Verknuepfungen aus der Zeit vor der NanoKonfig gelten weiter (Werk und eigener KORG-Editor)"""

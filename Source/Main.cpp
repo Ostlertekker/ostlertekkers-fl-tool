@@ -27,6 +27,8 @@ public:
         juce::Logger::setCurrentLogger (logger.get());
         settings = std::make_unique<AppSettings>();
         FLMidiSetup::wantedDevices() = settings->nanoDevices;
+        FLLocator::chosen() = settings->flPath;
+        repairThemes ("Start");
         Lang::english() = settings->wantsEnglish();       // Sprache vor dem Aufbau der Oberflaeche festlegen
         // Setup per Kommandozeile (z. B. Doppelklick auf .otfl): --import-setup <datei> / --export-setup <datei>
         {
@@ -176,6 +178,14 @@ private:
     }
 
     // NanoKonfig aktuell halten, Einstellungen schreiben, dann Startscreen + FL
+    // Aeltere FL-Version: schon eingetragene bewegte Themes entschaerfen, damit FL wieder startet
+    void repairThemes (const char* when)
+    {
+        if (Platform::findFL().running || ! FLLocator::simpleThemes()) return;
+        if (const int n = FLTheme::repairInstalled (FLTheme::themeFolder()); n > 0)
+            juce::Logger::writeToLog (juce::String ("FL-Themes (") + when + "): " + juce::String (n) + " fuer aeltere FL-Version entschaerft");
+    }
+
     void ensureNano (const char* when)
     {
         auto st = Nano::installState();
@@ -213,7 +223,7 @@ private:
         if (settings == nullptr) return;
         const bool running = Platform::findFL().running;
         if (flWasRunning && ! running)      // FL schreibt seine Einstellungen beim Beenden, darum kurz warten
-            juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) ensureNano ("FL beendet"); });
+            juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) { ensureNano ("FL beendet"); repairThemes ("FL beendet"); } });
         flWasRunning = running;
         if (Nano::installState() == Nano::InstallState::current && ! Nano::cfgCurrent (settings->nano))
             Nano::writeCfg (settings->nano);
@@ -245,8 +255,10 @@ private:
                 size = { juce::roundToInt (d->totalArea.getWidth() * d->scale), juce::roundToInt (d->totalArea.getHeight() * d->scale) };
             settings->theme.install (size);
         }
+        FLLocator::chosen() = settings->flPath;
+        repairThemes ("FL-Start");
         // Eigenes FL-Startbild aktiv: kein Startbildschirm vom FL Tool, FL zeigt sein (eigenes) Startbild selbst
-        if (settings->theme.usesOwnFLSplash())
+        if (settings->theme.usesOwnFLSplash() && ! FLLocator::simpleThemes())
         {
             if (window != nullptr) window->setVisible (false);
             if (settings->soundOn)                        // Bootsound laeuft trotzdem, waehrend FL mit dem eigenen Bootlogo startet

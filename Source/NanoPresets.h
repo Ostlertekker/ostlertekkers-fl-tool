@@ -68,7 +68,7 @@ namespace Nano::Presets
         if (key == "FN_FADER" || key == "FN_KNOB") return list8 ([] (const juce::String& x) { return Settings::validCcFunction (x.toUpperCase()); });
         if (key.startsWith ("FN_")) return validFunction (v) ? juce::String() : key + ": unbekannte Funktion \"" + v + "\"";
         if (juce::StringArray { "CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD" }.contains (key)) return validMode (v) ? juce::String() : key + ": unbekannter Licht-Modus";
-        if (juce::StringArray { "STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING", "SMOOTH", "AUTO_SETUP",
+        if (juce::StringArray { "SAMPLE_SHOW", "STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING", "SMOOTH", "AUTO_SETUP",
                                 "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP" }.contains (key))
             return v == "true" || v == "false" ? juce::String() : key + ": true oder false erwartet";
         if (juce::StringArray { "LED_EARLY_MS", "FADE_BEATS", "GAMING_BEATS", "EYE_SECONDS", "CHASE_BEATS", "INTRO_SECONDS",

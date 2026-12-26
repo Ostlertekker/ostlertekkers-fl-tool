@@ -724,6 +724,73 @@ struct FLMidiSetupTests : juce::UnitTest
             expect (! Nano::parseScriptState ("NANO1\n0.000\n1000.0\n900.0\n3\n1\nok\n1\n\nEND", 1020.0).running);
             expect (! Nano::parseScriptState ("NANO1\n0.0", 1.0).running);
         }
+        beginTest ("Samples: Meldung des Skripts lesen, von Hand zuweisen, je nano und je Projekt, speichern");
+        {
+            using namespace Nano::Samples;
+            struct Reset { Store old = store(); ~Reset() { store() = old; } } resetAfter;
+            const char* text = "LINKS1\nP\tTekk 1\nC\t0\t0\tKick\nC\t1\t0\tSn\xc3\xa4re, 2;@\nL\tS1\tA\tCH\t0\tKick\tMute\nL\tS2\tN\t\t\t\t\nL\tM1\tX\t\t\tAlt\t\nL\tF1\tA\tMX\t3\tInsert 3\tVolume\nEND";
+            auto r = parseReport (juce::String::fromUTF8 (text));
+            expect (r.valid && r.project == "Tekk 1" && r.channels.size() == 2);
+            expect (r.link ("S1").state == "A" && r.link ("S1").name == "Kick" && r.link ("S1").number == 0);
+            expect (r.link ("R8").state == "N", "nicht gemeldet = nicht zugeordnet");
+            expectEquals (r.count ("A"), 1, "Fader zaehlen nicht als Taste"); expectEquals (r.count ("X"), 1);
+            expect (! parseReport ("LINKS1\nP\tx").valid, "halb geschriebene Datei wird nicht benutzt");
+
+            Map m;
+            assign (m, "S1", Choice::channel, r, 1);
+            expect (m["S1"].size() == 1 && m["S1"][0].name == r.channels[1].name && m["S1"][0].index == 1);
+            Nano::Samples::Report other; other.valid = true; other.channels = { { 0, 0, "Bass" }, { 1, 0, "Vocal" } };       // anderes Projekt
+            assign (m, "S1", Choice::channel, other, 1);
+            expect (m["S1"].size() == 2, "Zuweisung des ersten Projekts bleibt");
+            assign (m, "S1", Choice::channel, other, 0);
+            expect (m["S1"].size() == 2 && m["S1"][0].name == "Bass", "im selben Projekt wird ersetzt");
+            assign (m, "S1", Choice::none, other); expect (m["S1"].size() == 2 && m["S1"][1].name.isEmpty());
+            assign (m, "S1", Choice::automatic, other); expect (m["S1"].size() == 1 && m["S1"][0].name == r.channels[1].name);
+            assign (m, "M1", Choice::none, r);
+            store() = {}; store().maps[1] = m; store().maps[2]["S1"] = { { "FX", 5 } }; store().shows[2] = "TEXT";
+            auto again = parse (lines (store()));
+            expect (again.maps == store().maps && again.shows == store().shows, "speichern und laden, auch mit Umlaut und Sonderzeichen");
+            Nano::Settings s; auto cfg = s.cfgText ({ 1, 2 });
+            expect (cfg.contains ("\nMAP1=") && cfg.contains ("\nMAP2=S1:4658@5\n") && cfg.contains ("\nSHOW2=TEXT\n") && cfg.contains ("SAMPLE_SHOW=true"));
+            Nano::Settings old; old.loadLines ({ "SAMPLE_SHOW=false" }); expect (! old.sampleShow); Nano::Settings before; before.loadLines ({ "CHASE=TEXT" }); expect (before.sampleShow && before.chase == "TEXT", "alte Einstellungen bleiben");
+            if (auto f = juce::SystemStats::getEnvironmentVariable ("OTFL_CFG_OUT", {}); f.isNotEmpty()) juce::File (f).replaceWithText (cfg, false, false, "\n");
+        }
+        beginTest ("Seite Samples: Raster, Menue, Zuweisung je nano");
+        {
+            struct Reset { Nano::Samples::Store old = Nano::Samples::store(); ~Reset() { Nano::Samples::store() = old; } } resetAfter;
+            Nano::Samples::store() = {};
+            AppSettings app; NanoPage page (app); page.setSize (900, 1000);
+            page.showTab (NanoPage::tabSamples); expectEquals (page.currentTab(), (int) NanoPage::tabSamples);
+            auto& v = page.getSamplesView();
+            juce::String t = "LINKS1\nP\tHardtekk Live\n"; juce::StringArray names { "Kick", "Snare", "HiHat", "Clap", "Vocal", "FX Riser", "Percussion", "Bass Rolling 150" };
+            for (int i = 0; i < 40; ++i) t << "C\t" << i << "\t0\t" << (i < 8 ? names[i] : "Sample " + juce::String (i + 1)) << "\n";
+            for (int i = 0; i < 6; ++i) t << "L\tS" << (i + 1) << "\tA\tCH\t" << i << "\t" << names[i] << "\tMute\n";
+            t << "L\tM1\tM\tCH\t7\tBass Rolling 150\t\nL\tM2\tX\t\t\tAlte Kick\t\nL\tM3\tC\t\t\t\t\nL\tM4\t0\t\t\t\t\nL\tF1\tA\tCH\t0\tKick\tChannel volume\nL\tF2\tA\tMX\t3\tInsert 3\tVolume\nL\tK1\tA\tCH\t0\tKick\tPanning\nEND";
+            v.report = Nano::Samples::parseReport (t); v.leds = "100100000000000000000000000100";
+            auto cells = v.cells(); expectEquals ((int) cells.size(), 46);
+            for (size_t i = 0; i < cells.size(); ++i)
+            {
+                expect (v.getLocalBounds().contains (cells[i].r) && cells[i].r.getHeight() >= 28, cells[i].id);
+                for (size_t k = i + 1; k < cells.size(); ++k) expect (! cells[i].r.intersects (cells[k].r));
+            }
+            auto menu = page.sampleMenu ("S1"); int items = 0, subs = 0;
+            for (juce::PopupMenu::MenuItemIterator it (menu); it.next();) { ++items; subs += it.getItem().subMenu != nullptr ? 1 : 0; }
+            expectEquals (subs, 2, "40 Kanaele in zwei Untermenues");
+            page.setSample (1, "S7", 100 + 6); page.setSample (2, "S7", 100 + 3);
+            expect (Nano::Samples::store().maps[1]["S7"][0].name == "Percussion" && Nano::Samples::store().maps[2]["S7"][0].name == "Clap", "je nano getrennt");
+            page.setSample (1, "S7", 1); expect (Nano::Samples::store().maps.count (1) == 0, "wieder automatisch");
+            if (auto d = juce::SystemStats::getEnvironmentVariable ("OTFL_SHOTS", {}); d.isNotEmpty())
+            {
+                page.setSize (901, 1000); page.showTab (NanoPage::tabSamples); v.report = Nano::Samples::parseReport (t); v.leds = "100100000000000000000000000100";
+                for (int k = 0; k < 4; ++k)
+                {
+                    page.showTab (NanoPage::menuTabs[k]);
+                    if (k == 1) { v.report = Nano::Samples::parseReport (t); v.leds = "100100000000000000000000000100"; page.updateSampleKey(); }
+                    auto img = page.createComponentSnapshot (page.getLocalBounds(), true, 1.5f);
+                    auto f = juce::File (d).getChildFile ("nano_menue" + juce::String (k + 1) + ".png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
+                }
+            }
+        }
         beginTest ("Zweite nano ohne eigenen Ausgang nimmt der ersten den Ausgang nicht weg");
         {
             MS m; auto I = in ("26"), O = out ("26");
@@ -1150,6 +1217,7 @@ struct ThemeGeneratorTests : juce::UnitTest
     ThemeGeneratorTests() : juce::UnitTest ("Theme-Generator", "OTFL") {}
     void runTest() override
     {
+        FLLocator::simpleThemesOverride() = 0;       // wie mit FL 2026
         beginTest ("12 Effekte: Quelle hin und zurueck, Tempo, eigene Farben");
         for (int i = 1; i <= HoloFx::effectCount; ++i)
         {
@@ -1204,6 +1272,54 @@ struct ThemeGeneratorTests : juce::UnitTest
             FLTheme back { FLTheme::Blank{} };
             back.fromFileText (t.toFileText ("x.png"));
             expect (back.selected == t.selected && back.meters[5] == t.meters[5], t.name + ": Datei hin und zurueck");
+        }
+
+        beginTest ("Aeltere FL-Versionen: Version erkennen, Theme ohne HTML und Startbild, Reparatur");
+        {
+            expectEquals (FLLocator::majorFrom ("24.2.0.4503"), 24); expectEquals (FLLocator::majorFrom ("2025.1"), 25);
+            expectEquals (FLLocator::majorFrom (" 21"), 21); expectEquals (FLLocator::majorFrom ("2024.app"), 24); expectEquals (FLLocator::majorFrom (".app"), 0);
+            using V = std::vector<int>;
+            expect (FLLocator::simpleThemesFor (V { 21 }) && FLLocator::simpleThemesFor (V { 24 }) && FLLocator::simpleThemesFor (V { 25 }));
+            expect (! FLLocator::simpleThemesFor (V { 26 }) && ! FLLocator::simpleThemesFor (V { 27, 26 }));
+            expect (FLLocator::simpleThemesFor (V { 26, 24 }), "gemeinsamer Ordner: die aelteste zaehlt");
+            expect (FLLocator::simpleThemesFor (V { 0 }) && FLLocator::simpleThemesFor (V {}), "unbekannt = vorsichtig");
+
+            struct Reset { int old = FLLocator::simpleThemesOverride(); ~Reset() { FLLocator::simpleThemesOverride() = old; } } reset;
+            FLTheme t = FLTheme::preset (11); t.name = "Test Alt FL"; t.flSplashOn = true; t.bootSource = 0;
+            auto dir = FLTheme::themeFolder(); auto file = dir.getChildFile (t.fileStem() + ".flstheme");
+            auto splash = dir.getChildFile (t.fileStem() + "_Startbild.png"); auto htmlDir = dir.getChildFile (t.fileStem() + "_Hintergrund");
+            FLLocator::simpleThemesOverride() = 1;
+            expect (t.install ({ 320, 180 }).wasOk());
+            auto text = file.loadFileAsString();
+            expect (text.contains ("BackMode=0") && ! text.contains ("index.html") && ! text.contains ("SplashAnim") && ! splash.existsAsFile(), "alt: nur das Bild");
+            expect (text.contains ("BackPicFilename=" + t.fileStem() + "_Hintergrund.png"));
+            FLLocator::simpleThemesOverride() = 0;
+            expect (t.install ({ 320, 180 }).wasOk());
+            expect (file.loadFileAsString().contains ("BackMode=2") && file.loadFileAsString().contains ("SplashAnim"), "neu: wie bisher");
+
+            // Reparatur in einem eigenen Ordner: eigenes Theme, von FL gemerktes, fremdes
+            auto rd = juce::File::createTempFile ("themes"); rd.createDirectory();
+            const juce::String mine = "Hue=1\r\nBackMode=2\r\nBackPicFilename=OT_Hintergrund.png\r\nBackHTMLFileName=C:\\Users\\x\\Themes\\OT_Hintergrund\\index.html\r\nSplashAnim=24-OT_Startbild.png\r\nBackColor=-1\r\n";
+            const juce::String foreign = "Hue=1\r\nBackMode=2\r\nBackHTMLFileName=Default.txt\r\nSplashAnim=10-other.png\r\n";
+            juce::MemoryOutputStream bom; bom.writeByte ((char) 0xef); bom.writeByte ((char) 0xbb); bom.writeByte ((char) 0xbf); bom << mine;
+            rd.getChildFile ("OT.flstheme").replaceWithData (bom.getData(), bom.getDataSize());
+            rd.getChildFile ("__current.flstheme").replaceWithText (mine, false, false, nullptr);
+            rd.getChildFile ("Fremd.flstheme").replaceWithText (foreign, false, false, nullptr);
+            auto page = rd.getChildFile ("OT_Hintergrund/index.html"); page.create(); page.replaceWithText ("<script>requestAnimationFrame(x)</script>");
+            expectEquals (FLTheme::repairInstalled (rd), 2);
+            const juce::String want = "Hue=1\r\nBackMode=0\r\nBackPicFilename=OT_Hintergrund.png\r\nBackHTMLFileName=Default.txt\r\nBackColor=-1\r\n";
+            juce::MemoryBlock mb; rd.getChildFile ("__current.flstheme").loadFileAsData (mb);
+            expect (mb.toString() == want, "aktives Theme umgestellt");
+            mb.reset(); rd.getChildFile ("OT.flstheme").loadFileAsData (mb);
+            expect (mb.getSize() == (size_t) want.length() + 3 && (juce::uint8) mb[0] == 0xef, "BOM bleibt");
+            mb.reset(); rd.getChildFile ("Fremd.flstheme").loadFileAsData (mb);
+            expect (mb.toString() == foreign, "fremdes Theme unberuehrt");
+            expect (! page.loadFileAsString().contains ("<script"), "Animation durch stehendes Bild ersetzt");
+            expectEquals (rd.getChildFile ("_Sicherungen").getNumberOfChildFiles (juce::File::findFiles), 2);
+            expectEquals (FLTheme::repairInstalled (rd), 0, "zweites Mal: nichts zu tun");
+            rd.deleteRecursively();
+            htmlDir.deleteRecursively(); splash.deleteFile(); file.deleteFile();
+            dir.getChildFile (t.fileStem() + "_Hintergrund.png").deleteFile(); dir.getChildFile ("thm" + t.fileStem() + ".jpg").deleteFile();
         }
 
         beginTest ("Theme-Datei: Bild = BackMode 0, animiert = BackMode 2 mit HTML (wie FL 2026)");

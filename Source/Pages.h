@@ -406,7 +406,7 @@ private:
                                   | juce::FileBrowserComponent::canSelectDirectories,
                               [this] (const juce::FileChooser& fc)
                               {
-                                  if (FLLocator::isValid (fc.getResult())) { settings.flPath = fc.getResult(); settings.save(); }
+                                  if (FLLocator::isValid (fc.getResult())) { settings.flPath = fc.getResult(); FLLocator::chosen() = settings.flPath; settings.save(); }
                                   refresh();
                               });
     }

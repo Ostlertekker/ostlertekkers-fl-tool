@@ -114,6 +114,12 @@ struct AppSettings
         o.filenameSuffix = "settings";
         o.osxLibrarySubFolder = "Application Support";
         file = std::make_unique<juce::PropertiesFile> (o);
+        // Vor der Umstellung auf die Sample-Zuweisungen (2.0.73) die bisherigen Einstellungen einmal sichern
+        if (file->getFile().existsAsFile() && ! file->containsKey ("nano.samples"))
+        {
+            auto backup = file->getFile().getSiblingFile ("Sicherungen").getChildFile ("Einstellungen_vor_2.0.73.settings");
+            if (! backup.existsAsFile() && backup.getParentDirectory().createDirectory()) file->getFile().copyFileTo (backup);
+        }
         load();
     }
 
@@ -140,6 +146,7 @@ struct AppSettings
         closeAfterLaunch = p.getBoolValue ("closeAfterLaunch", closeAfterLaunch);
         keepScriptUpdated = p.getBoolValue ("nano.keepUpdated", keepScriptUpdated);
         nanoLive = p.getBoolValue ("nano.live", nanoLive);
+        Nano::Samples::store() = Nano::Samples::parse (juce::StringArray::fromLines (p.getValue ("nano.samples")));
         nanoDevices = juce::jlimit (0, 3, p.getIntValue ("nano.devices", nanoDevices));
         charmSide = juce::jlimit (0, 2, p.getIntValue ("charm.side", charmSide));
         charmMotif = juce::jlimit (0, 1, p.getIntValue ("charm.motif", charmMotif));
@@ -215,6 +222,7 @@ struct AppSettings
         p.setValue ("nano.keepUpdated", keepScriptUpdated);
         p.setValue ("nano.live", nanoLive);
         p.setValue ("nano.devices", nanoDevices);
+        p.setValue ("nano.samples", Nano::Samples::lines (Nano::Samples::store()).joinIntoString ("\n"));
         p.setValue ("charm.side", charmSide);
         p.setValue ("charm.motif", charmMotif);
         p.setValue ("charm.image", charmImage);

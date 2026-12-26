@@ -10,6 +10,7 @@
 #include "NanoWidgets.h"
 #include "NanoSeqGrid.h"
 #include "NanoMidi.h"
+#include "NanoSamplesView.h"
 
 // nanoKONTROL2: Taste am Geraet anklicken, rechts daneben einstellen. Alles andere sind wenige,
 // klar benannte Optionen. Feinheiten liegen unter "Erweitert".
@@ -17,14 +18,15 @@ class NanoPage : public Ui::Page, private juce::ListBoxModel
 {
 public:
     explicit NanoPage (AppSettings& s)
-        : Ui::Page ("Nano Control Center", de ("nanoKONTROL2: Tasten, Licht, eigene Effekte und Presets. Änderungen gelten sofort – auch wenn FL offen ist.")),
+        : Ui::Page ("nanoKONTROL2", de ("Anstecken, FL starten, fertig. Änderungen gelten sofort, auch wenn FL offen ist.")),
           settings (s), device (s.nano)
     {
         addAndMakeVisible (device);
-        device.onSelect = [this] (int) { if (tabs.getSelected() != tabKeys) showTab (tabKeys); refreshButton(); };
+        device.onSelect = [this] (int) { if (currentTab() != tabKeys) showTab (tabKeys); refreshButton(); };
 
         // --- echtes Geraet
-        buildOverview();                       // Uebersicht ganz oben
+        buildOverview();                       // Start ganz oben
+        buildDiagnose();
         auto& hw = form.section (de ("Echtes Gerät"));
         liveRow = hw.add ("Live auf der nano zeigen", {}, &liveSwitch, 44);
         liveSwitch.onClick = [this] { settings.nanoLive = liveSwitch.getToggleState(); settings.save(); updateLive(); };
@@ -64,8 +66,13 @@ public:
             allBtn.setBounds (r);
         };
 
+        // Reihenfolge im Reiter "Tasten": Taste, Samples, Pattern
+        sampleKeyRow = key.add ("Sample", {}, &sampleKeyBtn, 280);
+        sampleKeyBtn.onClick = [this] { chooseSample (Nano::Samples::ledIds()[device.getSelected()], sampleKeyBtn.getScreenBounds()); };
+        buildSamples();
+
         // --- Pattern-Modus
-        auto& pat = form.section ("Pattern-Modus");
+        auto& pat = form.section ("Pattern");
         pat.add (de ("Pattern + / – mit TRACK"), de ("Zum Live-Spielen: TRACK ◀ = vorheriges, TRACK ▶ = nächstes Pattern. Leere Patterns werden übersprungen."),
                  &patternMode, 44);
         patternMode.onClick = [this] { settings.nano.patternMode = patternMode.getToggleState(); saveAll(); refreshButton(); };
@@ -75,9 +82,13 @@ public:
 
         // --- Lichtshow
         auto& show = form.section ("Lichtshow");
-        chase.addItemList ({ de ("Gaming (Regen, Snake, Auge …)"), "Laufschrift", de ("Lichtsäule"), "Lichtstudio (eigener Effekt)", "Aus", "Sequencer (16 Schritte)", "Audio-reaktiv" }, 1);
-        show.add ("Lauflicht", "Wenn keine Taste aktiv ist.", &chase, 280);
+        fillChase();
+        show.add ("Effekt", {}, &chase, 280);
         textRow = show.add ("Laufschrift", "Buchstaben, Zahlen, Leerzeichen . - ! ?", &text, 280);
+        ownShowRow = show.add (de ("Anderer Effekt auf einem Gerät"), {}, &ownShowHolder, 300);
+        buildOwnShow();
+        show.add (de ("Lichtshow läuft immer"), de ("Auch beim Spielen. Klingt ein Sample, leuchtet seine Taste darüber."), &sampleShow, 44);
+        sampleShow.onClick = [this] { settings.nano.sampleShow = sampleShow.getToggleState(); saveAll(); };
         show.add ("Licht beim FL-Start", {}, &intro, 44);
         introModeRow = show.add ("Art beim Start", {}, &introMode, 280);
         introSecRow = show.add ("Dauer beim Start", {}, &introSec, 280);
@@ -107,14 +118,13 @@ public:
         introPreview.onClick = [this] { device.showIntro(); previewOnDevice ("INTRO"); };
 
         // --- Erweitert
-        auto& adv = form.section ("Erweitert");
-        adv.add ("Alle Einstellungen zeigen", {}, &showAll, 44);
+        auto& adv = form.section ("Einstellungen");
         const char* toggleNames[] = { "Lauflicht auch bei Stop", "Lauflicht auch beim Spielen", "Aktive Tasten leuchten bei Stop",
                                       "Gleichmäßige Bewegung", "nano beim FL-Start automatisch einstellen" };
         for (auto* n : toggleNames)
             advancedRows.add (adv.add (de (n), {}, toggles.add (new juce::ToggleButton()), 44));
         struct Spec { const char* name; const char* desc; double lo, hi, step; };
-        Spec specs[] = { { "LEDs früher", "Millisekunden. Erhöhen, wenn die LEDs dem Ton hinterherhinken.", 0, 200, 1 },
+        Spec specs[] = { { "LEDs kommen zu spät?", "Regler erhöhen, bis Licht und Ton zusammenpassen (Millisekunden).", 0, 200, 1 },
                          { "Fade-Länge", "Schläge für einmal auf und ab", 1, 64, 1 },
                          { "Gaming-Effekt", "Schläge pro Effekt", 1, 64, 1 },
                          { "Auge", "Sekunden", 2, 60, 1 },
@@ -134,7 +144,6 @@ public:
         form.addFooter (&status, 24);
 
         // --- Verhalten
-        for (auto& m : modeItems) mode.addItem (de (m.label), (int) (&m - modeItems) + 1);
         const char* divs[] = { "Ganze Note (1/1)", "Halbe Note (1/2)", "Viertel (1/4)", "Achtel (1/8)", "Sechzehntel (1/16)", "Jede zweite Viertel" };
         for (int i = 0; i < 6; ++i) division.addItem (divs[i], i + 1);
         mode.onChange = division.onChange = [this] { storeButton(); };
@@ -188,7 +197,12 @@ public:
         outroPreview.onClick = [this] { device.showOutro(); previewOnDevice ("OUTRO"); };
         for (auto* t : toggles) t->onClick = [this] { store(); };
         showAll.onClick = [this] { refresh(); };
-        reset.onClick = [this] { settings.nano = Nano::Settings(); settings.save(); writeCfg(); refresh(); };
+        reset.onClick = [this]
+        {
+            juce::Component::SafePointer<NanoPage> safe (this);
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, de ("Alles auf Standard"), de ("Tasten, Samples und Licht der nano zurücksetzen? Deine FL-Projekte bleiben unverändert."),
+                de ("Zurücksetzen"), de ("Abbrechen"), nullptr, juce::ModalCallbackFunction::create ([safe] (int ok) { if (ok != 0 && safe != nullptr) safe->resetAll(); }));
+        };
 
         buildStudio();
         buildSequencer();
@@ -196,21 +210,31 @@ public:
         buildAudio();
         buildMidi();
         // Bereiche den Reitern zuordnen
-        cardTab[&hw] = tabOverview;
-        cardTab[&key] = tabKeys; cardTab[&pat] = tabKeys; cardTab[&sync] = tabKeys;
-        cardTab[&show] = tabShow; cardTab[&adv] = tabShow;
+        cardTab[&hw] = tabMidi;
+        cardTab[&key] = tabKeys; cardTab[&pat] = tabKeys; cardTab[&sync] = tabNone;
+        cardTab[&show] = tabShow; cardTab[&adv] = tabMidi;
         addAndMakeVisible (tabs);
-        tabs.onChange = [this] (int t) { showTab (t); };
+        tabs.onChange = [this] (int i) { showTab (menuTabs[i]); };
 
         refresh();
         showTab (tabOverview);
     }
 
+    void resetAll()
+    {
+        settings.nano = Nano::Settings(); Nano::Samples::store() = {};
+        settings.save(); writeCfg(); refresh(); refreshSamples (true);
+    }
+
     // ================================================================== Reiter
-    enum { tabOverview, tabKeys, tabShow, tabStudio, tabSeq, tabPresets, tabAudio, tabMidi };
+    // Im Menue stehen nur vier Reiter: Start, Tasten, Licht, Hilfe. Lichtstudio, Sequencer, Presets, Audio, Profile und
+    // MIDI-Monitor sind (auf Wunsch, 2.0.73) nicht mehr erreichbar - was damit schon eingestellt wurde, laeuft in FL weiter.
+    enum { tabOverview, tabKeys, tabShow, tabStudio, tabSeq, tabPresets, tabAudio, tabMidi, tabMidiOld, tabNone = 99, tabSamples = tabKeys };
+    static constexpr int menuTabs[] = { tabOverview, tabKeys, tabShow, tabMidi };
     void showTab (int t)
     {
-        tabs.setSelected (t, false);
+        shownTab = t;
+        for (int i = 0; i < (int) std::size (menuTabs); ++i) if (menuTabs[i] == t) tabs.setSelected (i, false);
         for (auto& [card, tab] : cardTab) card->setVisible (tab == t);
         if (t != tabSeq && seqState != SeqState::stopped) seqStop();
         if (t == tabKeys) device.select (device.getSelected());
@@ -224,14 +248,185 @@ public:
         if (t == tabSeq) refreshSeq();
         if (t == tabAudio) refreshAudio();
         if (t == tabMidi) refreshMidi();
+        if (t == tabSamples || t == tabShow) refreshSamples (true);
+        updateSampleTimer();
         relayout();
     }
-    int currentTab() const { return tabs.getSelected(); }
+    int currentTab() const { return shownTab; }
+
+    // ================================================================== Samples (je nano)
+    void buildSamples()
+    {
+        auto& c = form.section ("Samples", de ("Deine Verknüpfungen aus FL erscheinen von selbst. Zum Ändern auf eine Taste klicken."));
+        cardTab[&c] = tabSamples;
+        sampleDeviceRow = c.add (de ("Gerät"), {}, &sampleDevice, 300);
+        sampleDevice.onChange = [this] (int) { refreshSamples (true); };
+        for (auto* b : { &rescanBtn, &identBtn }) sampleButtons.addAndMakeVisible (*b);
+        rescanBtn.setButtonText ("Neu erkennen"); identBtn.setButtonText (de ("Gerät zeigen"));
+        identBtn.setTooltip (de ("Diese nano blinkt kurz"));
+        sampleButtons.setSize (300, 30);
+        sampleButtons.onResize = [this] { NanoUi::spread (sampleButtons.getLocalBounds(), { &rescanBtn, &identBtn }); };
+        sampleInfoRow = c.add ("Erkennung", {}, &sampleButtons, 300);
+        rescanBtn.onClick = [this] { ++rescanCount; Nano::writeBridge (rescanCount, samplePort(), identCount); rescanAt = juce::Time::getMillisecondCounterHiRes(); refreshSamples (true); };
+        identBtn.onClick = [this] { ++identCount; Nano::writeBridge (rescanCount, samplePort(), identCount); };
+        c.addCustom (&samplesView, NanoSamplesView::preferredHeight);
+        samplesView.onCell = [this] (const juce::String& id, juce::Rectangle<int> area) { device.select (Nano::Samples::ledIds().indexOf (id)); refreshButton(); chooseSample (id, area); };
+
+    }
+    void buildOwnShow()
+    {
+        ownShowHolder.addAndMakeVisible (ownShowDevice); ownShowHolder.addAndMakeVisible (ownShow);
+        ownShowHolder.setSize (300, 30);
+        ownShowHolder.onResize = [this] { auto r = ownShowHolder.getLocalBounds(); ownShowDevice.setBounds (r.removeFromLeft (96)); r.removeFromLeft (8); ownShow.setBounds (r); };
+        ownShowDevice.onChange = [this] { refreshOwnShow(); };
+        for (auto& s : showItems()) ownShow.addItem (de (s.second), ownShow.getNumItems() + 1);
+        ownShow.onChange = [this]
+        {
+            auto code = showItems()[(size_t) juce::jmax (0, ownShow.getSelectedItemIndex())].first;
+            auto& shows = Nano::Samples::store().shows;
+            if (*code == 0) shows.erase (ownShowPort()); else shows[ownShowPort()] = juce::String (code);
+            saveAll();
+        };
+    }
+    static const std::vector<std::pair<const char*, const char*>>& showItems()
+    {
+        static const std::vector<std::pair<const char*, const char*>> v { { "", "Wie oben" }, { "GAMING", "Gaming (Regen, Snake, Auge …)" }, { "TEXT", "Laufschrift" },
+            { "LICHT", "Lichtsäule" }, { "OFF", "Aus" } };
+        return v;
+    }
+    int ownShowPort() const { return samplePortList.empty() ? 1 : samplePortList[(size_t) juce::jlimit (0, (int) samplePortList.size() - 1, ownShowDevice.getSelectedItemIndex())]; }
+    void refreshOwnShow()
+    {
+        auto& shows = Nano::Samples::store().shows;
+        int sel = 0;
+        if (auto i = shows.find (ownShowPort()); i != shows.end()) for (size_t k = 0; k < showItems().size(); ++k) if (i->second == showItems()[k].first) sel = (int) k;
+        ownShow.setSelectedItemIndex (sel, juce::dontSendNotification);
+    }
+    // Auswahl kurz halten: fruehere Effekte (Lichtstudio, Sequencer, Audio) nur zeigen, wenn sie noch eingestellt sind
+    void fillChase()
+    {
+        auto c = settings.nano.chase.toUpperCase();
+        chase.clear (juce::dontSendNotification);
+        chase.addItem (de ("Gaming (Regen, Snake, Auge …)"), 1); chase.addItem (de ("Laufschrift"), 2); chase.addItem (de ("Lichtsäule"), 3);
+        if (c == "STUDIO") chase.addItem (de ("Mein Lichtstudio-Effekt"), 4);
+        if (c == "SEQ") chase.addItem (de ("Mein Sequencer-Muster"), 6);
+        if (c == "AUDIO") chase.addItem ("Audio-reaktiv", 7);
+        chase.addItem (de ("Aus"), 5);
+    }
+    int samplePort() const { return samplePortList.empty() ? 1 : samplePortList[(size_t) juce::jlimit (0, (int) samplePortList.size() - 1, sampleDevice.getSelected())]; }
+
+    void refreshSamples (bool all)
+    {
+        if (all)
+        {
+            auto ports = Nano::samplePorts();
+            if (ports != samplePortList || sampleDevice.getNumItems() == 0)
+            {
+                samplePortList = ports;
+                juce::StringArray names;
+                for (size_t i = 0; i < ports.size(); ++i) names.add ("nano " + juce::String ((int) i + 1));
+                if (names.isEmpty()) names.add ("nano 1");
+                sampleDevice.setItems (names);
+                ownShowDevice.clear (juce::dontSendNotification); ownShowDevice.addItemList (names, 1); ownShowDevice.setSelectedItemIndex (0, juce::dontSendNotification);
+            }
+        }
+        const int port = samplePort();
+        const auto file = Nano::bridgeFile (port, "links");
+        const bool running = Nano::scriptState (port).running;
+        samplesView.report = Nano::Samples::parseReport (file.loadFileAsString());
+        samplesView.leds = running ? Nano::bridgeFile (port, "leds").loadFileAsString() : juce::String();
+        samplesView.repaint();
+        sampleDeviceRow->setDescription ("Port " + juce::String (port) + " in FL" + juce::String::fromUTF8 ("  ·  ") + (running ? de ("Skript läuft") : de ("nicht aktiv")));
+        auto& r = samplesView.report;
+        juce::String t;
+        if (! r.valid) t = de ("Noch nichts erkannt. Starte FL Studio über das FL Tool und öffne dein Projekt.");
+        else
+        {
+            if (r.project.isNotEmpty()) t << r.project << juce::String::fromUTF8 ("  ·  ");
+            t << juce::String (r.count ("AF")) << de (" erkannt, ") << juce::String (r.count ("M")) << de (" von Hand, ") << juce::String (r.count ("NG0")) << " frei";
+            if (int n = r.count ("XC"); n > 0) t << ", " << juce::String (n) << " zu klären";
+            const bool justNow = juce::Time::getMillisecondCounterHiRes() - rescanAt < 4000.0;
+            const auto when = file.getLastModificationTime();
+            t << ". " << (running ? (justNow && juce::Time::getCurrentTime() - when < juce::RelativeTime::seconds (5) ? de ("Gerade neu erkannt.") : de ("Aktuell."))
+                                  : de ("Stand von ") + when.formatted ("%d.%m. %H:%M") + ".");
+        }
+        sampleInfoRow->setDescription (t);
+        rescanBtn.setEnabled (running); identBtn.setEnabled (running);
+        updateSampleKey();
+        const bool several = samplePortList.size() > 1;         // Geraeteauswahl nur, wenn es etwas auszuwaehlen gibt
+        sampleDeviceRow->setVisible (several); ownShowRow->setVisible (several); identBtn.setVisible (several);
+        if (all) refreshOwnShow();
+        if (all) relayout();
+    }
+
+    // Knopf "Sample" bei der gewaehlten Taste
+    void updateSampleKey()
+    {
+        const int i = device.getSelected();
+        sampleKeyRow->setVisible (i < 30);
+        if (i >= 30) return;
+        auto l = samplesView.report.link (Nano::Samples::ledIds()[i]);
+        sampleKeyBtn.setButtonText (l.state == "N" ? de ("Auswählen …") : NanoSamplesView::nameText (l));
+        sampleKeyRow->setDescription (NanoSamplesView::stateText (l) + (samplePortList.size() > 1 ? juce::String::fromUTF8 ("  ·  nano ") + juce::String (sampleDevice.getSelected() + 1) : juce::String()));
+    }
+
+    juce::PopupMenu sampleMenu (const juce::String& id) const
+    {
+        auto& r = samplesView.report;
+        auto l = r.link (id);
+        juce::PopupMenu m;
+        m.addSectionHeader (id + juce::String::fromUTF8 ("  ·  ") + NanoSamplesView::stateText (l));
+        m.addItem (1, de ("Automatisch (Verknüpfung aus FL)"), r.valid, l.state == "A" || l.state == "G" || l.state == "N" || l.state == "F");
+        m.addItem (2, "Kein Sample", r.valid, l.state == "0");
+        if (l.state == "X" || l.state == "C") m.addItem (3, de ("Zuweisung löschen"));
+        m.addSeparator();
+        juce::PopupMenu part; int n = 0, from = 1; const int total = (int) r.channels.size();
+        for (auto& c : r.channels)
+        {
+            auto& target = total > 30 ? part : m;
+            target.addItem (100 + c.index, juce::String (c.index + 1) + "  " + c.name, true, l.state == "M" && l.number == c.index);
+            if (total > 30 && (++n % 25 == 0 || n == total)) { m.addSubMenu (de ("Kanäle ") + juce::String (from) + juce::String::fromUTF8 (" – ") + juce::String (n), part); part.clear(); from = n + 1; }
+        }
+        if (total == 0) m.addItem (99, de ("Keine Kanäle gemeldet – FL Studio starten"), false);
+        return m;
+    }
+    void chooseSample (const juce::String& id, juce::Rectangle<int> area)
+    {
+        juce::Component::SafePointer<NanoPage> safe (this);
+        const int port = samplePort();
+        sampleMenu (id).showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (area), [safe, id, port] (int result) { if (safe != nullptr && result > 0) safe->setSample (port, id, result); });
+    }
+    void setSample (int port, const juce::String& id, int result)
+    {
+        using namespace Nano::Samples;
+        auto& data = Nano::Samples::store();       // (die Seite hat selbst eine Funktion store())
+        auto& map = data.maps[port];
+        if (result == 3) map.erase (id);
+        else assign (map, id, result == 1 ? Choice::automatic : result == 2 ? Choice::none : Choice::channel, samplesView.report, result - 100);
+        if (map.empty()) data.maps.erase (port);
+        saveAll();
+        ++rescanCount; Nano::writeBridge (rescanCount, port, identCount);           // Anzeige gleich nachziehen
+    }
+    NanoSamplesView& getSamplesView() { return samplesView; }
+
+    void updateSampleTimer()
+    {
+        const bool on = isShowing() && currentTab() == tabSamples;
+        if (on && ! sampleTimer.isTimerRunning()) { sampleTimer.tick = [this] { sampleTick(); }; sampleTimer.startTimer (120); }
+        if (! on) sampleTimer.stopTimer();
+    }
+    void sampleTick()
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (now - bridgeAt > 1500.0) { bridgeAt = now; Nano::writeBridge (rescanCount, samplePort(), identCount); refreshSamples (false); return; }
+        if (rescanBtn.isEnabled())
+            if (auto l = Nano::bridgeFile (samplePort(), "leds").loadFileAsString(); l.length() == 30 && l != samplesView.leds) { samplesView.leds = l; samplesView.repaint(); }
+    }
 
     // ================================================================== Uebersicht
     void buildOverview()
     {
-        auto& st = form.section (de ("Übersicht"), de ("Alles zum nanoKONTROL2 an einem Ort."));
+        auto& st = form.section ("Start", de ("Mehr musst du nicht einstellen. Das FL Tool richtet FL Studio selbst ein."));
         cardTab[&st] = tabOverview;
         scriptRow = st.add ("Skript in FL Studio", {}, &scriptBtn, 160);
         scriptBtn.onClick = [this] { Nano::install(); writeCfg(); refreshOverview(); };
@@ -245,18 +440,13 @@ public:
             writeCfg();
             refreshOverview();
         };
-        chaseSumRow = st.add ("Lauflicht", {}, &toShowBtn, 160);
-        toShowBtn.setButtonText (de ("Lichtshow öffnen"));
-        toShowBtn.onClick = [this] { showTab (tabShow); };
-        studioSumRow = st.add ("Lichtstudio", {}, &toStudioBtn, 160);
-        toStudioBtn.setButtonText (de ("Lichtstudio öffnen"));
-        toStudioBtn.onClick = [this] { showTab (tabStudio); };
-        seqSumRow = st.add ("Sequencer", {}, &toSeqBtn, 160);
-        toSeqBtn.setButtonText (de ("Sequencer öffnen"));
-        toSeqBtn.onClick = [this] { showTab (tabSeq); };
-        presetSumRow = st.add ("Aktives Preset", {}, &toPresetsBtn, 160);
-        toPresetsBtn.setButtonText ("Presets");
-        toPresetsBtn.onClick = [this] { showTab (tabPresets); };
+        // Zusammenfassungen der frueheren Reiter: gibt es nur noch intern
+        auto& old = form.section ("Zusammenfassung");
+        cardTab[&old] = tabNone;
+        chaseSumRow = old.add ("Lauflicht", {}, nullptr);
+        studioSumRow = old.add ("Lichtstudio", {}, nullptr);
+        seqSumRow = old.add ("Sequencer", {}, nullptr);
+        presetSumRow = old.add ("Aktives Preset", {}, nullptr);
     }
 
     void refreshOverview()
@@ -340,7 +530,7 @@ public:
         studioPlayHolder.setSize (300, 30);
         studioPlayHolder.onResize = [this] { NanoUi::spread (studioPlayHolder.getLocalBounds(), { &studioPlay, &studioOnNano }); };
         studioOnNano.setButtonText (de ("Auf der nano"));
-        fxCard.add ("Vorschau", de ("„Auf der nano“: läuft FL, zeigt die nano den Effekt 8 Sekunden. Ohne FL: in der Übersicht „Live auf der nano zeigen“ einschalten."),
+        fxCard.add ("Vorschau", de ("„Auf der nano“: läuft FL, zeigt die nano den Effekt 8 Sekunden. Ohne FL: unter „Hilfe“ „Live auf der nano zeigen“ einschalten."),
                     &studioPlayHolder, 300);
         fxBox.onChange = rateBox.onChange = dirBox.onChange = [this] { storeStudio(); };
         studioPlay.onClick = [this] { studioPlaying = ! studioPlaying; updateStudioDevice(); refreshStudio(); };
@@ -398,7 +588,7 @@ public:
         useCard.add ("Beim Spielen zeigen", de ("Im Takt des Songs, solange keine Taste aktiv ist."), &usePlaying, 44);
         useStopped.onClick = usePlaying.onClick = [this] { storeUse(); };
 
-        device.onStudioClick = [this] (int i) { if (tabs.getSelected() == tabSeq) seqLedClicked (i); else studioLedClicked (i); };
+        device.onStudioClick = [this] (int i) { if (currentTab() == tabSeq) seqLedClicked (i); else studioLedClicked (i); };
     }
 
     void refreshStudio()
@@ -412,7 +602,7 @@ public:
             if (std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate) < bd) { bd = std::abs (Nano::Studio::rates()[(size_t) k].beats - sc.rate); best = k + 1; }
         rateBox.setSelectedId (best, juce::dontSendNotification);
         bool custom = sc.fx == "CUSTOM";
-        bool studioTab = tabs.getSelected() == tabStudio;
+        bool studioTab = currentTab() == tabStudio;
         ledCardPtr->setVisible (studioTab && ! custom);
         frameCardPtr->setVisible (studioTab && custom);
         bool noDir = sc.fx == "RANDOM" || sc.fx == "ALL" || sc.fx == "STROBE" || sc.fx == "HEART";
@@ -720,7 +910,7 @@ public:
         auto live = this->live.getStatus();
         juce::String mode = live == NanoLive::Status::connected ? de ("Läuft auch auf deiner nano.")
                           : live == NanoLive::Status::paused ? de ("FL läuft: dort steuert der Song den Sequencer („Auf der nano“ zeigt ihn).")
-                          : de ("Simulation – nur hier im Tool. Für das echte Gerät in der Übersicht „Live auf der nano zeigen“ einschalten.");
+                          : de ("Simulation – nur hier im Tool. Für das echte Gerät unter „Hilfe“ „Live auf der nano zeigen“ einschalten.");
         juce::String state = seqState == SeqState::playing ? de ("Läuft") : seqState == SeqState::paused ? de ("Pausiert") : de ("Gestoppt");
         seqPlayRow->setDescription (state + juce::String::fromUTF8 ("  ·  ") + mode);
         seqPauseBtn.setEnabled (seqState == SeqState::playing);
@@ -1050,10 +1240,25 @@ public:
 
 
     // ================================================================== MIDI-Manager
+    void buildDiagnose()
+    {
+        auto& d = form.section (de ("Läuft alles?"), de ("Klappt etwas nicht, schick einen Screenshot von dieser Seite."));
+        cardTab[&d] = tabMidi;
+        Ui::caption (diagLabel, 12.5f);
+        diagLabel.setJustificationType (juce::Justification::topLeft);
+        d.addCustom (&diagLabel, 170);
+        diagBtn.setButtonText (de ("Neu prüfen"));
+        diagBtn.onClick = [this] { refreshDiagnose(); };
+        d.add ({}, {}, &diagBtn, 160);
+        ledTestBtn.setButtonText (de ("LED-Test"));
+        ledTestBtn.setTooltip (de ("Lässt alle LEDs der angeschlossenen nano(s) nacheinander aufleuchten – unabhängig von FL und Samples."));
+        ledTestBtn.onClick = [this] { startLedTest(); };
+        d.add ({}, {}, &ledTestBtn, 160);
+    }
     void buildMidi()
     {
         auto& p = form.section ("Profile", de ("Fertige Belegungen für Fader, Drehregler und Tasten. Licht und Lichtshow bleiben, wie sie sind."));
-        cardTab[&p] = tabMidi;
+        cardTab[&p] = tabMidiOld;
         for (int i = 0; i < (int) Nano::Midi::profiles().size(); ++i)
         {
             auto* b = profileBtns.add (new juce::TextButton (de ("Anwenden")));
@@ -1062,7 +1267,7 @@ public:
             p.add (pr.name, de (pr.description), b, 120);
         }
         auto& m = form.section ("Fader & Drehregler", de ("Ohne „Link to controller“: das Skript stellt Lautstärke/Panorama direkt ein."));
-        cardTab[&m] = tabMidi;
+        cardTab[&m] = tabMidiOld;
         for (int i = 0; i < 8; ++i) ccControlBox.addItem ("Fader " + juce::String (i + 1), i + 1);
         for (int i = 0; i < 8; ++i) ccControlBox.addItem (de ("Drehregler ") + juce::String (i + 1), 9 + i);
         ccControlBox.setSelectedId (1, juce::dontSendNotification);
@@ -1090,7 +1295,7 @@ public:
         m.addCustom (&ccSummary, 150);
 
         auto& mo = form.section ("MIDI-Monitor", de ("Zeigt, was die nano sendet. Unter Windows nur, solange FL geschlossen ist."));
-        cardTab[&mo] = tabMidi;
+        cardTab[&mo] = tabMidiOld;
         midiInputBox.setSize (260, 28);
         mo.add ("Eingang", {}, &midiInputBox, 260);
         midiRunBtn.setButtonText (de ("Monitor starten"));
@@ -1106,19 +1311,6 @@ public:
         mo.addCustom (&midiStatus, 30);
         midiMon.onMessages = [this] { refreshMidiLog(); };
         midiMon.onMessage = [this] (const juce::MidiMessage& msg) { midiLearn (msg); };
-
-        auto& d = form.section ("Diagnose", de ("Prüft Gerät, Skript, Konfiguration und FL."));
-        cardTab[&d] = tabMidi;
-        Ui::caption (diagLabel, 12.5f);
-        diagLabel.setJustificationType (juce::Justification::topLeft);
-        d.addCustom (&diagLabel, 250);
-        diagBtn.setButtonText (de ("Neu prüfen"));
-        diagBtn.onClick = [this] { refreshDiagnose(); };
-        d.add ({}, {}, &diagBtn, 160);
-        ledTestBtn.setButtonText (de ("LED-Test"));
-        ledTestBtn.setTooltip (de ("Lässt alle LEDs der angeschlossenen nano(s) nacheinander aufleuchten – unabhängig von FL und Samples."));
-        ledTestBtn.onClick = [this] { startLedTest(); };
-        d.add ({}, {}, &ledTestBtn, 160);
     }
     void applyMidiProfile (int i)
     {
@@ -1454,8 +1646,8 @@ public:
         live.setActive (false);
         if (midiMon.isOpen()) { midiMon.close(); refreshMidi(); }
     }
-    void visibilityChanged() override { updateLive(); }
-    void parentHierarchyChanged() override { updateLive(); }
+    void visibilityChanged() override { updateLive(); updateSampleTimer(); }
+    void parentHierarchyChanged() override { updateLive(); updateSampleTimer(); }
 
     void updateLive()
     {
@@ -1470,7 +1662,7 @@ public:
     void resized() override
     {
         device.setBounds (getLocalBounds().withTrimmedTop (84).withHeight (deviceHeight).reduced (32, 0));
-        tabs.setBounds (36, 84 + deviceHeight + 8, juce::jmin (620, getWidth() - 58), 32);
+        tabs.setBounds (36, 84 + deviceHeight + 8, juce::jmin (400, getWidth() - 58), 32);
         Ui::Page::resized();
     }
 
@@ -1485,7 +1677,7 @@ private:
 
     struct ModeItem { const char* code; const char* label; bool hasDivision; bool transportOnly; };
     static constexpr ModeItem modeItems[] = {
-        { "S", "Im Rhythmus des verknüpften Samples", true,  false },
+        { "S", "Mit dem Sample", true,  false },
         { "B", "Blinkt im Takt",                       true,  false },
         { "D", "Kurzer Blitz im Takt",                 true,  false },
         { "A", "An / Aus per Tastendruck",             false, false },
@@ -1553,7 +1745,8 @@ private:
         int i = device.getSelected();
         bool hasLed = i < 30;
         modeRow->setVisible (hasLed);
-        applyRow->setVisible (true);
+        applyRow->setVisible (false);
+        updateSampleKey();
         // Funktion
         auto fn = *settings.nano.function (i);
         auto fnCode = fn.upToFirstOccurrenceOf (":", false, false).toUpperCase();
@@ -1586,14 +1779,19 @@ private:
         auto code = value.upToFirstOccurrenceOf (":", false, false).toUpperCase();
         auto div = value.fromFirstOccurrenceOf (":", false, false);
         for (int k = 0; k < (int) std::size (modeItems); ++k)
-            mode.setItemEnabled (k + 1, ! modeItems[k].transportOnly || canT);
+        {
+            // nur das Wichtigste anbieten; ein frueher gewaehltes anderes Licht bleibt waehlbar
+            juce::String c (modeItems[k].code);
+            if (k == 0) mode.clear (juce::dontSendNotification);
+            if (juce::String ("SBCE").contains (c) || c == code || (c == "T" && canT)) mode.addItem (de (modeItems[k].label), k + 1);
+        }
         int id = 1;
         for (int k = 0; k < (int) std::size (modeItems); ++k) if (code == modeItems[k].code) id = k + 1;
         mode.setSelectedId (id, juce::dontSendNotification);
         int d = 3;
         for (int k = 0; k < 6; ++k) if (div == divCodes[k]) d = k + 1;
         division.setSelectedId (d, juce::dontSendNotification);
-        divRow->setVisible (modeItems[id - 1].hasDivision);
+        divRow->setVisible (false);
         rowBtn.setButtonText (transport ? "Alle Transport" : "Ganze Reihe");
         keyTitle = "Taste " + buttonName (i);
         modeRow->titleLabel.setText ("Licht", juce::dontSendNotification);
@@ -1606,6 +1804,7 @@ private:
         loading = true;
         auto& n = settings.nano;
         auto c = n.chase.toUpperCase();
+        fillChase();
         chase.setSelectedId (c == "GAMING" ? 1 : (c == "TEXT" || c == "BWK") ? 2 : c == "LICHT" ? 3 : c == "STUDIO" ? 4 : c == "SEQ" ? 6 : c == "AUDIO" ? 7 : 5, juce::dontSendNotification);
         text.setText (n.text, false);
         introText.setText (n.introText, false);
@@ -1622,7 +1821,8 @@ private:
         for (int i = 0; i < 5; ++i) sliders[i]->setValue (values[i], juce::dontSendNotification);
         textRow->setVisible (chase.getSelectedId() == 2);
         updateShowRows();
-        for (auto* r : advancedRows) r->setVisible (showAll.getToggleState());
+        for (int i = 0; i < advancedRows.size(); ++i) advancedRows[i]->setVisible (i == 5 || i == advancedRows.size() - 1);    // nur "LEDs frueher" und Zuruecksetzen
+        sampleShow.setToggleState (n.sampleShow, juce::dontSendNotification);
         loading = false;
         refreshButton();
         updateStatus();
@@ -1710,11 +1910,8 @@ private:
     void updateShowRows()
     {
         auto& n = settings.nano;
-        for (auto* r : { introModeRow, introPreviewRow }) r->setVisible (n.intro);
-        introSecRow->setVisible (n.intro && n.introMode != "TEXT");
+        for (auto* r : { introModeRow, introPreviewRow, introSecRow, outroModeRow, outroPreviewRow, outroSecRow }) r->setVisible (false);
         introTextRow->setVisible (n.intro && n.introMode == "TEXT");
-        for (auto* r : { outroModeRow, outroPreviewRow }) r->setVisible (n.outro);
-        outroSecRow->setVisible (n.outro && n.outroMode != "TV");
     }
 
     void saveAll()
@@ -1734,7 +1931,7 @@ private:
     void updateStatus()
     {
         status.setText (Nano::installState() == Nano::InstallState::missing
-                            ? de ("Die NanoKonfig ist noch nicht installiert (Übersicht → NanoKonfig). Einstellungen sind gespeichert.")
+                            ? de ("Die NanoKonfig ist noch nicht installiert (nanoKONTROL2 → Start). Einstellungen sind gespeichert.")
                             : de ("Gespeichert. FL lädt die Einstellungen beim nächsten Start."), juce::dontSendNotification);
     }
 
@@ -1809,8 +2006,26 @@ private:
     bool loading = false;
 
     // ---------- NANO CONTROL CENTER
-    NanoUi::SegmentBar tabs { { de ("Übersicht"), "Tasten", "Lichtshow", "Lichtstudio", "Sequencer", "Presets", "Audio", "MIDI" } };
+    NanoUi::SegmentBar tabs { { "Start", "Tasten", "Licht", "Hilfe" } };
+    int shownTab = tabOverview;
     std::map<Ui::Card*, int> cardTab;
+    // Samples
+    struct SampleTimer : juce::Timer { std::function<void()> tick; void timerCallback() override { if (tick) tick(); } ~SampleTimer() override { stopTimer(); } };
+    NanoUi::SegmentBar sampleDevice { juce::StringArray() };
+    NanoUi::Holder ownShowHolder;
+    juce::ComboBox ownShowDevice;
+    juce::TextButton sampleKeyBtn;
+    Ui::Row* sampleKeyRow = nullptr;
+    NanoUi::Holder sampleButtons;
+    juce::TextButton rescanBtn, identBtn;
+    juce::ToggleButton sampleShow;
+    juce::ComboBox ownShow;
+    NanoSamplesView samplesView;
+    Ui::Row *sampleDeviceRow = nullptr, *sampleInfoRow = nullptr, *ownShowRow = nullptr;
+    std::vector<int> samplePortList;
+    int rescanCount = (int) (juce::Time::currentTimeMillis() / 1000 % 1000000), identCount = rescanCount;
+    double bridgeAt = 0, rescanAt = -1e9;
+    SampleTimer sampleTimer;
     // Uebersicht
     NanoUi::SegmentBar devicesBar { { "Automatisch", juce::String::fromUTF8 ("1 Gerät"), juce::String::fromUTF8 ("2 Geräte"), juce::String::fromUTF8 ("3 Geräte") } };
     juce::TextButton scriptBtn, toShowBtn, toStudioBtn, toPresetsBtn;

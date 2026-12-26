@@ -6,6 +6,7 @@
 #include "NanoSequencer.h"
 #include "NanoAudio.h"
 #include "FLMidiSetup.h"
+#include "NanoSamples.h"
 
 // Einstellungen der OstlerTekkers NanoKonfig. Die Datei OstlerTekkers_NanoKonfig.cfg
 // wird mit derselben Pruefsumme geschrieben, die das FL-Skript prueft.
@@ -76,6 +77,7 @@ namespace Nano
         juce::StringArray solo, mute, rec;          // je 8, z.B. "S" oder "B:1/8"
         juce::String cycle = "S", rew = "S", ff = "S", stop = "S", play = "T", record = "T";
         bool stoppedLit = true, intro = true, outro = true;
+        bool sampleShow = true;          // Lichtshow laeuft immer (Play, Pause, Stop), klingende Samples leuchten darueber
         bool chaseWhenStopped = true, chaseWhenPlaying = false, smooth = true, autoSetup = true;
         int ledEarlyMs = 15, fadeBeats = 16, gamingBeats = 16, eyeSeconds = 10;
         double chaseBeats = 0.5;
@@ -161,6 +163,7 @@ namespace Nano
             l.add ("INTRO_TEXT=" + cleanText (introText));
             l.add ("GAMING_BEATS=" + juce::String (gamingBeats));
             l.add ("EYE_SECONDS=" + juce::String (eyeSeconds));
+            l.add ("SAMPLE_SHOW=" + b (sampleShow));
             l.add ("CHASE_WHEN_STOPPED=" + b (chaseWhenStopped));
             l.add ("CHASE_WHEN_PLAYING=" + b (chaseWhenPlaying));
             l.add ("CHASE_BEATS=" + juce::String (chaseBeats, 2));
@@ -203,6 +206,7 @@ namespace Nano
                 juce::StringArray p; for (int x : ports) p.add (juce::String (x));
                 l.add ("PORTS=" + p.joinIntoString (","));
             }
+            l.addArray (Samples::lines (Samples::store()));     // eigene Zuweisungen und Lichtshow je nano
             return "# Geschrieben von OstlerTekkers FL Tool. Nicht von Hand aendern.\n"
                    + l.joinIntoString ("\n") + "\nSIGNATUR=" + signature (l) + "\n";
         }
@@ -239,6 +243,7 @@ namespace Nano
                 else if (key == "INTRO_TEXT") introText = v;
                 else if (key == "GAMING_BEATS") gamingBeats = v.getIntValue();
                 else if (key == "EYE_SECONDS") eyeSeconds = v.getIntValue();
+                else if (key == "SAMPLE_SHOW") sampleShow = flag();
                 else if (key == "CHASE_WHEN_STOPPED") chaseWhenStopped = flag();
                 else if (key == "CHASE_WHEN_PLAYING") chaseWhenPlaying = flag();
                 else if (key == "CHASE_BEATS") chaseBeats = v.getDoubleValue();
@@ -403,6 +408,28 @@ namespace Nano
     {
         auto f = scriptFolder().getChildFile ("OstlerTekkers_NanoKonfig." + juce::String (port) + ".state");
         return parseScriptState (f.loadFileAsString(), (double) juce::Time::currentTimeMillis() / 1000.0);
+    }
+
+    // ---------- Seite "Samples": Austausch mit dem Skript ueber kleine Dateien im Skript-Ordner
+    inline juce::File bridgeFile (int port, const juce::String& kind) { return scriptFolder().getChildFile ("OstlerTekkers_NanoKonfig." + juce::String (port) + "." + kind); }
+    // Ports der eingetragenen nanos; ohne FL-Eintrag die, von denen es eine Meldung des Skripts gibt
+    inline std::vector<int> samplePorts()
+    {
+        auto ports = FLMidiSetup::nanoPortsNow (scriptFolder().getFileName());
+        if (ports.empty())
+            for (auto& f : scriptFolder().findChildFiles (juce::File::findFiles, false, "OstlerTekkers_NanoKonfig.*.links"))
+                ports.push_back (f.getFileName().fromFirstOccurrenceOf (".", false, false).getIntValue());
+        std::sort (ports.begin(), ports.end());
+        ports.erase (std::unique (ports.begin(), ports.end()), ports.end());
+        if (ports.size() > 3) ports.resize (3);
+        return ports;
+    }
+    // Lebenszeichen + Zaehler fuer "Neu erkennen" und "Geraet zeigen"
+    inline void writeBridge (int rescan, int identPort, int identCount)
+    {
+        if (scriptFolder().isDirectory())
+            scriptFolder().getChildFile ("OstlerTekkers_NanoKonfig.live").replaceWithText ("LIVE1\n" + juce::String ((double) juce::Time::currentTimeMillis() / 1000.0, 3) + "\n"
+                + juce::String (rescan) + "\n" + juce::String (identPort) + "\n" + juce::String (identCount) + "\nEND", false, false, "\n");
     }
 
     // Dieselbe Schrift wie im Skript (3 Zeilen hoch)

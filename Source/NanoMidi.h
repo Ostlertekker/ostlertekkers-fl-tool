@@ -176,8 +176,8 @@ namespace Nano::Midi
                        inOk && outOk ? 0 : 2 });
         auto st = installState();
         r.push_back ({ "FL-Skript installiert", st == InstallState::current ? juce::String::fromUTF8 ("Aktuelle Version im FL-Hardware-Ordner.")
-                                               : st == InstallState::outdated ? juce::String::fromUTF8 ("Ältere Version – unter „Übersicht“ neu installieren.")
-                                               : juce::String::fromUTF8 ("Fehlt – unter „Übersicht“ installieren, den Rest stellt das FL Tool in FL automatisch ein."),
+                                               : st == InstallState::outdated ? juce::String::fromUTF8 ("Ältere Version – unter „Start“ neu installieren.")
+                                               : juce::String::fromUTF8 ("Fehlt – unter „Start“ installieren, den Rest stellt das FL Tool in FL automatisch ein."),
                        st == InstallState::current ? 0 : st == InstallState::outdated ? 1 : 2 });
         // Wo FL die Skripte sucht (FLs Benutzerdaten-Ordner) - bisher fest "Dokumente", das war bei manchen Windows-
         // Nutzern (OneDrive-Dokumente, eigener FL-Datenordner) der Grund, dass die NanoKonfig in FL fehlte

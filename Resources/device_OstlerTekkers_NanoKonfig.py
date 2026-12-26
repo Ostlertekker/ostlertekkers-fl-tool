@@ -145,6 +145,9 @@ FN_KNOB = ["LINK"] * 8      # Drehregler: wie Fader
 FN_CYCLE = FN_REW = FN_FF = FN_STOP = FN_PLAY = FN_RECORD = "LINK"
 FN_TRACK_L = FN_TRACK_R = FN_SET = FN_MARKER_L = FN_MARKER_R = "LINK"
 PORTS = []                  # vom FL Tool: Ports aller nanos. Jede hat ihre eigenen Tasten, die Lichtshow laeuft auf allen
+SAMPLE_SHOW = True          # Lichtshow laeuft immer (Play, Pause, Stop), klingende Samples leuchten darueber
+MAPS = {}                   # vom FL Tool: eigene Zuweisungen je nano {Port: {"S1": [(Kanalname, Kanalnummer)]}}
+SHOWS = {}                  # vom FL Tool: eigene Lichtshow je nano {Port: "TEXT"}, sonst gilt CHASE
 PATTERN_MODE = False        # True: TRACK <  > springen zum vorherigen / naechsten Pattern
 
 # =====================================================================
@@ -155,7 +158,7 @@ CONFIG_SALT = "OSTLERTEKKER-666-BWK"
 MODES = ("S", "A", "B", "C", "D", "E", "F", "W", "L", "T")
 MODE_KEYS = ("CYCLE", "REW", "FF", "STOP", "PLAY", "RECORD")
 LIST_KEYS = ("SOLO", "MUTE", "REC")
-BOOL_KEYS = ("STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
+BOOL_KEYS = ("SAMPLE_SHOW", "STOPPED_LIT", "INTRO", "OUTRO", "CHASE_WHEN_STOPPED", "CHASE_WHEN_PLAYING",
              "SMOOTH", "AUTO_SETUP", "PATTERN_MODE", "AUTO_CHANNELS", "SEQ_LOOP")
 NUMBER_KEYS = {"LED_EARLY_MS": (0, 200), "FADE_BEATS": (1, 64), "GAMING_BEATS": (1, 64),
                "EYE_SECONDS": (2, 60), "CHASE_BEATS": (0.1, 4), "INTRO_SECONDS": (1, 30),
@@ -228,6 +231,29 @@ def valid_fn(value):
     return False
 
 
+CONTROL_IDS = tuple("%s%d" % (row, i) for row in "SMR" for i in range(1, 9)) + MODE_KEYS     # Reihenfolge = 30 LEDs
+CHASES = ("GAMING", "TEXT", "BWK", "LICHT", "STUDIO", "SEQ", "AUDIO")
+
+
+def parse_map(value):
+    """"S1:<Name als Hex>@<Kanal>,...;M3:..." - ungueltige Teile werden uebergangen"""
+    result = {}
+    for part in value.split(";"):
+        control, _, items = part.partition(":")
+        if control not in CONTROL_IDS:
+            continue
+        entries = []
+        for item in items.split(","):
+            name, _, index = item.partition("@")
+            try:
+                entries.append((bytes.fromhex(name).decode("utf-8"), int(index)))
+            except ValueError:
+                continue
+        if entries:
+            result[control] = entries[:16]
+    return result
+
+
 def apply_config(text, target):
     """Liest die Datei, prueft die Signatur und setzt nur bekannte, gueltige Werte"""
     lines, sig = [], None
@@ -241,6 +267,7 @@ def apply_config(text, target):
             lines.append(line)
     if sig != signature(lines):
         return "Datei wurde nicht vom FL Tool geschrieben oder veraendert"
+    target["MAPS"], target["SHOWS"] = {}, {}
     for line in lines:
         key, _, value = line.partition("=")
         key, value = key.strip().upper(), value.strip()
@@ -275,6 +302,10 @@ def apply_config(text, target):
             parts = [p.strip() for p in value.split(",") if p.strip()]
             if len(parts) <= 16 and all(p.isdigit() and int(p) <= 255 for p in parts):
                 target[key] = [int(p) for p in parts]
+        elif key[:3] == "MAP" and key[3:].isdigit():
+            target["MAPS"][int(key[3:])] = parse_map(value)
+        elif key[:4] == "SHOW" and key[4:].isdigit() and value.upper() in CHASES + ("OFF",):
+            target["SHOWS"][int(key[4:])] = value.upper()
         elif key == "AUDIO_MODE" and value.upper() in AUDIO_MODES:
             target[key] = value.upper()
         elif key == "STUDIO_FX" and value.upper() in STUDIO_EFFECTS:
@@ -968,8 +999,27 @@ class AudioChase:
 
 
 def make_chase():
+    kind = CHASE
+    if SHOWS:
+        try:
+            kind = SHOWS.get(device.getPortNumber(), CHASE)     # eigene Lichtshow dieser nano?
+        except Exception:
+            pass                        # beim Laden des Skripts noch kein Port: OnInit holt es nach
     return {"GAMING": Gaming, "TEXT": Banner, "LICHT": Column, "STUDIO": Studio,
-            "SEQ": Sequencer, "AUDIO": AudioChase}.get(CHASE, lambda: None)()
+            "SEQ": Sequencer, "AUDIO": AudioChase, "BWK": Banner}.get(kind, lambda: None)()
+
+
+class Ident:
+    """Vom FL Tool "Geraet zeigen": alle LEDs dieser nano blinken kurz"""
+    cut = 0.5
+
+    def __init__(self):
+        self.time = 0.0
+
+    def levels(self, seconds, beats):
+        self.time += seconds
+        level = 1.0 if self.time % 0.3 < 0.15 else 0.0
+        return {(row, column): level for row in range(3) for column in range(WIDTH)}
 
 
 class Intro:
@@ -1103,7 +1153,9 @@ class Clock:
 
 
 class Engine:
-    """Bewegt die Effekte in gleichmaessigen kleinen Schritten"""
+    """Einzige Stelle, die waehrend einer Lichtshow LEDs schaltet: legt die klingenden Samples
+    (forced) ueber das Bild der Show. Jede LED bekommt pro Bild genau einen Zustand, gesendet wird
+    nur, was sich aendert (Button.send). Jede nano hat ihre eigene Engine (eigenes Skript in FL)."""
     ASK = bytes([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7])   # Standard-Anfrage "Wer bist du?"
 
     def __init__(self):
@@ -1141,7 +1193,9 @@ class Engine:
             if button.mode == "E":
                 button.send(0)
             elif button in self.forced or button.mode == "C":
-                button.send(127)
+                button.send(127)            # klingendes Sample hat Vorrang ...
+            elif button in self.faders:
+                button.fade(beats, now)
             elif pwm:
                 button.glimmer(light.get((button.row, button.column), 0), now)
             else:
@@ -1359,6 +1413,8 @@ class Team:
     def reset(self):
         self.stamp = 0.0    # Zeitpunkt der letzten Bedienung
         self.keys_until = 0.0
+        self.ident_until = 0.0
+        self.fresh = True   # seit dem Start noch keine Show begonnen
         self.playing = True # zuletzt lief FL: die naechste Pause beginnt mit einem neuen Effekt
         self.shadow = [0.0, 0.0]
         self.started = time.time()
@@ -1427,7 +1483,7 @@ class Team:
         for port in self.others():
             state = self.read(port)
             if state and time.time() - state[1] > 10.0:
-                self.pauses = max(self.pauses, state[2] - (0 if transport.isPlaying() else 1))
+                self.pauses = max(self.pauses, state[2] - (0 if transport.isPlaying() and not SAMPLE_SHOW else 1))
 
     def idle(self, now):
         if self.dirty or now >= self.save_at:
@@ -1595,6 +1651,167 @@ def channel_activity(channel):
                   lambda: channels.getActivityLevel(channel))
 
 
+def channel_name(channel):
+    return str(fl_try(lambda: channels.getChannelName(channel, True), lambda: channels.getChannelName(channel)) or "")
+
+
+rack = []           # Namen aller Kanaele im Channel Rack (Position = Kanalnummer)
+
+
+def read_rack():
+    global rack
+    rack = [clean(channel_name(i)) for i in range(min(channel_count(), 500))]
+
+
+def control_id(button):
+    if button.row is not None and button.toggles:
+        return "SMR"[button.row] + str(button.column - LEFT + 1)
+    return {CYCLE_CC: "CYCLE", REW_CC: "REW", FF_CC: "FF", STOP_CC: "STOP", PLAY_CC: "PLAY", RECORD_CC: "RECORD"}.get(button.cc)
+
+
+def manual_channel(control):
+    """Zuweisung aus dem FL Tool in DIESEM Projekt: ("M", Kanal) gefunden, ("C", None) mehrere Kanaele
+    heissen so, ("X", Name) hier nicht vorhanden, ("0", None) absichtlich ohne Sample, (None, None) keine.
+    Gesucht wird nach dem Namen - Kanaele wandern, wenn man das Rack umsortiert."""
+    entries = MAPS.get(device.getPortNumber(), {}).get(control) if MAPS else None
+    if not entries:
+        return None, None
+    conflict = False
+    for name, index in entries:
+        if not name:
+            continue
+        if 0 <= index < len(rack) and rack[index] == name:
+            return "M", index
+        same = [i for i, other in enumerate(rack) if other == name]
+        if len(same) == 1:
+            return "M", same[0]
+        conflict = conflict or len(same) > 1
+    if conflict:
+        return "C", None
+    if any(not name for name, index in entries):
+        return "0", None
+    return "X", entries[0][0]
+
+
+def clean(text):
+    return " ".join(str(text or "").split())[:80]
+
+
+def describe(event_id):
+    """(Art, Nummer, Name, Parameter) einer Verknuepfung - nur, was FL wirklich verraet"""
+    param = clean(fl_try(lambda: device.getLinkedParamName(event_id)))
+    first = getattr(midi, "REC_Plug_First", 1 << 30)
+    channel = event_id >> 16
+    if event_id < first and channel < channel_count():
+        return "CH", channel, clean(rack[channel] if channel < len(rack) else channel_name(channel)), param
+    track = mixer_track_of(event_id)
+    if track is not None:
+        return "MX", track, clean(fl_try(lambda: mixer.getTrackName(track))), param
+    return "P", event_id, param, param
+
+
+def links_text():
+    """Alles, was das FL Tool zur Anzeige braucht. Es wird nur gelesen, nie etwas am Projekt geaendert."""
+    read_rack()
+    lines = ["LINKS1", "P\t" + clean(fl_try(lambda: general.getProjectTitle()))]
+    for i, name in enumerate(rack):
+        kind = fl_try(lambda: channels.getChannelType(i, True), lambda: channels.getChannelType(i))
+        lines.append("C\t%d\t%s\t%s" % (i, "" if kind is None else kind, clean(name)))
+    controls = [(control_id(b), b.status & 0x0F, b.cc, functions.get((b.status, b.cc), "LINK"), b) for b in buttons.values()]
+    controls += [("F%d" % (i + 1), GROUP_CH - 1, cc, FN_FADER[i], None) for i, cc in enumerate(FADER_CC)]
+    controls += [("K%d" % (i + 1), GROUP_CH - 1, cc, FN_KNOB[i], None) for i, cc in enumerate(KNOB_CC)]
+    for control, channel, cc, code, button in controls:
+        state, wanted = manual_channel(control)
+        event_id = linked_event(channel, cc)
+        if state == "M":
+            row = (state, "CH", wanted, clean(rack[wanted]), "")
+        elif state in ("C", "0"):
+            row = (state, "", "", "", "")
+        elif code != "LINK":
+            number = code.partition(":")[2]
+            own = int(number) - 1 if code.startswith("CH") and number.isdigit() else None
+            row = ("F", "CH" if own is not None else "FN", own if own is not None else "",
+                   clean(rack[own]) if own is not None and own < len(rack) else "", code)
+        elif event_id is not None:
+            row = ("A",) + describe(event_id)
+        elif state == "X":
+            row = ("X", "", "", clean(wanted), "")
+        elif button is not None and button.auto and button.channel is not None and button.channel < len(rack):
+            row = ("G", "CH", button.channel, clean(rack[button.channel]), "")
+        else:
+            row = ("N", "", "", "", "")
+        lines.append("L\t%s\t" % control + "\t".join(str(part) for part in row))
+    return "\n".join(lines + ["END"])
+
+
+class Bridge:
+    """Verbindung zur Seite "Samples" im FL Tool. Das Tool schreibt "...live" (Lebenszeichen, Zaehler
+    fuer "Neu erkennen" und "Geraet zeigen"), das Skript schreibt "<Port>.links" bei jeder Aenderung und,
+    nur solange die Seite offen ist, "<Port>.leds" (welche LEDs gerade an sind)."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.text = None
+        self.scan_at = self.look_at = self.leds_at = 0.0
+        self.live = False
+        self.rescan = self.ident = None
+        self.leds = None
+
+    @staticmethod
+    def write(kind, text):
+        path = team.path(device.getPortNumber(), kind)
+        if path is None or device.getPortNumber() < 0:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        except Exception:
+            pass
+
+    def look(self):
+        global ident
+        self.live = False
+        if config_dir is None:
+            return
+        try:
+            with open(config_dir + "/OstlerTekkers_NanoKonfig.live", "r") as handle:
+                lines = handle.read().split("\n")
+            if len(lines) < 6 or lines[0] != "LIVE1" or lines[5] != "END":
+                self.live = self.leds is not None       # wird gerade geschrieben
+                return
+            self.live = abs(time.time() - float(lines[1])) < 6.0
+            rescan, port, count = int(lines[2]), int(lines[3]), int(lines[4])
+        except Exception:
+            return
+        if self.live and self.rescan is not None and rescan != self.rescan:
+            self.text, self.scan_at = None, 0.0
+        if self.live and self.ident is not None and count != self.ident and port == device.getPortNumber():
+            team.ident_until = time.perf_counter() + 2.4
+            ident = Ident()
+        self.rescan, self.ident = rescan, count
+
+    def idle(self, now):
+        if now >= self.look_at:
+            self.look_at = now + 0.5
+            self.look()
+        if now >= self.scan_at:
+            self.scan_at = now + 3.0
+            text = links_text()
+            if text != self.text:
+                self.text = text
+                self.write("links", text)
+        if self.live and now >= self.leds_at:
+            self.leds_at = now + 0.1
+            leds = "".join("1" if b.sent else "0" for b in buttons.values())
+            if leds != self.leds:
+                self.leds = leds
+                self.write("leds", leds)
+        elif not self.live:
+            self.leds = None
+
+
 class Button:
     def __init__(self, setting, channel, cc, toggles):
         mode, _, division = str(setting).replace(" ", "").partition(":")
@@ -1613,6 +1830,8 @@ class Button:
         self.row = None         # Zeile 0-2 (S, M, R)
         self.channel = None     # verknuepfter Kanal im Channel Rack
         self.track = None       # verknuepfter Mixer-Insert
+        self.manual = False     # Kanal im FL Tool von Hand zugewiesen
+        self.linked = False     # hat in FL eine eigene Verknuepfung
         self.auto = False       # Kanal nur automatisch zugeordnet (Spalte = Kanal)
         self.was_auto = False
         self.glow_until = 0.0   # Aktivitaet: LED kurz nachleuchten lassen
@@ -1637,6 +1856,8 @@ class Button:
 
     def wants_light(self, position):
         """position = Schlaege seit Taktbeginn, None = Wiedergabe steht"""
+        if self.manual and self.mode not in ("C", "E") and position is not None:
+            return self.sounds(position)
         if self.mode == "C":
             return True
         if self.mode == "T":
@@ -1671,6 +1892,19 @@ class Button:
                 return False                            # automatisch zugeordnet, aber keine Steps: dunkel statt Einheits-Beat
         return (position + 1e-6) % self.period < self.lit
 
+    def sounds(self, position):
+        """Klingt der zugewiesene Kanal gerade? Im Pattern-Modus nach den gesetzten Steps (genau im Takt),
+        sonst nach dem Pegel des Kanals (Piano Roll, Loops, Song-Modus)"""
+        if self.channel is None or not self.active:
+            return False
+        if self.hits:
+            return self.on_hit(position * 4)
+        level = channel_activity(self.channel) or 0.0
+        now = time.perf_counter()
+        if level > 0.08:
+            self.glow_until = now + 0.06
+        return now < self.glow_until
+
     def on_hit(self, step):
         step = (step + 1e-6) % self.length
         last = max([h for h in self.hits if h <= step] or [self.hits[-1] - self.length])
@@ -1680,9 +1914,18 @@ class Button:
     def look_up(self):
         """Welcher Kanal haengt an der Taste, und wann spielt er?"""
         self.channel, self.hits, self.auto, self.track = None, [], False, None
+        self.manual = self.linked = False
         code = functions.get((self.status, self.cc)) if "functions" in globals() else None
         own = fn_channel(code)
         count = channel_count()
+        state, wanted = manual_channel(control_id(self))
+        if state in ("M", "C") or (state == "0"):           # im FL Tool von Hand festgelegt
+            self.linked = linked_event(self.status & 0x0F, self.cc) is not None
+            self.manual = state == "M"
+            if self.manual:
+                self.channel = wanted
+                self.look_up_steps()
+            return
         insert = fn_insert(code)
         if insert is not None:
             self.track = insert                         # Funktion "Mixer-Spur stumm": LED zeigt den Insert
@@ -1706,7 +1949,10 @@ class Button:
         if event_id >> 16 >= count:
             return
         self.channel = event_id >> 16
-        if self.mode != "S" or transport.getLoopMode() != 0:
+        self.look_up_steps()
+
+    def look_up_steps(self):
+        if (self.mode != "S" and not self.manual) or transport.getLoopMode() != 0:
             return
         self.length = patterns.getPatternLength(patterns.patternNumber())
         hits = [i for i in range(self.length) if grid_bit(self.channel, i)]
@@ -1721,13 +1967,13 @@ class Button:
             self.active = not track_muted(self.track)       # echter Zustand des Inserts, nicht nur "gedrueckt"
         elif self.was_auto:
             self.active = False
-        self.was_auto = self.auto
+        self.was_auto = self.channel is not None or self.track is not None     # Verknuepfung faellt weg: Taste wieder aus
 
     def show(self, position):
         self.send(127 if self.wants_light(position) else 0)
 
     def fades(self):
-        return self.active and self.mode in ("F", "W", "L")
+        return self.active and not self.manual and self.mode in ("F", "W", "L")
 
     def send(self, value):
         if value != self.sent:
@@ -1798,6 +2044,8 @@ def find_links():
             break
     HAS_LINKS = found
 intro = None        # laufendes Intro
+ident = None        # "Geraet zeigen" aus dem FL Tool
+bridge = Bridge()
 chase = make_chase()
 refresh_at = None   # einmaliges Nachsenden kurz nach dem Start
 look_up_at = 0.0    # naechstes Nachsehen von Verknuepfungen und Steps
@@ -1825,9 +2073,11 @@ def pick_scene(position):
         intro = None
     if chase is None or (position is None and not CHASE_WHEN_STOPPED):
         return None
+    if position is not None and SAMPLE_SHOW:
+        return chase                            # beim Spielen: Show laeuft, Samples leuchten darueber
     if position is not None and not CHASE_WHEN_PLAYING:
         return None
-    if position is None and team.active():      # mehrere nanos: Pause = Lichtshow auf allen
+    if position is None and (SAMPLE_SHOW or team.active()):      # Pause / Stop = Lichtshow auf allen nanos
         return None if time.perf_counter() < team.keys_until and any(b.active for b in buttons.values()) else chase
     for button in buttons.values():
         if button.auto:
@@ -1852,6 +2102,8 @@ def update_buttons():
     now = time.perf_counter()
     if now >= look_up_at:
         look_up_at = now + 0.5
+        if MAPS:
+            read_rack()
         find_links()
         for button in buttons.values():
             button.look_up()
@@ -1860,9 +2112,9 @@ def update_buttons():
     for button in buttons.values():
         button.follow_channel()
     scene = pick_scene(position)
-    if position is None and intro is None and CHASE_WHEN_STOPPED and team.active():
-        if team.playing:                    # Pause beginnt: auf allen nanos derselbe neue Effekt
-            team.playing = False
+    if intro is None and chase is not None and (SAMPLE_SHOW or (position is None and CHASE_WHEN_STOPPED and team.active())):
+        if team.fresh or (position is None and team.playing):   # Pause beginnt: auf allen nanos derselbe neue Effekt
+            team.fresh, team.playing = False, position is not None
             team.next_show()
             chase = make_chase()
             scene = chase if scene is not None else None
@@ -1872,10 +2124,18 @@ def update_buttons():
         scene = chase = make_chase()        # nach jeder Pause ein neuer Effekt
     if position is not None:
         team.playing = True
+    if now < team.ident_until and ident is not None:
+        scene = ident
     if scene is not engine.scene:
         engine.frame_at = 0.0
     engine.scene = scene
-    if scene is not None:
+    if scene is ident and scene is not None:
+        engine.faders = engine.forced = ()
+    elif scene is not None and SAMPLE_SHOW and position is not None:
+        # Rangfolge je LED: 1. klingendes Sample / Beat-Blinken der Taste, 2. Fade der Taste, 3. Lichtshow
+        engine.faders = [b for b in buttons.values() if b.fades()]
+        engine.forced = [b for b in buttons.values() if b not in engine.faders and b.wants_light(position)]
+    elif scene is not None:
         engine.faders = ()
         engine.forced = [b for b in buttons.values() if b.mode == "T" and b.wants_light(position)]
     else:
@@ -1894,6 +2154,8 @@ def OnInit():
     load_old_layout()
     team.reset()
     team.join()
+    bridge.reset()
+    globals()["chase"] = make_chase()   # jetzt steht der Port fest (eigene Lichtshow je nano)
     if not INTRO:
         intro = None
     elif INTRO_MODE == "TEXT":
@@ -2132,6 +2394,9 @@ def OnMidiMsg(event):
             if isinstance(eye, Eye) and event.data1 in ccs:
                 eye.watch(ccs.index(event.data1))
     follow_old_link(event)
+    if button is not None and button.manual and not button.linked and (button.toggles or event.data2 > 0):
+        call(channels.muteChannel, button.channel)      # im FL Tool zugewiesen, in FL nicht verknuepft: Kanal an/aus
+        event.handled = True
     if button is not None:
         render()        # Taste: LED sofort. Fader/Drehregler aendern keine LED - die zeichnet OnIdle,
                         # so wartet FL bei schnellen Fader-Fahrten nie auf die LED-Sperre (keine Verzoegerung)
@@ -2170,6 +2435,11 @@ def OnIdle():
     if setup.found is not None:
         keep_old_layout()
     team.idle(now)
+    try:
+        bridge.idle(now)
+    except Exception as error:
+        bridge.scan_at = now + 30.0
+        print("OstlerTekkers NanoKonfig: Verknuepfungen lesen ging nicht (%s)" % error)
     if refresh_at is not None and time.perf_counter() >= refresh_at:
         refresh_at = None
         for button in buttons.values():

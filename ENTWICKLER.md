@@ -96,3 +96,28 @@ Pattern-Modus und Signaturprüfung der Skript-Einstellungen.
 ## Lizenz
 
 Keine Open-Source-Software. Alle Rechte bei OSTLERTEKKER. Benutzen und unverändert weitergeben: ja. Verändern, umbauen (auch mit KI) oder eigene Versionen veröffentlichen: nein. Details: [LICENSE](LICENSE).
+
+## Samples und mehrere nanoKONTROL2 (ab 2.0.73)
+
+**Dateien:** `Resources/device_OstlerTekkers_NanoKonfig.py` (Skript in FL), `Source/NanoSamples.h` (Daten), `Source/NanoSamplesView.h`
+(Raster), `Source/NanoPage.h` (Reiter „Tasten“), `Source/NanoConfig.h` (Einstellungsdatei, Austausch).
+
+**Ablauf:** FL startet je nano ein eigenes Skript (eigener Port, eigener Ausgang, eigene `Engine`). Austausch über kleine Dateien im
+Skript-Ordner `OstlerTekkers_NanoKonfig.*`:
+
+| Datei | schreibt | Inhalt |
+|---|---|---|
+| `.cfg` | FL Tool | alle Einstellungen, dazu `MAP<Port>` (eigene Zuweisungen) und `SHOW<Port>` (eigene Lichtshow), signiert |
+| `.<Port>.links` | Skript | Projektname, Kanäle, Zuordnung aller 46 Bedienelemente (nur bei Änderung) |
+| `.<Port>.leds` | Skript | 30 LED-Zustände, nur solange der Reiter offen ist |
+| `.<Port>.state` | Skript | Lebenszeichen für die Diagnose |
+| `.live` | FL Tool | Lebenszeichen des Reiters, Zähler für „Neu erkennen“ und „Gerät zeigen“ |
+
+**Erkennung (nur lesend):** `device.findEventID` → `device.getLinkedParamName`, `channels.getChannelName`. Zustände: A erkannt, F Funktion im
+Tool, M von Hand, G Spalte = Kanal, N frei, 0 absichtlich keins, X Name in diesem Projekt nicht vorhanden, C mehrere Kanäle mit dem Namen.
+Eigene Zuweisungen speichern den Kanalnamen; bis zu 16 je Taste, die erste im offenen Projekt vorhandene gilt.
+
+**Rangfolge je LED (`Engine.tick`):** 1. klingendes Sample oder Beat-Blinken, 2. Fade der Taste, 3. Lichtshow. `Button.send` schickt nur Änderungen.
+
+**Grenzen von FL:** Dateipfade der Samples gibt die Skript-Schnittstelle nicht heraus. Zwei nanos haben keine Seriennummer, sie sind nur über
+den Gerätenamen von Windows/macOS unterscheidbar; nach dem Umstecken kann sich die Reihenfolge ändern („Gerät zeigen“ hilft).

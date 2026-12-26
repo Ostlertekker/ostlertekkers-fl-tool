@@ -626,7 +626,9 @@ private:
         settings.save();
         auto result = settings.theme.install (mainSize());
         status.setColour (juce::Label::textColourId, result.wasOk() ? Theme::ok : Theme::warn);
-        status.setText (result.wasOk() ? de ("✓ „") + settings.theme.name + de ("“ ist jetzt in FL verfügbar.") : result.getErrorMessage(),
+        status.setText (result.wasOk() ? de ("✓ „") + settings.theme.name + de ("“ ist jetzt in FL verfügbar.")
+                            + (FLLocator::simpleThemes() && (settings.theme.hasMovingBackground() || settings.theme.usesOwnFLSplash())
+                                   ? " " + de ("Für ältere FL-Versionen mit stehendem Bild und FL-Startbild.") : juce::String()) : result.getErrorMessage(),
                         juce::dontSendNotification);
     }
 
