@@ -118,4 +118,29 @@ namespace Platform
     juce::StringArray regSubKeys (const juce::String&) { return {}; }
     bool regRead (const juce::String&, const juce::String&, juce::String&, juce::uint32&) { return false; }
     bool regWrite (const juce::String&, const juce::String&, const juce::String&, juce::uint32) { return false; }
+    bool regDelete (const juce::String&, const juce::String&) { return false; }
+
+    static std::function<void()>& reopenCallback() { static std::function<void()> f; return f; }
+}
+
+@interface OTFLReopen : NSObject
+- (void) reopen: (NSAppleEventDescriptor*) event withReply: (NSAppleEventDescriptor*) reply;
+@end
+@implementation OTFLReopen
+- (void) reopen: (NSAppleEventDescriptor*) event withReply: (NSAppleEventDescriptor*) reply
+{
+    juce::ignoreUnused (event, reply);
+    if (auto f = Platform::reopenCallback()) juce::MessageManager::callAsync (f);
+}
+@end
+
+namespace Platform
+{
+    void onReopen (std::function<void()> callback)
+    {
+        reopenCallback() = std::move (callback);
+        static OTFLReopen* handler = [[OTFLReopen alloc] init];
+        [[NSAppleEventManager sharedAppleEventManager] setEventHandler: handler andSelector: @selector (reopen:withReply:)
+                                                         forEventClass: kCoreEventClass andEventID: kAEReopenApplication];
+    }
 }

@@ -16,6 +16,7 @@
 #include "../../Source/Report.h"
 #include "../../Source/Lang.h"
 #include "../../Source/License.h"
+#include "../../Source/Background.h"
 #include "../../Source/Supporters.h"
 #include "../../Source/FLTheme.h"
 #include "../../Source/ThemeGenerator.h"
@@ -2746,6 +2747,27 @@ struct KorgDownloadTests : juce::UnitTest
 static KorgDownloadTests korgDownloadTests;
 
 // ================================================================ NovaStage: eigene MIDI-Ports und Skripte
+struct BackgroundTests : juce::UnitTest
+{
+    BackgroundTests() : juce::UnitTest ("Hintergrund", "OTFL") {}
+    void runTest() override
+    {
+        beginTest ("Eintrag zum Starten mit dem Rechner");
+        auto x = juce::parseXML (Background::agentText (juce::File ("/Applications/Bass & Kick <1>.app")));
+        expect (x != nullptr && x->hasTagName ("plist"), "gueltiges XML");
+        if (x != nullptr) { auto t = x->getAllSubText(); expect (t.contains ("/Applications/Bass & Kick <1>.app") && t.contains ("--hintergrund"), t); }
+        expectEquals (Background::runCommand (juce::File ("/a b/c.exe")), juce::String ("\"/a b/c.exe\" --hintergrund"));
+       #if ! JUCE_WINDOWS
+        beginTest ("Ein- und ausschalten");
+        auto tmp = juce::File::createTempFile ("agent"); Background::agentFolderForTests() = tmp;
+        expect (! Background::enabled()); expect (Background::set (true) && Background::enabled() && Background::agentFile().existsAsFile());
+        expect (Background::set (false) && ! Background::enabled() && ! Background::agentFile().exists());
+        Background::agentFolderForTests() = juce::File(); tmp.deleteRecursively();
+       #endif
+    }
+};
+static BackgroundTests backgroundTests;
+
 struct NovaStageTests : juce::UnitTest
 {
     NovaStageTests() : juce::UnitTest ("NovaStage", "OTFL") {}

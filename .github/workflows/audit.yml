@@ -95,6 +95,7 @@ jobs:
           $pages = [int]((Get-Content shots\audit_ok.txt | Select-String "pages=(\d+)").Matches[0].Groups[1].Value)
           $pngs = (Get-ChildItem shots -Filter "*_seite.png").Count
           if ($pages -lt 5 -or $pngs -ne $pages) { throw "Seiten: $pages, Bilder: $pngs" }
+          & "$PWD\tests\start\hintergrund_win.ps1" -exe $exe.FullName
           $log = Get-ChildItem "$env:APPDATA" -Recurse -Filter protokoll.txt -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($log) { Copy-Item $log.FullName shots\protokoll.txt; Get-Content $log.FullName -Tail 30 }
       - name: Deinstallieren
@@ -160,6 +161,7 @@ jobs:
           cat shots/audit_ok.txt
           pages=$(tr -d '\r' < shots/audit_ok.txt | sed -n 's/^pages=//p'); pngs=$(ls shots/*_seite.png | wc -l | tr -d ' ')
           [ "$pages" -ge 5 ] && [ "$pngs" -eq "$pages" ] || { echo "Seiten $pages, Bilder $pngs"; exit 1; }
+          bash tests/start/hintergrund_mac.sh
           LOG=$(find ~/Library/Logs -name protokoll.txt 2>/dev/null | head -1); [ -n "$LOG" ] && { cp "$LOG" shots/; tail -30 "$LOG"; } || true
       - uses: actions/upload-artifact@v4
         if: always()

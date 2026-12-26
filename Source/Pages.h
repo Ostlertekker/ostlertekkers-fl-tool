@@ -873,7 +873,7 @@ public:
         kickHost.onLayoutChanged = [this] { if (currentPage == kickPage) { resized(); repaint(); } };
         nav[korgPage]->setTag ("BETA", true);              // KORG Custom Lab: Beta, leuchtet sanft auf und ab
         nova.onLayoutChanged = [this] { if (currentPage == novaPage) show (novaPage); };
-        nova.onWantVisible = [this] { show (novaPage); if (auto* w = findParentComponentOfClass<juce::DocumentWindow>()) { w->setMinimised (false); w->toFront (true); } };
+        nova.onWantVisible = [this] { if (onBringBack) onBringBack(); show (novaPage); };
         show (0);
         setSize (1180, 780);
         disableWheel (*this);
@@ -911,8 +911,12 @@ public:
         }
     }
 
+    std::function<void()> onBringBack;                     // Fenster wieder zeigen (auch aus dem Hintergrund)
     void refresh() { start.refresh(); }
-    void releaseMidi() { nano.releaseMidi(); }
+    void releaseMidi() { nano.releaseMidi(); nova.releaseMidi(); }
+    // Fenster zu, Programm laeuft weiter: alles anhalten, was nur mit Fenster Sinn ergibt
+    void goToBackground() { nova.goHome(); show (0); nano.releaseMidi(); }
+    bool wantsBackground() const { return nova.unlocked(); }
     // Pruefmodus (--audit-shots <ordner>): jede Seite als Bild, dazu der ganze Inhalt jeder Seite (gescrollt)
     int numPages() const { return (int) pages.size(); }
     void auditShot (int index, const juce::File& dir)

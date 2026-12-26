@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.75 – Bildschirmschoner für die APC Mini MK2
+
+- **NovaStage → APC Mini MK2:** Laufschrift, Uhrzeit oder Rainbow auf den Pads, solange FL Studio zu ist. Mit Vorschau,
+  eigener Startzeit und Geschwindigkeit. Startest du FL Studio, ist der APC sofort wieder frei.
+- **Im Hintergrund laufen (auf Wunsch):** Das FL Tool startet mit dem Rechner und läuft ohne Fenster weiter. Das Symbol sitzt
+  in der Menüleiste (Mac) oder neben der Uhr (Windows). Ohne den Schalter bleibt alles wie bisher.
+
 ## 2.0.74 – NovaStage direkt im FL Tool, eigene MIDI-Ports
 
 - **NovaStage (von AKSSIR):** läuft direkt im FL Tool, auf Mac und Windows, ohne eigenes Programm. Mit Performance Monitor
