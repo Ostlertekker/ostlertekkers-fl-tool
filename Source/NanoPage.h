@@ -602,7 +602,7 @@ public:
         ownBox.onChange = [this] { if (! loading) selectOwn (ownBox.getSelectedId() - 1); };
         ownNew.onClick = [this] { newOwnMenu(); };
         ownRename.onClick = [this] { if (ownIndex >= 0) askText (de ("Effekt umbenennen"), "Name", own[(size_t) ownIndex].name, [this] (juce::String n) { renameOwn (n); }); };
-        ownDelete.onClick = [this] { if (ownIndex >= 0) confirm (de ("Effekt löschen"), own[(size_t) ownIndex].name + "?", [safe = juce::Component::SafePointer<NanoPage> (this)] { if (safe != nullptr) safe->deleteOwn(); }); };
+        ownDelete.onClick = [this] { askDeleteOwn(); };
 
         hold (ownRun, { &studioPlay, &ownUse }, 300);
         ownRun.onResize = [this] { NanoUi::spread (ownRun.getLocalBounds(), { &studioPlay, &ownUse }); };
@@ -692,6 +692,12 @@ public:
     {
         auto clean = Nano::Own::cleanName (n); if (ownIndex < 0 || clean.isEmpty() || clean == own[(size_t) ownIndex].name) return;
         own[(size_t) ownIndex].name = {}; own[(size_t) ownIndex].name = freeName (clean); storeOwnList(); fillChaseKeep(); showOwn();
+    }
+    void askDeleteOwn()
+    {
+        if (ownIndex < 0) return;
+        juce::Component::SafePointer<NanoPage> safe (this);
+        confirm (de ("Effekt löschen"), own[(size_t) ownIndex].name + "?", [safe] { if (safe != nullptr) safe->deleteOwn(); });
     }
     void deleteOwn()
     {
