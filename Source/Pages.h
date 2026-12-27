@@ -500,8 +500,8 @@ public:
         addAndMakeVisible (glitchLogo);
         kick.onStateChanged = [this]
         {
-            const bool bought = licenses.unlocked ("kickbuilder");          // ein Schluessel fuer beide Bereiche
-            for (int p : { kickPage, novaPage, apcPage }) nav[p]->setTag (bought ? juce::String() : juce::String ("PAID"));
+            const bool kickOn = licenses.unlocked (License::kickBuilder), novaOn = licenses.unlocked (License::novaStage);   // zwei getrennte Lizenzen
+            for (int p : { kickPage, novaPage, apcPage }) nav[p]->setTag ((p == kickPage ? kickOn : novaOn) ? juce::String() : juce::String ("PAID"));
         };
         kick.onStateChanged();
         kickHost.onLayoutChanged = [this] { if (currentPage == kickPage) { resized(); repaint(); } };

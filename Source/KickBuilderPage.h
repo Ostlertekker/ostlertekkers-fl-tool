@@ -34,8 +34,8 @@ namespace KickUi
     public:
         enum class Mode { login, create, reset, activate, showCode, newDevice };
 
-        Dialog (License::Manager& m, Mode md, std::function<void()> onSuccess, const juce::String& codeToShow = {})
-            : manager (m), mode (md), success (std::move (onSuccess))
+        Dialog (License::Manager& m, Mode md, std::function<void()> onSuccess, const juce::String& codeToShow = {}, const juce::String& productToUnlock = License::kickBuilder)
+            : manager (m), mode (md), success (std::move (onSuccess)), product (productToUnlock)
         {
             for (auto* e : { &first, &codeField, &second })
             {
@@ -108,8 +108,9 @@ namespace KickUi
                     break;
                 case Mode::activate:
                     title = de ("Lizenz aktivieren");
-                    info.setText (de ("Gib den Lizenzschlüssel ein, den du von OSTLERTEKKER bekommen hast (KB-…)."), juce::dontSendNotification);
-                    codeField.setTextToShowWhenEmpty ("KB-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX", Theme::dim);
+                    info.setText (product == License::novaStage ? de ("Gib deinen NovaStage-Schlüssel ein (NS-…). Er gilt für NovaStage und APC Mini MK2.")
+                                                                 : de ("Gib den Lizenzschlüssel ein, den du von OSTLERTEKKER bekommen hast (KB-…)."), juce::dontSendNotification);
+                    codeField.setTextToShowWhenEmpty (License::prefixOf (product) + "-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX", Theme::dim);
                     go.setButtonText (de ("Jetzt aktivieren"));
                     break;
                 case Mode::newDevice:
@@ -161,7 +162,7 @@ namespace KickUi
                 g.strokePath (p, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
                 g.setColour (Theme::chrome);
                 g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-                g.drawText (Lang::tr (de ("Kick Builder erfolgreich freigeschaltet.")), c.removeFromTop (30.0f), juce::Justification::centred);
+                g.drawText (Lang::tr (product == License::novaStage ? de ("NovaStage und APC Mini MK2 freigeschaltet.") : de ("Kick Builder erfolgreich freigeschaltet.")), c.removeFromTop (30.0f), juce::Justification::centred);
             }
             if (mode == Mode::showCode)
             {
@@ -251,6 +252,13 @@ namespace KickUi
             auto user = first.getText().trim(), code = codeField.getText().trim();
             if (first.isVisible() && user.isEmpty()) { first.grabKeyboardFocus(); return; }
             if (codeField.isVisible() && code.isEmpty()) { codeField.grabKeyboardFocus(); return; }
+            if (mode == Mode::activate)                                       // Schluessel vom anderen Bereich: nicht aus Versehen verbrauchen
+                if (auto of = License::productOfKey (code); of.isNotEmpty() && of != product)
+                {
+                    status.setText (License::message ("needs_" + product), juce::dontSendNotification);
+                    codeField.grabKeyboardFocus(); codeField.selectAll();
+                    return;
+                }
             setWorking (true);
             auto safe = juce::Component::SafePointer<Dialog> (this);
             auto finish = [safe] (juce::String error)
@@ -312,6 +320,7 @@ namespace KickUi
         License::Manager& manager;
         Mode mode;
         std::function<void()> success;
+        juce::String product;                                     // was der Schluessel freischalten soll
         juce::Label info, status;
         juce::TextEditor first, codeField, second;
         juce::TextButton go, cancel, copyBtn;
@@ -330,9 +339,9 @@ namespace KickUi
     };
 
     inline void open (juce::Component* parent, License::Manager& m, Dialog::Mode mode, std::function<void()> onSuccess = {},
-                      const juce::String& code = {})
+                      const juce::String& code = {}, const juce::String& product = License::kickBuilder)
     {
-        auto* d = new Dialog (m, mode, std::move (onSuccess), code);
+        auto* d = new Dialog (m, mode, std::move (onSuccess), code, product);
         juce::DialogWindow::LaunchOptions o;
         o.dialogTitle = d->title;
         o.content.setOwned (d);
@@ -345,13 +354,13 @@ namespace KickUi
     }
 
     // "Lizenz aktivieren": ohne Anmeldung erst Konto erstellen/anmelden, dann direkt weiter zum Schluessel
-    inline void activate (juce::Component* parent, License::Manager& m)
+    inline void activate (juce::Component* parent, License::Manager& m, const juce::String& product = License::kickBuilder)
     {
-        if (m.loggedIn()) { open (parent, m, Dialog::Mode::activate); return; }
+        if (m.loggedIn()) { open (parent, m, Dialog::Mode::activate, {}, {}, product); return; }
         juce::Component::SafePointer<juce::Component> safe (parent);
-        open (parent, m, Dialog::Mode::create, [safe, &m]
+        open (parent, m, Dialog::Mode::create, [safe, &m, product]
         {
-            juce::Timer::callAfterDelay (200, [safe, &m] { if (safe != nullptr) open (safe.getComponent(), m, Dialog::Mode::activate); });
+            juce::Timer::callAfterDelay (200, [safe, &m, product] { if (safe != nullptr) open (safe.getComponent(), m, Dialog::Mode::activate, {}, {}, product); });
         });
     }
 
@@ -389,7 +398,7 @@ public:
     explicit KickBuilderPage (License::Manager& m)
         : Ui::Page ("Kick Builder", de ("Eigene Hardtekk-Kicks bauen. Einmal kaufen, für immer nutzen.")), manager (m)
     {
-        unlockCard = &form.section (de ("Freischalten"), de ("Schalte den vollständigen Kick Builder dauerhaft frei. NovaStage ist mit dabei."));
+        unlockCard = &form.section (de ("Freischalten"), de ("Schalte den vollständigen Kick Builder dauerhaft frei."));
         unlockCard->addCustom (&benefits, 142);
         activateRow = unlockCard->add (de ("Lizenzschlüssel"), de ("Du hast schon einen Schlüssel? Hier eingeben."), &activateBtn, 170);
         buyRow = unlockCard->add (de ("Lizenz kaufen"), de ("Im BWK-Discord bei OSTLERTEKKER."), &buyBtn, 170);

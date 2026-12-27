@@ -2,6 +2,12 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.86 – NovaStage und APC Mini MK2 mit eigener Lizenz
+
+- NovaStage und APC Mini MK2 haben jetzt eine eigene Lizenz mit eigenem Schlüssel (NS-…). Ein Schlüssel gilt für beide. Der Kick Builder behält seine Lizenz (KB-…) und bleibt unverändert.
+- Wird ein Schlüssel auf der falschen Seite eingegeben, sagt das FL Tool, wohin er gehört. Er wird dabei nicht verbraucht.
+- Fehler behoben: WAV-Dateien unter 44,1 kHz (z. B. 22 kHz) hätte die ESX-1 nach dem Export im Electribe Manager zu hoch abgespielt. Betroffene Samples zeigt „Prüfen“ an, bitte einmal neu laden.
+
 ## 2.0.85 – Electribe Manager, Mini-Meter, eigenes FL-Bootlogo
 
 - KORG Custom Lab: neuer Bereich „Electribe Manager“ für KORG ESX-1 und electribe 2 / sampler. Projekte als Kacheln, Patterns mit Step-Raster und allen Part-Werten, Samples (anhören, ersetzen, hinzufügen, verschieben, als WAV speichern), Songs der ESX-1, Rückgängig, Prüfung vor dem Export.

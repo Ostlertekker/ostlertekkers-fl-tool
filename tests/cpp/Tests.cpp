@@ -570,6 +570,16 @@ struct ElectribeFileTests : juce::UnitTest
         beginTest ("ESX-1: lesen, aendern, schreiben (leere Datei)"); esx (blankEsx(), "leer");
         beginTest ("ESX-1: kaputte Dateien werden abgelehnt");
         { juce::String err; juce::MemoryBlock x ("KORG", 4); expect (Tribe::Esx::read (x, err) == nullptr && err.isNotEmpty()); auto b = blankEsx(); b.setSize (0x200000); err.clear(); expect (Tribe::Esx::read (b, err) == nullptr && err.isNotEmpty()); b = blankEsx(); auto* d = (juce::uint8*) b.getData(); Tribe::putBe32 (d + 0x1B0108, 0); Tribe::putBe32 (d + 0x1B010C, 0x7fffffff); err.clear(); expect (Tribe::Esx::read (b, err) == nullptr && err.contains ("000")); }
+        beginTest ("ESX-1: Stimmung passt zur Abtastrate (Werte aus echten Dateien)");
+        {
+            juce::String err; auto e = Tribe::Esx::read (blankEsx(), err); int slot = 0;
+            for (auto [hz, want] : { std::pair<double, int> { 44100, 0 }, { 22050, 0x8c00 }, { 32000, 0x8537 }, { 48000, 0x012f }, { 24000, 0x8a35 }, { 31250, 0x8560 } })
+            {
+                e->writeSample (slot, tone (1, 500), hz, "t"); expectEquals (Tribe::be16 (e->sampleHead (slot) + 32), want); expect (std::abs (Tribe::Esx::tuneAt (e->sampleHead (slot) + 32) - 12.0 * std::log2 (hz / 44100.0)) < 0.006);
+                e->writeSample (256 + slot, tone (2, 500), hz, "t"); expectEquals (Tribe::be16 (e->sampleHead (256 + slot) + 32), want); ++slot;
+            }
+            const auto good = e->check().size(); Tribe::putBe16 (e->sampleHead (1) + 32, 0); expect (e->check().size() == good + 1, "fehlende Stimmung wird gemeldet");
+        }
         beginTest ("ESX-1: Speicher voll, Pruefung");
         { juce::String err; auto e = Tribe::Esx::read (blankEsx(), err); juce::AudioBuffer<float> big (1, 6000000); big.clear(); expect (e->writeSample (0, big, 44100, "A").isEmpty()); expect (e->writeSample (1, big, 44100, "B").isEmpty()); expect (e->writeSample (2, big, 44100, "C").isNotEmpty() && ! e->sampleInfo (2).used); expect (e->writeSample (1, big, 44100, "B2").isEmpty(), "Ersetzen zaehlt das alte nicht mit");
           e->setSound (0, 0, 9); e->setStep (0, 0, 0, true); bool warn = false; for (auto& q : e->check()) warn |= ! q.error && q.text.contains ("A01"); expect (warn, "leerer Platz wird gemeldet"); expectEquals (e->patternLabel (255), juce::String ("D64")); expectWithinAbsoluteError (Tribe::Esx::gateSteps (0x80), 32.5, 0.001); expectWithinAbsoluteError (Tribe::Esx::gateSteps (0xC0), 65.0, 0.001); expectWithinAbsoluteError (Tribe::Esx::gateSteps (255), 128.0, 0.001); }
@@ -1236,7 +1246,7 @@ struct LicenseTests : juce::UnitTest
         License::Manager m;
         expect (! m.unlocked ("kickbuilder"));
        #if ! JUCE_WINDOWS
-        beginTest ("NovaStage: dieselbe Lizenz wie der Kick Builder");
+        beginTest ("NovaStage und APC: eigene Lizenz, getrennt vom Kick Builder");
         {
             AppSettings s; MidiPorts::Manager ports;
             NovaStage::Host locked (s, ports, m); locked.setBounds (0, 0, 980, 780);
@@ -1244,9 +1254,14 @@ struct LicenseTests : juce::UnitTest
             auto mod = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_MODULUS", {}), dev = juce::SystemStats::getEnvironmentVariable ("OTFL_DEVICE_ID", {});
             setenv ("OTFL_LICENSE_MODULUS", Fixtures::modulus, 1); setenv ("OTFL_DEVICE_ID", "dev-test", 1);
             {
-                License::Store good; good.session = "x"; good.username = "tester"; good.proof = Fixtures::valid; good.save();
+                License::Store good; good.session = "x"; good.username = "tester"; good.proof = Fixtures::novaOnly; good.save();
                 License::Manager owner; NovaStage::Host open (s, ports, owner); int changes = 0; open.onLayoutChanged = [&] { ++changes; };
-                expect (open.unlocked() && ! open.lock.isVisible() && open.setup.getParentComponent() != nullptr, "Kick-Builder-Lizenz schaltet NovaStage frei");
+                expect (open.unlocked() && ! open.lock.isVisible() && open.setup.getParentComponent() != nullptr, "NovaStage-Lizenz schaltet NovaStage frei");
+                expect (! owner.unlocked (License::kickBuilder), "aber nicht den Kick Builder");
+                good.proof = Fixtures::valid; good.save();
+                { License::Manager kick; NovaStage::Host no (s, ports, kick); expect (kick.unlocked (License::kickBuilder) && ! no.unlocked() && no.lock.isVisible() && no.apcPage.lock.isVisible(), "Kick-Builder-Lizenz oeffnet NovaStage und APC nicht mehr"); }
+                good.proof = Fixtures::both; good.save();
+                { License::Manager all; NovaStage::Host yes (s, ports, all); expect (all.unlocked (License::kickBuilder) && yes.unlocked(), "beide Lizenzen auf einem Konto"); }
                 good.proof = Fixtures::noProducts; good.save();
                 License::Manager other; NovaStage::Host no (s, ports, other);
                 expect (! no.unlocked() && no.lock.isVisible(), "Konto ohne Lizenz bleibt gesperrt");
@@ -1258,6 +1273,8 @@ struct LicenseTests : juce::UnitTest
             if (dev.isNotEmpty()) setenv ("OTFL_DEVICE_ID", dev.toRawUTF8(), 1); else unsetenv ("OTFL_DEVICE_ID");
         }
        #endif
+        beginTest ("Schluessel gehoeren zu ihrem Bereich");
+        expect (License::productOfKey (" ns-abcde") == License::novaStage && License::productOfKey ("KB-1") == License::kickBuilder && License::productOfKey ("xy").isEmpty());
         file.replaceWithText (backup);
 
        #if ! JUCE_WINDOWS

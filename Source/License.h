@@ -181,12 +181,24 @@ namespace License
         return a;
     }
 
+    // Zwei getrennte Lizenzen mit eigenen Schluesseln: KB-... = Kick Builder, NS-... = NovaStage und APC Mini MK2
+    static const char* const kickBuilder = "kickbuilder";
+    static const char* const novaStage = "novastage";
+    inline juce::String prefixOf (const juce::String& product) { return product == novaStage ? "NS" : "KB"; }
+    inline juce::String productOfKey (const juce::String& key)
+    {
+        auto k = key.trim().toUpperCase();
+        return k.startsWith ("NS") ? novaStage : k.startsWith ("KB") ? kickBuilder : "";
+    }
+
     // Verstaendliche Meldung fuer einen Fehlercode des Servers
     inline juce::String message (const juce::String& code)
     {
         if (code == "invalid_key")      return de ("Ungültiger Lizenzschlüssel. Bitte genau so eingeben, wie du ihn bekommen hast.");
         if (code == "already_redeemed") return de ("Dieser Schlüssel wurde bereits mit einem anderen Konto eingelöst.");
-        if (code == "already_owned")    return de ("Dein Konto hat den Kick Builder schon – der Schlüssel wurde nicht verbraucht.");
+        if (code == "already_owned")    return de ("Dein Konto hat diese Lizenz schon – der Schlüssel wurde nicht verbraucht.");
+        if (code == "needs_kickbuilder") return de ("Das ist ein NovaStage-Schlüssel. Gib ihn auf der Seite NovaStage oder APC Mini MK2 ein.");
+        if (code == "needs_novastage")   return de ("Das ist ein Kick-Builder-Schlüssel. NovaStage und APC Mini MK2 haben einen eigenen Schlüssel (NS-…).");
         if (code == "revoked")          return de ("Dieser Schlüssel wurde gesperrt. Bitte melde dich bei OSTLERTEKKER.");
         if (code == "expired")          return de ("Dieser Schlüssel ist abgelaufen.");
         if (code == "rate_limited")     return de ("Zu viele Versuche. Bitte warte etwas und versuch es dann nochmal.");
@@ -358,12 +370,12 @@ namespace License
             o->setProperty ("device", deviceId());
             juce::var body (o.get());
             run ([body, session = store.session] { return request ("/api/license/redeem", "POST", body, session); },
-                 [this, done] (const Answer& a)
+                 [this, done, product = productOfKey (key)] (const Answer& a)
                  {
                      if (a.status == 401) { forget(); lastProblem = a.error(); done (a.error()); return; }
                      if (! a.ok()) { done (a.error()); return; }
                      adopt (a);
-                     done (unlocked ("kickbuilder") ? juce::String() : juce::String ("signature"));
+                     done (unlocked (a.json.getProperty ("product", product).toString()) ? juce::String() : juce::String ("signature"));
                  });
         }
 

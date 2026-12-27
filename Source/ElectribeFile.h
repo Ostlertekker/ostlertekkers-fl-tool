@@ -355,6 +355,10 @@ namespace Tribe
             for (int c = 0; c < in.channels; ++c) { const auto* q = slots[(size_t) i].pcm[c].data() + 16; auto* w = b.getWritePointer (c); for (int n = 0; n < in.frames; ++n) w[n] = (float) (juce::int16) be16 (q + n * 2) / 32768.0f; }
             return true;
         }
+        // Das Geraet spielt immer mit 44,1 kHz. Samples mit anderer Rate brauchen dazu die passende Stimmung: Vorzeichen + Halbtoene, Cent
+        // (an echten Dateien nachgeprueft: 22050 Hz = -12.00, 32000 Hz = -5.55, 48000 Hz = +1.47)
+        static double tuneAt (const juce::uint8* t) { return ((t[0] & 0x80) ? -1.0 : 1.0) * ((t[0] & 0x7f) + juce::jmin (99, (int) t[1]) / 100.0); }
+        static void putTune (juce::uint8* t, double semis) { const int c = juce::jmin (12799, juce::roundToInt (std::abs (semis) * 100.0)); t[0] = (juce::uint8) ((c / 100) | (semis < 0 && c > 0 ? 0x80 : 0)); t[1] = (juce::uint8) (c % 100); }
         juce::String writeSample (int i, const juce::AudioBuffer<float>& src, double rate, const juce::String& name) override
         {
             const bool st = i >= 256; auto b = st ? src : toMono (src); const int n = b.getNumSamples(), ch = st ? 2 : 1;
@@ -362,7 +366,7 @@ namespace Tribe
             if (memoryUsed() - old + (juce::int64) ch * (n * 2 + 20) > maxPcm) return de ("Kein Platz mehr im Sample-Speicher der ESX-1 (24 MB).");
             Slot s; s.order = ++lastOrder; s.head.assign (st ? 44 : 40, 0); writeName (s.head.data(), 8, name, ' ');
             auto* h = s.head.data() + (st ? 24 : 16); putBe32 (h, 0); putBe32 (h + 4, (juce::uint32) (n - 1)); if (! st) putBe32 (h + 8, (juce::uint32) (n - 1));      // Start, Ende, Schleife (nur mono) = Ende: keine Schleife
-            putBe32 (s.head.data() + (st ? 32 : 28), (juce::uint32) juce::roundToInt (rate)); s.head[st ? 40u : 36u] = 0x80;                                          // kein Stretch-Raster
+            putBe32 (s.head.data() + (st ? 32 : 28), (juce::uint32) juce::roundToInt (rate)); putTune (s.head.data() + (st ? 36 : 32), 12.0 * std::log2 (rate / 44100.0)); s.head[st ? 40u : 36u] = 0x80;      // Stimmung zur Abtastrate, kein Stretch-Raster
             if (! st) s.slices.assign (2048, 0xff);
             for (int c = 0; c < ch; ++c)
             {
@@ -409,6 +413,8 @@ namespace Tribe
                 if (hit) { ++empty; if (where.size() < 8) where.add (patternLabel (p)); }
             }
             if (empty > 0) r.push_back ({ false, juce::String (empty) + de (" Pattern(s) spielen einen leeren Sample-Platz: ") + where.joinIntoString (", ") + (empty > where.size() ? u8 (" …") : juce::String()) });
+            juce::StringArray high; for (int i = 0; i < 384; ++i) if (auto in = sampleInfo (i); in.used && std::abs (in.rate - 44100.0) > 1.0 && be16 (slots[(size_t) i].head.data() + (i >= 256 ? 36 : 32)) == 0) high.add (sampleLabel (i));
+            if (! high.isEmpty()) r.push_back ({ false, de ("Diese Samples spielt die ESX-1 in falscher Tonhöhe. Bitte die WAV-Datei neu laden: ") + high.joinIntoString (", ") });
             for (int s = 0; s < 64; ++s) if (const int n = song (s)[13]; n > 64) r.push_back ({ true, "Song " + juce::String (s + 1) + de (": ungültiger Folgesong.") });
             return r;
         }

@@ -239,8 +239,8 @@ namespace NovaStage
         juce::Label status;
     };
 
-    // Bezahlter Bereich: dieselbe Lizenz wie der Kick Builder (ein Schluessel schaltet beides frei)
-    static const char* const product = "kickbuilder";
+    // Bezahlter Bereich mit eigener Lizenz (NS-...): gilt fuer NovaStage und APC Mini MK2, nicht fuer den Kick Builder
+    static const char* const product = License::novaStage;
 
     // Ohne Lizenz: Freischalt-Seite
     class LockPage : public Ui::Page
@@ -248,13 +248,13 @@ namespace NovaStage
     public:
         LockPage (License::Manager& m, const juce::String& name, const juce::String& text) : Ui::Page (name, text), manager (m)
         {
-            auto& c = form.section (de ("Freischalten"), de ("Gleiche Lizenz wie beim Kick Builder: Ein Schlüssel schaltet beides frei."));
+            auto& c = form.section (de ("Freischalten"), de ("Eigene Lizenz: Ein Schlüssel schaltet NovaStage und APC Mini MK2 frei."));
             c.addCustom (&benefits, 142);
             keyRow = c.add (de ("Lizenzschlüssel"), de ("Du hast schon einen Schlüssel? Hier eingeben."), &activateBtn, 170);
             c.add (de ("Lizenz kaufen"), de ("Im BWK-Discord bei OSTLERTEKKER."), &buyBtn, 170);
-            loginRow = c.add (de ("Kick Builder schon gekauft?"), de ("Mit deinem Konto anmelden, dann ist alles sofort frei."), &loginBtn, 170);
+            loginRow = c.add (de ("Schon eine NovaStage-Lizenz?"), de ("Mit deinem Konto anmelden, dann ist alles sofort frei."), &loginBtn, 170);
             activateBtn.setButtonText (de ("Lizenz aktivieren")); activateBtn.getProperties().set ("hot", true);
-            activateBtn.onClick = [this] { KickUi::activate (this, manager); };
+            activateBtn.onClick = [this] { KickUi::activate (this, manager, product); };
             buyBtn.setButtonText (de ("Zum BWK-Discord"));
             buyBtn.onClick = [] { juce::URL ("https://discord.gg/CfkVCVs7S5").launchInDefaultBrowser(); };
             loginBtn.onClick = [this] { if (manager.loggedIn()) manager.refresh(); else KickUi::open (this, manager, KickUi::Dialog::Mode::login); };
@@ -263,10 +263,11 @@ namespace NovaStage
         void refresh()
         {
             const bool in = manager.loggedIn();
-            loginRow->titleLabel.setText (in ? Lang::tr (de ("Angemeldet als ")) + manager.username() : Lang::tr (de ("Kick Builder schon gekauft?")), juce::dontSendNotification);
+            loginRow->titleLabel.setText (in ? Lang::tr (de ("Angemeldet als ")) + manager.username() : Lang::tr (de ("Schon eine NovaStage-Lizenz?")), juce::dontSendNotification);
             loginRow->setDescription (manager.busy ? de ("Wird geprüft …")
                 : in ? (manager.lastProblem == "offline" ? de ("Server gerade nicht erreichbar. Bitte Internet prüfen und erneut prüfen.")
                         : manager.proof().reason == "expired" ? de ("Der Offline-Nachweis ist abgelaufen – bitte einmal online prüfen.")
+                        : manager.unlocked (License::kickBuilder) ? de ("Dein Konto hat den Kick Builder. NovaStage und APC Mini MK2 brauchen eine eigene Lizenz.")
                         : de ("Für dieses Konto ist noch keine Lizenz aktiv."))
                      : (manager.lastProblem == "device_replaced" || manager.lastProblem == "device_mismatch") ? License::message (manager.lastProblem)
                      : de ("Mit deinem Konto anmelden, dann ist alles sofort frei."));
