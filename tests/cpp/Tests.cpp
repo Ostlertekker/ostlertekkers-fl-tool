@@ -657,6 +657,79 @@ struct ElectribeManagerTests : juce::UnitTest
     }
 };
 static ElectribeManagerTests electribeManagerTests;
+struct MemoryXTests : juce::UnitTest
+{
+    MemoryXTests() : juce::UnitTest ("Memory X", "OTFL") {}
+    static float peakHz (const juce::AudioBuffer<float>& b, double rate) { int x = 0; const auto* r = b.getReadPointer (0); const int n = b.getNumSamples(); for (int i = n / 4 + 1; i < n * 3 / 4; ++i) x += r[i - 1] < 0 && r[i] >= 0; return (float) (x * rate / (n / 2)); }
+    static juce::AudioBuffer<float> pad (juce::AudioBuffer<float> b, int front, int tail) { juce::AudioBuffer<float> o (b.getNumChannels(), b.getNumSamples() + front + tail); o.clear(); for (int c = 0; c < b.getNumChannels(); ++c) o.copyFrom (c, front, b, c, 0, b.getNumSamples()); return o; }
+    // Plan ausfuehren, schreiben, neu lesen, vergleichen. Gibt das neu gelesene Projekt zurueck
+    std::unique_ptr<Tribe::Document> run (Tribe::Document& d, const TribeMem::Options& o, const char* what, TribeMem::Plan* planOut = nullptr, TribeMem::Moves* movesOut = nullptr)
+    {
+        juce::String e; const auto f = TribeMem::measure (d); const auto p = TribeMem::makePlan (d, f, o); auto c = TribeMem::clone (d, e); expect (c != nullptr, e); if (c == nullptr) return {}; TribeMem::Moves m; expectEquals (TribeMem::apply (*c, f, p, m), juce::String(), what); auto back = TribeMem::clone (*c, e); expect (back != nullptr, e); if (back == nullptr) return {};
+        expectEquals (TribeMem::verify (d, *back, p, m), juce::String(), what); expectEquals (back->memoryUsed(), p.after, what); expect (p.after <= p.before); if (planOut) *planOut = p; if (movesOut) *movesOut = m; return back;
+    }
+    void runTest() override
+    {
+        using F = ElectribeFileTests; using R = TribeMem::Row;
+        beginTest ("Abtastrate wandeln: Tonhoehe bleibt, nichts spiegelt, Pegel bleibt");
+        {
+            auto t = F::tone (1, 44100, 1000), l = TribeMem::resample (t, 44100, 22050); expectEquals (l.getNumSamples(), 22050); expectWithinAbsoluteError (peakHz (l, 22050), 1000.0f, 3.0f); expectWithinAbsoluteError (l.getRMSLevel (0, 2000, 18000), t.getRMSLevel (0, 4000, 36000), 0.002f);
+            juce::AudioBuffer<float> high (1, 44100); for (int i = 0; i < 44100; ++i) high.setSample (0, i, (float) (0.8 * std::sin (juce::MathConstants<double>::twoPi * 15000.0 * i / 44100.0))); auto h = TribeMem::resample (high, 44100, 22050); expect (h.getRMSLevel (0, 2000, 18000) < 0.0002f, "15 kHz darf bei 22 kHz nicht als falscher Ton auftauchen: " + juce::String (h.getRMSLevel (0, 2000, 18000), 6));
+        }
+        beginTest ("ESX-1: jede Aenderung einzeln");
+        {
+            juce::String e; auto d = Tribe::Esx::read (F::blankEsx(), e); auto kick = pad (F::tone (1, 20000, 60), 3000, 15000), hat = F::tone (1, 8000, 12000), wide = F::tone (2, 9000, 150); juce::AudioBuffer<float> twin (2, 9000), inv (2, 9000); for (int c = 0; c < 2; ++c) { twin.copyFrom (c, 0, wide, 0, 0, 9000); inv.copyFrom (c, 0, wide, 0, 0, 9000); } inv.applyGain (1, 0, 9000, -0.9f);
+            d->writeSample (0, kick, 44100, "Kick"); d->writeSample (1, hat, 44100, "Hat"); d->writeSample (2, kick, 44100, "Kick 2"); d->writeSample (3, hat, 44100, "frei"); d->writeSample (4, kick, 44100, "Loop"); d->writeSample (256, twin, 44100, "Twin"); d->writeSample (257, inv, 44100, "Phase"); d->sampleHead (257)[34] = 1; auto* h4 = d->sampleHead (4); h4[36] = 16;      // 4 = Stretch-Loop
+            const int sounds[] { 0, 1, 2, 4, 256, 257 }; for (int k = 0; k < 6; ++k) { d->setSound (7, k, sounds[k]); d->setStep (7, k, k, true); } for (int k = 6; k < 14; ++k) d->setSound (7, k, -1); for (int p = 0; p < 256; ++p) if (p != 7) for (int k = 0; k < 14; ++k) d->setSound (p, k, -1);
+            const auto before = F::fingerprint (*d); TribeMem::Plan p; TribeMem::Moves m; auto q = run (*d, TribeMem::preset (TribeMem::quality), "Beste Qualitaet", &p, &m); std::map<int, R> r; for (auto& x : p.rows) r[x.slot] = x;
+            auto stereo2 = Tribe::Esx::read (d->write(), e); stereo2->writeSample (258, twin, 44100, "Twin 2"); stereo2->setSound (7, 6, 258); { auto z = run (*stereo2, TribeMem::preset (TribeMem::quality), "doppeltes Stereo zieht mit um"); expect (z != nullptr && z->sound (7, 6) == z->sound (7, 4) && z->sound (7, 6) < 256); }
+            expect (r[3].act == R::remove && r[2].act == R::twin && r[2].same == 0 && r[0].act == R::change && r[4].act == R::keep && r[256].mono && ! r[257].mono && r[1].act == R::keep); expect (q->sound (7, 2) == 0 && q->sound (7, 4) == m[256] && m[256] < 256 && ! q->sampleInfo (3).used && q->step (7, 5, 5)); expect (q->sampleInfo (4).frames == 38000, "Stretch-Loop behaelt seine Laenge");
+            juce::AudioBuffer<float> a, b; d->readSample (0, a); q->readSample (0, b); expect (b.getNumSamples() > 23000 && b.getNumSamples() < 23400); bool same = true; for (int i = 0; i < b.getNumSamples(); ++i) same &= juce::exactlyEqual (a.getSample (0, i), b.getSample (0, i)); expect (same, "ohne Klangverlust heisst bitgenau"); d->readSample (256, a); q->readSample (m[256], b); same = true; for (int i = 0; i < 9000; ++i) same &= std::abs (a.getSample (0, i) - b.getSample (0, i)) < 1.6f / 32768; expect (same);
+            auto x = run (*d, TribeMem::preset (TribeMem::maximum), "Maximal", &p, &m); auto k0 = x->sampleInfo (0), h1 = x->sampleInfo (1); expect (k0.rate == 22050 && h1.rate == 32000, juce::String (h1.rate)); expectEquals (Tribe::be16 (x->sampleHead (0) + 32), 0x8c00); expectEquals (Tribe::be16 (x->sampleHead (1) + 32), 0x8537); x->readSample (0, b); juce::AudioBuffer<float> mid (1, 7000); mid.copyFrom (0, 0, b, 0, 2500, 7000); expectWithinAbsoluteError (peakHz (mid, 22050), 60.0f, 7.0f);
+            expect (x->sampleInfo (m[257]).channels == 1 && x->sampleHead (m[257])[34] == 1 && x->sampleInfo (m[257]).name == "Phase"); x->readSample (m[257], b); expect (b.getRMSLevel (0, 100, b.getNumSamples() - 400) > 0.4f, "gegenphasiges Stereo verschwindet nicht"); expect (F::fingerprint (*d) == before, "Vorlage unveraendert");
+            auto o = TribeMem::preset (TribeMem::quality); o.front = true; auto fr = run (*d, o, "Stille vorn", &p); expect (fr->sampleInfo (0).frames < 20400); auto ex = TribeMem::makePlan (*d, TribeMem::measure (*d), TribeMem::preset (TribeMem::maximum), { 0, 1, 2, 3, 4, 256, 257 }); expect (ex.touched == 0 && ex.after == ex.before, "ausgenommene Samples bleiben");
+        }
+        beginTest ("ESX-1: Slices und Schleifen wandern mit");
+        {
+            juce::String e; auto d = Tribe::Esx::read (F::blankEsx(), e); d->writeSample (5, F::tone (1, 44100, 80), 44100, "Slice"); d->setSlices (5, { { 0, 10000 }, { 22050, 11025 } }, 16); d->setSound (0, 0, 5); auto x = run (*d, TribeMem::preset (TribeMem::maximum), "Slices"); auto* s = dynamic_cast<Tribe::Esx*> (x.get()); expect (s->numSlices (5) == 2 && s->sampleInfo (5).rate == 22050); const auto w = s->write(); const auto* q = (const juce::uint8*) w.getData() + Tribe::Esx::sliceAt + 5 * 2048; expect (Tribe::be32 (q + 16) == 11025 && Tribe::be32 (q + 8) == 5000 && std::abs ((int) Tribe::be32 (q + 24) - 5512) <= 1, juce::String (Tribe::be32 (q + 16)));
+        }
+        beginTest ("electribe sampler: gleiche Stufen, eigener Aufbau");
+        {
+            Tribe::E2 d; d.load (F::blankE2 (250, "e2sampler")); d.writeSample (500, pad (F::tone (1, 20000, 60), 0, 20000), 48000, "Kick"); d.writeSample (501, F::tone (2, 9000, 150), 44100, "Stereo"); d.writeSample (502, pad (F::tone (1, 20000, 60), 0, 20000), 48000, "Kick B"); d.writeSample (503, F::tone (1, 5000), 44100, "frei"); d.writeSample (504, pad (F::tone (1, 9000, 60), 0, 9000), 44100, "Loop"); d.sampleHead (504)[0x34] = 0;
+            for (int p = 0; p < 250; ++p) for (int k = 0; k < 16; ++k) d.setSound (p, k, 20); for (int k = 0; k < 3; ++k) d.setSound (9, k, 500 + k); d.setSound (9, 3, 504); TribeMem::Plan p; auto q = run (d, TribeMem::preset (TribeMem::quality), "E2 Qualitaet", &p); expect (q->sound (9, 2) == 500 && ! q->sampleInfo (503).used && q->sampleInfo (504).frames == 18000 && q->sampleInfo (500).frames < 20500 && q->sampleInfo (501).channels == 2);
+            auto x = run (d, TribeMem::preset (TribeMem::maximum), "E2 Maximal", &p); expect (x->sampleInfo (500).rate == 22050 && x->sampleInfo (501).channels == 1 && x->sampleInfo (501).name == "Stereo"); auto* h = x->sampleHead (500); expectWithinAbsoluteError (Tribe::le16 (h + 0x22), juce::roundToInt (15360.0 + 3072.0 * std::log2 (48000.0 / 22050.0)), 1); expect (Tribe::le32 (h + 0x3c) == (juce::uint32) x->sampleInfo (500).frames * 2 && Tribe::le32 (h + 0x30) == (juce::uint32) (x->sampleInfo (500).frames - 1) * 2 && Tribe::le32 (h + 0x48) == 22050u);
+            Tribe::E2 only; only.writeSample (500, F::tone (1, 5000), 44100, "x"); auto f = TribeMem::measure (only); expect (! f.knowsUse && TribeMem::makePlan (only, f, TribeMem::preset (0)).removed == 0, "ohne Patterns wird nichts geloescht");
+        }
+        beginTest ("Sample-Bank fuer die ESX-1");
+        {
+            juce::String e; auto d = Tribe::Esx::read (F::blankEsx(), e); d->writeSample (0, F::tone (1, 9000, 60), 44100, "A"); d->writeSample (1, F::tone (1, 6000, 300), 22050, "B"); d->writeSample (256, F::tone (2, 7000, 200), 44100, "C"); TribeMem::Bank b; expectEquals (TribeMem::makeBank (*d, { 0, 1, 256 }, b), juce::String()); expect (b.slices.size() == 3 && b.slices[0].first == 0 && b.slices[1].first == 9256 && b.slices[1].second == 12000 && b.audio.getNumSamples() == 9000 + 12000 + 7000 + 3 * 256);
+            std::set<int> steps; for (auto& s : b.slices) steps.insert (juce::roundToInt ((double) s.first * b.steps / b.audio.getNumSamples())); expect (steps.size() == 3, "jeder Slice hat seinen eigenen Step"); expectEquals (TribeMem::writeBank (*d, b, 10, "BANK"), juce::String()); auto back = Tribe::Esx::read (d->write(), e); expect (back != nullptr && back->numSlices (10) == 3 && back->sampleHead (10)[39] == b.steps && back->sampleInfo (10).name == "BANK" && back->sampleInfo (0).used);
+            expect (TribeMem::makeBank (*d, { 0 }, b).isNotEmpty()); d->writeSample (2, F::tone (1, 60), 44100, "kurz"); d->writeSample (3, F::tone (1, 400000), 44100, "lang"); expect (TribeMem::makeBank (*d, { 2, 0, 3 }, b).isNotEmpty(), "zu verschiedene Laengen"); Tribe::E2 e2; expect (TribeMem::makeBank (e2, { 1, 2 }, b).isNotEmpty());
+        }
+        if (auto dir = juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_TRIBE_FILES", "/nichts")); dir.isDirectory())
+        {
+            beginTest ("Echte Dateien: alle Stufen");
+            for (auto& f : dir.findChildFiles (juce::File::findFiles, false, "*.ESX;*.esx;*.all"))
+            {
+                juce::MemoryBlock b; f.loadFileAsData (b); juce::String e; std::unique_ptr<Tribe::Document> d; if (Tribe::Esx::looksRight ((const juce::uint8*) b.getData(), b.getSize())) d = Tribe::Esx::read (b, e); else { auto x = std::make_unique<Tribe::E2>(); e = x->load (b); d = std::move (x); } expect (d != nullptr && e.isEmpty(), e);
+                for (int k = 0; k < 3; ++k) { TribeMem::Plan p; const auto t = juce::Time::getMillisecondCounter(); run (*d, TribeMem::preset (k), f.getFileName().toRawUTF8(), &p); logMessage (f.getFileName() + " Stufe " + juce::String (k) + ": " + juce::String (p.before / 1048576.0, 2) + " -> " + juce::String (p.after / 1048576.0, 2) + " MB, " + juce::String (p.touched) + " Samples, " + juce::String (juce::Time::getMillisecondCounter() - t) + " ms"); }
+            }
+        }
+        beginTest ("Oberflaeche: Stufen, Kopie, Bank, mehrere Projekte");
+        const auto tmp = juce::File::createTempFile ("memx"); tmp.createDirectory(); Korg::rootOverride() = tmp.getChildFile ("LAB"); Theme::LookAndFeel lnf; juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+        {
+            KorgLabPage page; page.setSize (964, 780); page.showArea (KorgLabPage::areaManager); auto& m = page.getManager(); m.autoConfirm = true; auto snap = [&] (const char* n) { ElectribeManagerTests::pump (60); auto im = page.createComponentSnapshot (page.getLocalBounds()); auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (n); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); };
+            juce::String e; auto d = Tribe::Esx::read (F::blankEsx(), e); d->writeSample (0, pad (F::tone (1, 20000, 60), 0, 20000), 44100, "Kick"); d->writeSample (1, F::tone (1, 8000, 9000), 44100, "Hat"); d->writeSample (2, F::tone (1, 9000), 44100, "frei"); for (int p = 0; p < 256; ++p) for (int k = 0; k < 14; ++k) d->setSound (p, k, k % 2); auto file = tmp.getChildFile ("SET.ESX"); { auto w = d->write(); file.replaceWithData (w.getData(), w.getSize()); }
+            const auto real = juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_TRIBE_FILES", "/nichts")).getChildFile ("DDAY2.ESX"); m.importFiles ({ file }); auto original = m.currentProject(); m.showTab (TribeUi::Manager::tabMemory); auto& v = m.getMemory(); expect (v.isVisible() && v.getPlan().removed == 1 && v.getPlan().after < v.getPlan().before); const auto q = v.getPlan().after; v.choose (TribeMem::maximum); expect (v.getPlan().after < q);
+            const auto most = v.getPlan().after; v.getTable().onTick (0); expect (v.getPlan().after > most, "Haken weg nimmt das Sample aus"); v.getTable().onTick (0); juce::MemoryBlock was; TribeUi::Store::esxFile (original).loadFileAsData (was); const auto want = v.getPlan().after; expectEquals (v.makeCopy(), juce::String()); ElectribeManagerTests::pump (80); expect (m.currentProject().name.contains ("OPT") && m.document()->memoryUsed() == want, m.getMessage()); juce::MemoryBlock now; TribeUi::Store::esxFile (original).loadFileAsData (now); expect (was == now, "Original unveraendert"); m.leave(); expectEquals (m.numTiles(), 2);
+            m.openProject (original); m.showTab (TribeUi::Manager::tabMemory); v.showBank (true); expect (v.isBank()); v.getTable().onTick (0); v.getTable().onTick (1); expectEquals (v.buildBank(), juce::String()); expect (m.currentTab() == TribeUi::Manager::tabSamples && m.document()->sampleInfo (3).used && m.document()->canUndo()); m.document()->undo(); expect (! m.document()->sampleInfo (3).used); m.save(); m.leave();
+            { auto broken = Korg::createProject ("Kaputt", "esx1_sm"); TribeUi::Store::writeBinary (TribeUi::Store::esxFile (broken), juce::MemoryBlock ("KORG....ESX.....", 16)); m.refreshMap(); } if (real.existsAsFile()) { m.importFiles ({ real }); m.showTab (TribeUi::Manager::tabMemory); snap ("memx_1.png"); v.choose (TribeMem::custom); v.getTable().click (12, false); snap ("memx_2.png"); v.showBank (true); for (int i = 0; i < 6; ++i) v.getTable().click (6 + i, true); snap ("memx_3.png"); m.leave(); }
+            auto& b = m.getBatch(); b.instant = true; m.showBatch (true); expect (b.isVisible() && (int) b.getItems().size() == (real.existsAsFile() ? 4 : 3)); b.setLevel (1); snap ("memx_4.png"); const int tiles = m.numTiles(); int bad = 0; for (auto& i : b.getItems()) bad += i.error.isNotEmpty(); expectEquals (bad, 1, "kaputtes Projekt wird uebersprungen"); b.start(); expect (b.numGood() >= 1 && b.numBad() == 0); m.showBatch (false); expectEquals (m.numTiles(), tiles + b.numGood());
+        }
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr); Korg::rootOverride() = juce::File(); tmp.deleteRecursively();
+    }
+};
+static MemoryXTests memoryXTests;
 
 struct FLBootLogoTests : juce::UnitTest
 {

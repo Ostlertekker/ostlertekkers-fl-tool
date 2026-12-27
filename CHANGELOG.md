@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.87 – Memory X: mehr Platz für Samples
+
+- Electribe Manager, neuer Reiter „Memory X“: zeigt den Speicher und macht mit einem Klick Platz. Drei Stufen: „Beste Qualität“ (ohne Klangverlust), „Ausgewogen“ und „Maximal Platz“, dazu eigene Einstellungen.
+- Vorschau für jedes Sample mit Vorher/Nachher zum Anhören. Haken weg, und das Sample bleibt, wie es ist.
+- Es entsteht immer eine Kopie, die danach neu eingelesen und mit dem Original verglichen wird. Patterns zeigen weiter auf die richtigen Samples.
+- „Memory X: mehrere …“ auf der Projektseite optimiert viele Projekte auf einmal.
+- Sample-Bank für die ESX-1 (Beta): mehrere kurze Samples als Slices in einem Sample. Spart Sample-Plätze.
+- Der Becher ist im KORG Custom Lab ausgeblendet, weil er vor „Export“ und „Datei öffnen“ hing.
+
 ## 2.0.86 – NovaStage und APC Mini MK2 mit eigener Lizenz
 
 - NovaStage und APC Mini MK2 haben jetzt eine eigene Lizenz mit eigenem Schlüssel (NS-…). Ein Schlüssel gilt für beide. Der Kick Builder behält seine Lizenz (KB-…) und bleibt unverändert.

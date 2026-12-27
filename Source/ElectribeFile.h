@@ -98,6 +98,8 @@ namespace Tribe
     }
     inline bool sameChannels (const juce::AudioBuffer<float>& b) { if (b.getNumChannels() < 2) return true; for (int i = 0; i < b.getNumSamples(); ++i) if (std::abs (b.getSample (0, i) - b.getSample (1, i)) > 1.0e-4f) return false; return true; }
     inline juce::AudioBuffer<float> toMono (const juce::AudioBuffer<float>& b) { juce::AudioBuffer<float> m (1, b.getNumSamples()); m.copyFrom (0, 0, b, 0, 0, b.getNumSamples()); if (b.getNumChannels() > 1) { m.applyGain (0.5f); m.addFrom (0, 0, b, 1, 0, b.getNumSamples(), 0.5f); } return m; }
+    inline int exact16 (float v) { return juce::jlimit (-32768, 32767, juce::roundToInt (v * 32768.0f)); }        // Gegenstueck zum Lesen: bitgenau
+    inline juce::uint64 hashBytes (const juce::uint8* p, size_t n, juce::uint64 h = 14695981039346656037ull) { for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull; return h; }
     inline int pcm16 (float v) { return juce::jlimit (-32768, 32767, juce::roundToInt (v * 32767.0f)); }
 
     // ================================================================ gemeinsame Oberflaeche beider Geraete
@@ -152,6 +154,13 @@ namespace Tribe
         virtual juce::uint8* sampleHead (int i) = 0;
         virtual Bytes sampleState (int i) const = 0;
         virtual void setSampleState (int i, const Bytes& b) = 0;
+        // Fuer Memory X: Audio austauschen, alles andere am Sample behalten. cut = vorn weggeschnittene Frames, b hat schon die neue Rate
+        virtual void replaceAudio (int i, const juce::AudioBuffer<float>& b, double newRate, int cut) = 0;
+        virtual juce::uint64 contentKey (int i) const = 0;                      // gleich, wenn Klang und Einstellungen gleich sind (Name egal)
+        virtual bool lengthMatters (int i) const = 0;                           // Schleife, Slices oder Stretch: nicht kuerzen
+        virtual bool canResample (int) const { return true; }
+        virtual int playedFrames (int i) const { return sampleInfo (i).frames; } // danach kommt nichts Hoerbares mehr
+        virtual juce::int64 bytesFor (int channels, int frames) const = 0;
         // Songs (nur ESX)
         virtual int numSongs() const { return 0; }
         virtual juce::uint8* song (int) { return nullptr; }
@@ -395,6 +404,35 @@ namespace Tribe
             for (auto* v : { &s.head, &s.slices, &s.pcm[0], &s.pcm[1] }) { const size_t n = be32 (&b[(size_t) k++ * 4]); v->assign (b.begin() + (long) at, b.begin() + (long) (at + n)); at += n; }
             slots[(size_t) i] = std::move (s); samplesTouched = true;
         }
+        juce::uint64 contentKey (int i) const override
+        {
+            auto& s = slots[(size_t) i]; const size_t from = i >= 256 ? 24 : 16; auto h = hashBytes (s.head.data() + from, s.head.size() - from); h = hashBytes (s.slices.data(), numSlices (i) > 0 ? s.slices.size() : 0, h);
+            for (auto& p : s.pcm) if (p.size() > 16) h = hashBytes (p.data() + 16, p.size() - 16, h); return h ^ (i >= 256 ? 1u : 0u);
+        }
+        int numSlices (int i) const { return i < 256 ? slots[(size_t) i].head[37] : 0; }
+        bool lengthMatters (int i) const override
+        {
+            const auto* h = slots[(size_t) i].head.data(); const int step = h[i >= 256 ? 40 : 36];
+            return numSlices (i) > 0 || (step != 0 && step < 0x80) || (i < 256 && be32 (h + 24) < be32 (h + 20));
+        }
+        int playedFrames (int i) const override { const int n = sampleInfo (i).frames, end = (int) juce::jmin (0x7ffffff0u, be32 (slots[(size_t) i].head.data() + (i >= 256 ? 28 : 20))); return end > 0 && end < n ? end + 1 : n; }
+        juce::int64 bytesFor (int channels, int frames) const override { return (juce::int64) channels * (((juce::int64) 16 + frames * 2 + 4) & ~(juce::int64) 3); }
+        void replaceAudio (int i, const juce::AudioBuffer<float>& b, double newRate, int cut) override
+        {
+            auto& s = slots[(size_t) i]; const bool st = i >= 256; const double old = sampleInfo (i).rate, f = newRate / old; const int n = b.getNumSamples(); auto* h = s.head.data();
+            auto move = [&] (juce::uint8* p) { const auto v = be32 (p); if (v != 0xFFFFFFFFu) putBe32 (p, (juce::uint32) juce::jlimit (0, n - 1, juce::roundToInt (((double) v - cut) * f))); };
+            for (int k = st ? 24 : 16; k < (st ? 32 : 28); k += 4) move (h + k);
+            for (int k = 0; k < juce::jmin (128, numSlices (i)); ++k) { auto* q = &s.slices[(size_t) k * 16]; move (q); for (int w : { 4, 8 }) putBe32 (q + w, (juce::uint32) juce::roundToInt (be32 (q + w) * f)); }
+            if (std::abs (newRate - old) > 0.5) { putTune (h + (st ? 36 : 32), tuneAt (h + (st ? 36 : 32)) + 12.0 * std::log2 (f)); putBe32 (h + (st ? 32 : 28), (juce::uint32) juce::roundToInt (newRate)); }
+            for (int c = 0; c < (st ? 2 : 1); ++c) { auto& o = s.pcm[c]; o.resize ((size_t) (16 + n * 2)); const auto* r = b.getReadPointer (juce::jmin (c, b.getNumChannels() - 1)); for (int k = 0; k < n; ++k) putBe16 (&o[(size_t) (16 + k * 2)], exact16 (r[k])); }
+            samplesTouched = true;
+        }
+        // Slice-Tabelle fuer eine Sample-Bank: je Slice Anfang, Mitte, Laenge, Pegel (Aufbau wie in echten Dateien)
+        void setSlices (int i, const std::vector<std::pair<int, int>>& parts, int steps)
+        {
+            auto& s = slots[(size_t) i]; s.slices.assign (2048, 0); for (size_t k = 0; k < parts.size() && k < 128; ++k) { auto* q = &s.slices[k * 16]; putBe32 (q, (juce::uint32) parts[k].first); putBe32 (q + 4, (juce::uint32) parts[k].second / 2); putBe32 (q + 8, (juce::uint32) parts[k].second); putBe32 (q + 12, 32767); }
+            s.head[36] = 0xff; s.head[37] = (juce::uint8) parts.size(); s.head[38] = 0; s.head[39] = (juce::uint8) steps; samplesTouched = true;
+        }
         int numSongs() const override { return 64; }
         juce::uint8* song (int i) override { return head.data() + songAt + i * songSize; }
         juce::String songName (int i) override { return readName (song (i), 8); }
@@ -552,6 +590,25 @@ namespace Tribe
             const juce::uint8 fix[5] { 0x01, 0xb0, 0x04, 0, 0 }; std::copy (fix, fix + 5, e + 0x43); putLe32 (e + 0x48, sr); putLe16 (e + 0x4e, i); bank[(size_t) i] = std::move (b); hasBank = true; return {};
         }
         void clearSample (int i) override { bank[(size_t) i].clear(); }
+        bool sliced (int i) const { auto& b = bank[(size_t) i]; if (b.empty()) return false; const auto* e = &b[chunks (b).esli]; for (int k = 0x50; k < 0x494; ++k) if (e[k] != 0) return true; return false; }
+        juce::uint64 contentKey (int i) const override
+        {
+            auto b = bank[(size_t) i]; if (b.empty()) return 0; auto* e = &b[chunks (b).esli]; std::fill (e, e + 18, (juce::uint8) 0); for (int k : { 0x14, 0x15, 0x4e, 0x4f }) e[k] = 0; return hashBytes (b.data(), b.size());
+        }
+        bool lengthMatters (int i) const override { auto& b = bank[(size_t) i]; return ! b.empty() && (b[chunks (b).esli + 0x34] == 0 || sliced (i)); }
+        bool canResample (int i) const override { return ! sliced (i); }
+        int playedFrames (int i) const override { auto in = sampleInfo (i); auto& b = bank[(size_t) i]; if (b.empty()) return 0; const auto end = le32 (&b[chunks (b).esli + 0x30]) / (juce::uint32) (in.channels * 2); return end > 0 && (int) end < in.frames ? (int) end + 1 : in.frames; }
+        juce::int64 bytesFor (int channels, int frames) const override { return (juce::int64) channels * frames * 2; }
+        void replaceAudio (int i, const juce::AudioBuffer<float>& a, double newRate, int cut) override
+        {
+            auto& b = bank[(size_t) i]; const auto c = chunks (b); const auto in = sampleInfo (i); const double f = newRate / in.rate; const int ch = a.getNumChannels(), n = a.getNumSamples(), size = n * ch * 2;
+            Bytes o (b.begin(), b.begin() + (long) c.data); o.resize (c.data + (size_t) size); for (int k = 0; k < n; ++k) for (int x = 0; x < ch; ++x) putLe16 (&o[c.data + (size_t) ((k * ch + x) * 2)], exact16 (a.getSample (x, k)));
+            o.insert (o.end(), b.begin() + (long) (c.data + c.dataSize + (c.dataSize & 1)), b.end()); putLe32 (&o[c.data - 4], (juce::uint32) size); putLe32 (&o[4], (juce::uint32) o.size() - 8);
+            const auto sr = (juce::uint32) juce::roundToInt (newRate); putLe16 (&o[c.fmt + 2], ch); putLe32 (&o[c.fmt + 4], sr); putLe32 (&o[c.fmt + 8], sr * (juce::uint32) ch * 2); putLe16 (&o[c.fmt + 12], ch * 2);
+            auto* e = &o[chunks (o).esli]; for (int k : { 0x28, 0x2c, 0x30 }) { const double frame = (double) (le32 (e + k) / (juce::uint32) (in.channels * 2)); putLe32 (e + k, (juce::uint32) (juce::jlimit (0, n - 1, juce::roundToInt ((frame - cut) * f)) * ch * 2)); }
+            if (std::abs (newRate - in.rate) > 0.5) putLe16 (e + 0x22, juce::roundToInt (le16 (e + 0x22) - 3072.0 * std::log2 (f)));
+            putLe32 (e + 0x3c, (juce::uint32) size); e[0x41] = (juce::uint8) (ch == 2); putLe32 (e + 0x48, sr); b = std::move (o);
+        }
         juce::int64 memoryUsed() const override { juce::int64 n = 0; for (auto& b : bank) if (! b.empty()) n += chunks (b).dataSize; return n; }
         juce::int64 memoryTotal() const override { return maxPcm; }
         const std::vector<Field>& sampleFields() const override

@@ -253,26 +253,33 @@ namespace TribeUi
     class Wave : public juce::Component
     {
     public:
+        std::vector<float> marks; juce::String emptyText { de ("Leerer Platz – WAV hier hineinziehen oder „Ersetzen …“") };
+        void set (const juce::AudioBuffer<float>& b, const juce::String& empty) { emptyText = empty; set (b); }
         void set (const juce::AudioBuffer<float>& b) { peaks.clear(); channels = b.getNumChannels(); const int n = b.getNumSamples(); if (n > 0) for (int c = 0; c < channels; ++c) for (int i = 0; i < 400; ++i) { auto r = juce::FloatVectorOperations::findMinAndMax (b.getReadPointer (c) + (juce::int64) i * n / 400, juce::jmax (1, (int) ((juce::int64) (i + 1) * n / 400 - (juce::int64) i * n / 400))); peaks.push_back (r); } repaint(); }
         float playhead = -1;
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat(); g.setColour (Theme::card); g.fillRoundedRectangle (r, 9.0f); if (peaks.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawText (de ("Leerer Platz – WAV hier hineinziehen oder „Ersetzen …“"), r, juce::Justification::centred); return; }
+            auto r = getLocalBounds().toFloat(); g.setColour (Theme::card); g.fillRoundedRectangle (r, 9.0f); if (peaks.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawText (emptyText, r, juce::Justification::centred); return; }
             r.reduce (10, 8); const float h = r.getHeight() / (float) channels; g.setColour (Theme::red);
             for (int c = 0; c < channels; ++c) for (int i = 0; i < 400; ++i) { auto& p = peaks[(size_t) (c * 400 + i)]; const float y = r.getY() + h * ((float) c + 0.5f); g.fillRect (r.getX() + r.getWidth() * (float) i / 400.0f, y - p.getEnd() * h * 0.48f, r.getWidth() / 400.0f + 0.3f, juce::jmax (1.0f, (p.getEnd() - p.getStart()) * h * 0.48f)); }
+            g.setColour (juce::Colours::white.withAlpha (0.55f)); for (float m : marks) g.fillRect (r.getX() + r.getWidth() * m, r.getY(), 1.0f, r.getHeight());
             if (playhead >= 0) { g.setColour (juce::Colours::white); g.fillRect (r.getX() + r.getWidth() * juce::jmin (1.0f, playhead), r.getY(), 1.5f, r.getHeight()); }
         }
     private:
         std::vector<juce::Range<float>> peaks; int channels = 0;
     };
 
+}
+#include "ElectribeMemoryPage.h"
+namespace TribeUi
+{
     // ================================================================ der Manager
     class Manager : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
     {
     public:
         std::function<juce::Image (const juce::String&)> photo;            // Geraetebild fuer die Kacheln
         bool autoConfirm = false;                                          // nur Tests
-        enum Tab { tabPatterns, tabSamples, tabSongs, tabCheck };
+        enum Tab { tabPatterns, tabSamples, tabSongs, tabMemory, tabCheck };
 
         Manager()
         {
@@ -311,6 +318,12 @@ namespace TribeUi
             deleteBtn.setButtonText (de ("Löschen")); deleteBtn.onClick = [this] { deleteSample(); }; addBtn.setButtonText (de ("Samples hinzufügen …")); addBtn.onClick = [this] { choose (de ("Audiodateien wählen"), audioTypes(), true, [this] (juce::Array<juce::File> f) { addSamples (f); }); };
             addBankBtn.setButtonText (de ("Hinzufügen …")); addBankBtn.onClick = [this] { choose (de ("Patterns oder Samplebank dazuladen"), "*.e2pat;*.e2spat;*.e2allpat;*.e2sallpat;*.all", false, [this] (juce::Array<juce::File> f) { addToProject (f[0]); }); };
             Ui::caption (sampleText, 12.5f, Theme::chrome); Ui::caption (memory, 12.0f); sampleFields.beforeEdit = [this] { doc->remember (Tribe::Document::aSample, smp); }; sampleFields.afterEdit = [this] { state(); };
+            // Memory X
+            addChildComponent (memoryView); memoryView.onSay = [this] (const juce::String& s, bool w) { say (s, w); }; memoryView.onPlay = [this] (const juce::AudioBuffer<float>& b, double hz) { if (auto e = player.play (b, hz); e.isNotEmpty()) say (e, true); };
+            memoryView.onCopy = [this] (Tribe::Document& d, const TribeMem::Plan& p, const TribeMem::Moves& m) { return createCopy (project.name, *doc, d, p, m, true); };
+            memoryView.onBank = [this] (int slot) { state(); smp = slot; showTab (tabSamples); say (de ("Sample-Bank liegt auf Platz ") + slotLabel (slot) + de (". „Rückgängig“ entfernt sie wieder."), false); };
+            batchBtn.setButtonText (de ("Memory X: mehrere …")); batchBtn.setTooltip (de ("Speicher mehrerer Projekte auf einmal optimieren")); batchBtn.onClick = [this] { showBatch (true); }; addAndMakeVisible (batchBtn); addChildComponent (batch); batch.onClose = [this] { showBatch (false); };
+            batch.onCopy = [this] (const juce::String& name, Tribe::Document& d, const TribeMem::Plan& p, const TribeMem::Moves& m) { return createCopy (name, d, d, p, m, false); };
             // Songs und Pruefung
             addChildComponent (songView); songView.setViewedComponent (&songSteps, false); songView.setScrollBarsShown (true, false); addChildComponent (songFields); songSteps.cellW = 84;
             for (auto* f : { &songFields, &songSteps }) { f->beforeEdit = [this] { doc->remember (Tribe::Document::aSong, sng); }; f->afterEdit = [this] { state(); if (songLen != doc->song (sng)[11]) refreshSong(); }; }
@@ -345,8 +358,8 @@ namespace TribeUi
             juce::String err; auto d = Store::open (p, err); if (d == nullptr) { say (p.name + ": " + err, true); return; }
             project = p; doc = std::move (d); pat = smp = sng = 0; grid.part = grid.bar = 0; grid.step = -1; search.setText ({}, false); say ({}, false);
             for (int i = doc->isEsx() ? 0 : doc->firstSample(); doc->hasSamples() && i < doc->numSampleSlots(); ++i) if (doc->sampleInfo (i).used) { smp = i; break; }
-            tabIds.clear(); juce::StringArray n; if (doc->numPatterns() > 0) { tabIds.push_back (tabPatterns); n.add ("Patterns"); } if (doc->hasSamples()) { tabIds.push_back (tabSamples); n.add ("Samples"); } if (doc->numSongs() > 0) { tabIds.push_back (tabSongs); n.add ("Songs"); } tabIds.push_back (tabCheck); n.add (de ("Prüfen"));
-            tabs.setItems (n); grid.doc = doc.get(); showTab (tabIds.front());
+            tabIds.clear(); juce::StringArray n; if (doc->numPatterns() > 0) { tabIds.push_back (tabPatterns); n.add ("Patterns"); } if (doc->hasSamples()) { tabIds.push_back (tabSamples); n.add ("Samples"); } if (doc->numSongs() > 0) { tabIds.push_back (tabSongs); n.add ("Songs"); } if (doc->hasSamples()) { tabIds.push_back (tabMemory); n.add ("Memory X"); } tabIds.push_back (tabCheck); n.add (de ("Prüfen"));
+            tabs.setItems (n); grid.doc = doc.get(); memoryView.open (doc.get()); showTab (tabIds.front());
         }
         bool save()
         {
@@ -354,12 +367,25 @@ namespace TribeUi
         }
         void leave()
         {
-            if (doc == nullptr) return; commitName(); commitTempo(); auto close = [this] { player.stop(); grid.doc = nullptr; doc.reset(); refreshMap(); };
+            if (doc == nullptr) return; commitName(); commitTempo(); auto close = [this] { player.stop(); grid.doc = nullptr; memoryView.open (nullptr); doc.reset(); refreshMap(); };
             if (! doc->isChanged()) { close(); say ({}, false); return; }
             if (autoConfirm) { save(); close(); return; }
             juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon, project.name, de ("Änderungen speichern?"), de ("Speichern"), de ("Verwerfen"), de ("Abbrechen"), this,
                 juce::ModalCallbackFunction::create ([safe = SafePointer<Manager> (this), close] (int r) { if (safe == nullptr || r == 0) return; if (r == 1 && ! safe->save()) return; close(); }));
         }
+
+        // ------------------------------------------------ Memory X: optimierte Kopie als neues Projekt, danach von der Platte zuruecklesen und vergleichen
+        juce::String createCopy (const juce::String& name, Tribe::Document& before, Tribe::Document& d, const TribeMem::Plan& plan, const TribeMem::Moves& moves, bool openIt)
+        {
+            commitName(); commitTempo(); auto p = Korg::createProject (name + " OPT", d.deviceId()); if (! p.valid()) return de ("Projekt konnte nicht angelegt werden.");
+            auto e = Store::save (p, d); if (e.isEmpty()) { auto back = Store::open (p, e); if (back != nullptr) { if (&before != &d) e = TribeMem::verify (before, *back, plan, moves); else if (back->memoryUsed() != plan.after) e = de ("Kontrolle fehlgeschlagen: ") + de ("Speichergröße"); } }
+            if (e.isNotEmpty()) { Korg::deleteProject (p); return e; } Korg::log ("Memory X: " + p.name + ", " + juce::String (plan.before) + " -> " + juce::String (plan.after) + " Bytes"); if (! openIt) return {};
+            const auto text = de ("✓ Kopie „") + p.name + de ("“ erstellt und geprüft: ") + mb (plan.before) + u8 (" → ") + mb (plan.after) + de (" MB. Dein Original ist unverändert."); auto go = [this, p, text] { openProject (p); showTab (tabMemory); say (text, false); };
+            if (doc && doc->isChanged()) { say (text + de (" Sie liegt bei deinen Projekten."), false); return {}; }      // ungespeicherte Arbeit nicht verlassen
+            juce::MessageManager::callAsync ([safe = SafePointer<Manager> (this), go] { if (safe) go(); }); return {};
+        }
+        MemoryView& getMemory() { return memoryView; } BatchView& getBatch() { return batch; }
+        void showBatch (bool on) { batching = on; if (on) { say ({}, false); std::vector<Korg::Project> p; for (auto& t : map.projects) p.push_back (t.project); resized(); batch.open (std::move (p)); } else refreshMap(); resized(); }
 
         // ------------------------------------------------ Editor
         void showTab (int t)
@@ -457,14 +483,15 @@ namespace TribeUi
         void resized() override
         {
             auto r = getLocalBounds(); const bool ed = doc != nullptr;
-            for (auto* c : std::initializer_list<juce::Component*> { &filter, &openBtn, &mapView }) c->setVisible (! ed); for (auto* c : std::initializer_list<juce::Component*> { &back, &title, &undoBtn, &redoBtn, &saveBtn, &moreBtn, &tabs }) c->setVisible (ed);
+            if (ed) batching = false; for (auto* c : std::initializer_list<juce::Component*> { &filter, &openBtn, &mapView, &batchBtn }) c->setVisible (! ed && ! batching); batch.setVisible (! ed && batching); for (auto* c : std::initializer_list<juce::Component*> { &back, &title, &undoBtn, &redoBtn, &saveBtn, &moreBtn, &tabs }) c->setVisible (ed);
             message.setBounds (r.removeFromBottom (22));
+            if (! ed && batching) { batch.setBounds (r); layoutEditor ({}); return; }
             if (! ed)
             {
-                auto t = r.removeFromTop (32); openBtn.setBounds (t.removeFromRight (150)); filter.setBounds (t.removeFromLeft (juce::jmin (380, t.getWidth() - 10))); r.removeFromTop (12); mapView.setBounds (r); map.setSize (r.getWidth() - 12, map.idealHeight (r.getWidth() - 12)); layoutEditor ({}); return;
+                auto t = r.removeFromTop (32); openBtn.setBounds (t.removeFromRight (150)); t.removeFromRight (8); batchBtn.setBounds (t.removeFromRight (160)); t.removeFromRight (8); filter.setBounds (t.removeFromLeft (juce::jmin (380, t.getWidth() - 10))); r.removeFromTop (12); mapView.setBounds (r); map.setSize (r.getWidth() - 12, map.idealHeight (r.getWidth() - 12)); layoutEditor ({}); return;
             }
             auto t = r.removeFromTop (30); back.setBounds (t.removeFromLeft (92)); t.removeFromLeft (10); for (auto [b, w] : { std::pair<juce::TextButton*, int> { &moreBtn, 84 }, { &saveBtn, 92 }, { &redoBtn, 96 }, { &undoBtn, 92 } }) { b->setBounds (t.removeFromRight (w)); t.removeFromRight (6); } title.setBounds (t);
-            r.removeFromTop (8); tabs.setBounds (r.removeFromTop (30).withWidth (juce::jmin (460, r.getWidth()))); r.removeFromTop (8); layoutEditor (r);
+            r.removeFromTop (8); tabs.setBounds (r.removeFromTop (30).withWidth (juce::jmin (560, r.getWidth()))); r.removeFromTop (8); layoutEditor (r);
         }
         void timerCallback() override { wave.playhead = player.progress(); wave.repaint(); }
     private:
@@ -627,6 +654,7 @@ namespace TribeUi
                 sampleFields.setItems (i.used ? itemsFor (doc->sampleFields(), [this] { return doc->sampleHead (smp); }) : std::vector<FieldGrid::Item>()); for (auto* x : { &playBtn, &wavBtn, &moveBtn, &deleteBtn }) x->setEnabled (i.used); if (! doc->isEsx() && smp < Tribe::E2::firstUser) for (auto* x : { &moveBtn, &deleteBtn }) x->setEnabled (false);
                 memory.setText (de ("Speicher: ") + juce::String ((double) doc->memoryUsed() / 1048576.0, 1) + de (" von ") + juce::String ((double) doc->memoryTotal() / 1048576.0, 1) + " MB", juce::dontSendNotification);
             }
+            else if (tab == tabMemory) { memoryView.markDirty(); memoryView.refresh(); }
             else if (tab == tabSongs) refreshSong(); else { juce::String t; for (auto& p : doc->check()) t << (p.error ? u8 ("✕  ") : u8 ("⚠  ")) << p.text << "\n\n"; if (t.isEmpty()) t = de ("✓  Alles in Ordnung. Das Projekt kann exportiert werden."); report.setText (t + "\n" + facts(), false); }
             resized(); grid.repaint();
         }
@@ -665,9 +693,10 @@ namespace TribeUi
         }
         void layoutEditor (juce::Rectangle<int> r)
         {
-            const bool ed = doc != nullptr, p = ed && tab == tabPatterns, s = ed && tab == tabSamples, g = ed && tab == tabSongs, c = ed && tab == tabCheck;
+            const bool ed = doc != nullptr, p = ed && tab == tabPatterns, s = ed && tab == tabSamples, g = ed && tab == tabSongs, c = ed && tab == tabCheck, m = ed && tab == tabMemory;
             for (auto* x : std::initializer_list<juce::Component*> { &search, &list, &nameBox }) x->setVisible (p || s || g); for (auto* x : std::initializer_list<juce::Component*> { &tempoBox, &tempoLabel }) x->setVisible (p || g); for (auto* x : std::initializer_list<juce::Component*> { &patternMenu, &bars, &grid, &partLabel, &patFields, &partView, &lower }) x->setVisible (p);
-            soundBtn.setVisible (p && doc->hasSound (grid.part)); stepFields.setVisible (p && stepFields.count() > 0); for (auto* x : std::initializer_list<juce::Component*> { &onlyUsed, &wave, &playBtn, &replaceBtn, &wavBtn, &moveBtn, &deleteBtn, &addBtn, &sampleText, &sampleFields, &memory }) x->setVisible (s); addBankBtn.setVisible (c && ! doc->isEsx()); songView.setVisible (g); songFields.setVisible (g); report.setVisible (c); if (! ed || r.isEmpty()) return;
+            soundBtn.setVisible (p && doc->hasSound (grid.part)); stepFields.setVisible (p && stepFields.count() > 0); for (auto* x : std::initializer_list<juce::Component*> { &onlyUsed, &wave, &playBtn, &replaceBtn, &wavBtn, &moveBtn, &deleteBtn, &addBtn, &sampleText, &sampleFields, &memory }) x->setVisible (s); addBankBtn.setVisible (c && ! doc->isEsx()); songView.setVisible (g); songFields.setVisible (g); report.setVisible (c); memoryView.setVisible (m); if (! ed || r.isEmpty()) return;
+            if (m) { memoryView.setBounds (r); return; }
             if (c) { if (! doc->isEsx()) { addBankBtn.setBounds (r.removeFromBottom (32).removeFromLeft (150)); r.removeFromBottom (8); } report.setBounds (r); return; }
             auto l = r.removeFromLeft (s ? 230 : 176); r.removeFromLeft (12); search.setBounds (l.removeFromTop (28)); l.removeFromTop (6); if (s) { onlyUsed.setBounds (l.removeFromBottom (28)); addBtn.setBounds (l.removeFromBottom (32)); l.removeFromBottom (6); } list.setBounds (l);
             auto h = r.removeFromTop (28); nameBox.setBounds (h.removeFromLeft (150)); h.removeFromLeft (8);
@@ -688,8 +717,8 @@ namespace TribeUi
         }
 
         NanoUi::SegmentBar filter { juce::StringArray { "Alle", "ESX-1", "electribe 2 / sampler" } }, tabs { juce::StringArray { "-" } }, bars { juce::StringArray { "-" } }, lower { juce::StringArray { "Part", "Effekte" } };
-        juce::TextButton openBtn, back, undoBtn, redoBtn, saveBtn, moreBtn, patternMenu, soundBtn, playBtn, replaceBtn, wavBtn, moveBtn, deleteBtn, addBtn, addBankBtn; juce::ToggleButton onlyUsed;
+        juce::TextButton openBtn, back, undoBtn, redoBtn, saveBtn, moreBtn, patternMenu, soundBtn, playBtn, replaceBtn, wavBtn, moveBtn, deleteBtn, addBtn, addBankBtn, batchBtn; juce::ToggleButton onlyUsed;
         juce::Label message, title, tempoLabel, partLabel, sampleText, memory; juce::TextEditor search, nameBox, tempoBox, report; juce::Viewport mapView, partView, songView; Map map; RowList list; StepGrid grid; Wave wave; FieldGrid patFields, partFields, stepFields, sampleFields, songFields, songSteps;
-        Korg::Project project; std::unique_ptr<Tribe::Document> doc; Player player; std::unique_ptr<juce::FileChooser> chooser; std::vector<int> tabIds; Tribe::Bytes clip; juce::String shownName, shownTempo; int tab = 0, pat = 0, smp = 0, sng = 0, songLen = 0;
+        Korg::Project project; std::unique_ptr<Tribe::Document> doc; Player player; std::unique_ptr<juce::FileChooser> chooser; std::vector<int> tabIds; Tribe::Bytes clip; juce::String shownName, shownTempo; MemoryView memoryView; BatchView batch; bool batching = false; int tab = 0, pat = 0, smp = 0, sng = 0, songLen = 0;
     };
 }

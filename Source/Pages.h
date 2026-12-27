@@ -647,7 +647,7 @@ public:
         FullscreenButton::toggle (*this);
     }
     // linke Leiste ausgeblendet? (Kick Builder)
-    bool charmAllowed() const { return ! sidebarHidden() && currentPage != lookPage; }     // im FL-Design hinge er vor der Vorschau
+    bool charmAllowed() const { return ! sidebarHidden() && currentPage != lookPage && currentPage != korgPage; }     // dort hinge er vor der Vorschau bzw. vor den Knoepfen
     ThemePage& lookForTests() { return look; }
     bool sidebarHidden() const { return sidebarCollapsed && (currentPage == kickPage || currentPage == novaPage); }
     // im Kick Builder ersetzt die Bibliothek das Menue in der linken Leiste
