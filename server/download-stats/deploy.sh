@@ -25,7 +25,7 @@ if ! command -v npx >/dev/null 2>&1; then
     echo "Bitte zuerst Node.js installieren: https://nodejs.org (LTS), dann dieses Skript nochmal starten."; exit 1
   fi
 fi
-W="npx --yes wrangler@3"
+W="npx --yes wrangler@3.114.17"
 
 # Anmelden bei Cloudflare (oeffnet den Browser; dort kannst du auch kostenlos ein Konto anlegen)
 if ! $W whoami 2>/dev/null | grep -qi "associated with the email\|You are logged in"; then

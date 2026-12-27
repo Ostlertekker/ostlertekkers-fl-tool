@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.88 – Sicherheits-Update
+
+- Bitte alle aktualisieren: Manipulierte Bilder, Audiodateien, Setups und ESX-Dateien aus fremder Hand können das FL Tool nicht mehr zum Absturz bringen oder Schlimmeres anrichten.
+- Neue, sicherere Version des Programmgerüsts (JUCE 8.0.18-security).
+- Updates werden doppelt geprüft: beim Update-Server und bei GitHub, und direkt vor dem Installieren noch einmal.
+- Setup-Dateien (.otfl) und Lab-Projekte (.korglab) werden strenger geprüft.
+- Kick Builder: Presets mit kaputten Zahlen werden abgefangen.
+
 ## 2.0.87 – Memory X: mehr Platz für Samples
 
 - Electribe Manager, neuer Reiter „Memory X“: zeigt den Speicher und macht mit einem Klick Platz. Drei Stufen: „Beste Qualität“ (ohne Klangverlust), „Ausgewogen“ und „Maximal Platz“, dazu eigene Einstellungen.

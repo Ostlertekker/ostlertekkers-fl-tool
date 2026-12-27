@@ -200,13 +200,13 @@ namespace KorgPhoto
     // kleines Vorschaubild fuer die Geraete-Leiste (einmal berechnet, solange das Foto gleich bleibt)
     inline juce::Image thumbnail (const juce::String& id)
     {
-        struct T { juce::ImagePixelData* src = nullptr; juce::Image img; };
+        struct T { juce::Image src, img; };
         static std::map<juce::String, T> cache;
         auto full = load (id);
         auto& t = cache[id];
-        if (t.src != full.getPixelData() || ! t.img.isValid())
+        if (t.src != full || ! t.img.isValid())
         {
-            t.src = full.getPixelData();
+            t.src = full;
             t.img = full.isValid() ? full.rescaled (300, juce::jmax (1, juce::roundToInt (300.0 * full.getHeight() / full.getWidth())), juce::Graphics::highResamplingQuality) : juce::Image();
         }
         return t.img;

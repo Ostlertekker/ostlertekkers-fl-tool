@@ -26,13 +26,20 @@ const TZ = "Europe/Berlin";
 const BOT_UA = /bot|crawler|spider|preview|discord|slack|telegram|whatsapp|facebookexternalhit|twitter|curl\/|wget|python-requests|headless/i;
 
 // ------------------------------------------------------------------ Hilfen
-import { handleLicense, publicSupporters } from "./license.js";
+import { handleLicense, publicSupporters, clientHash, tooMany, readLimited } from "./license.js";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
-const html = (body, status = 200) =>
-  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer",
+// Seiten duerfen nur laden, was sie wirklich brauchen. Chart.js: feste Version mit Pruefsumme (SRI) - eine veraenderte Datei startet der Browser nicht.
+const CHART_URL = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js";
+const CHART_SRI = "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG";
+const CSP_BASE = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; ";
+const CSP_PUBLIC = CSP_BASE + "script-src 'unsafe-inline'";
+const CSP_ADMIN = CSP_BASE + "script-src 'unsafe-inline' " + CHART_URL + "; connect-src 'self'; img-src data:";
+
+const html = (body, status = 200, csp = CSP_PUBLIC) =>
+  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": csp, "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer",
                                      "x-frame-options": "DENY", "x-content-type-options": "nosniff" } });
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -54,11 +61,18 @@ async function sha256(text) {
 async function isAdmin(request, env) {
   if (!env.ADMIN_PASSWORD) return false;
   const h = request.headers.get("authorization") || "";
-  const given = h.startsWith("Bearer ") ? h.slice(7) : "";
+  if (!h.startsWith("Bearer ")) return false;
+  const given = h.slice(7);
+  const who = "admin|" + (await clientHash(env, request, "admin"));          // hoechstens 10 falsche Passwoerter in 15 Minuten je Anschluss
+  const wrong = await env.DB.prepare("SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND ts > ?").bind(who, now() - 900).first();
+  if (wrong && wrong.n >= 10) return false;
   const [a, b] = await Promise.all([sha256("otfl:" + given), sha256("otfl:" + env.ADMIN_PASSWORD)]);
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);   // zeitkonstant
-  if (diff !== 0) await new Promise(r => setTimeout(r, 800));                         // Raten bremsen
+  if (diff !== 0) {
+    await env.DB.prepare("INSERT INTO attempts (key, ts) VALUES (?, ?)").bind(who, now()).run();
+    await new Promise(r => setTimeout(r, 800));                                         // Raten bremsen
+  }
   return diff === 0;
 }
 
@@ -135,6 +149,13 @@ async function githubReleases(env) {
   return all.filter(r => !r.draft);
 }
 
+// Alle Versionen, 2 Minuten im Speicher: Anfragen nach alten Versionen oder Dateien duerfen das GitHub-Limit nicht aufbrauchen
+let releaseCache = { at: 0, list: null };
+async function cachedReleases(env) {
+  if (!releaseCache.list || now() - releaseCache.at > 120) releaseCache = { at: now(), list: await githubReleases(env) };
+  return releaseCache.list;
+}
+
 const versionOf = tag => String(tag || "").replace(/^v/i, "");
 
 // Neueste Version (fuer die Download-Links) – 5 Minuten zwischengespeichert, damit Klicks schnell sind
@@ -143,7 +164,7 @@ async function latestRelease(env, wanted) {
   const at = +(await meta(env, "latest_at")) || 0;
   let releases = null;
   if (!wanted && cached && now() - at < 300) return JSON.parse(cached);
-  try { releases = await githubReleases(env); }
+  try { releases = wanted ? await cachedReleases(env) : await githubReleases(env); }
   catch (e) {                                    // GitHub lehnt ab (z. B. Abfragelimit): Downloads muessen trotzdem gehen
     const web = await latestFromWeb(env);
     if (web && (!wanted || versionOf(wanted) === web.version)) return web;
@@ -191,6 +212,7 @@ async function handleHealth(env) {
 
 // Zaehler aller Release-Dateien holen und speichern
 async function syncGitHub(env) {
+  releaseCache = { at: 0, list: null };
   const releases = await githubReleases(env);
   const t = now();
   const stmts = [];
@@ -271,7 +293,9 @@ async function handleDownload(request, env, ctx, target, url) {
   const wantKind = { windows: "exe", win: "exe", exe: "exe", msi: "msi", mac: "dmg", dmg: "dmg", pkg: "pkg" }[target];
   if (!wantKind) return html("Unbekannter Download.", 404);
 
-  const rel = await latestRelease(env, url.searchParams.get("v"));
+  const wanted = url.searchParams.get("v");
+  if (wanted && !/^v?\d{1,4}(\.\d{1,4}){1,3}$/i.test(wanted)) return html("Diese Version gibt es nicht.", 404);
+  const rel = await latestRelease(env, wanted);
   if (!rel) return html("Diese Version gibt es nicht.", 404);
   let asset = rel.assets.find(a => classify(a.name)?.kind === wantKind);
   if (!asset && wantKind === "msi") asset = rel.assets.find(a => classify(a.name)?.kind === "exe");   // kein MSI -> EXE
@@ -287,7 +311,7 @@ async function handleDownload(request, env, ctx, target, url) {
     const src = (url.searchParams.get("src") || "discord").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) || "discord";
     ctx.waitUntil((async () => {
       const t = now();
-      const key = await sha256([ip, ua, c.kind, rel.version, Math.floor(t / 120)].join("|"));   // nur Hash, keine IP gespeichert
+      const key = await sha256([env.ADMIN_PASSWORD || "", ip, ua, c.kind, rel.version, Math.floor(t / 120)].join("|"));   // nur Hash, keine IP gespeichert
       const dup = await env.DB.prepare("INSERT OR IGNORE INTO dedupe (key, ts) VALUES (?, ?)").bind(key, t).run();
       if (dup.meta.changes === 0) return;
       await env.DB.prepare("INSERT INTO events (ts, source, os, kind, version, country, iph) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -303,13 +327,13 @@ const fileUrl = (url, a) => a.id ? `${url.origin}/file/${a.id}/${encodeURICompon
 
 // Eine Release-Datei ausliefern. Nur Dateien aus den Releases dieses Repos (kein offener Proxy).
 // Mit GITHUB_TOKEN (noetig, sobald das Repo privat ist) holt der Server die Datei selbst, sonst Weiterleitung.
-async function handleFile(request, env, id, name) {
+async function handleFile(request, env, id) {
   if (!/^\d{1,15}$/.test(id)) return html("Unbekannte Datei.", 404);
   let asset = null;
   const cached = await latestRelease(env);
   if (cached) asset = cached.assets.find(a => String(a.id) === id) || null;
   if (!asset) {                                                          // aeltere Version
-    const rels = await githubReleases(env);
+    const rels = await cachedReleases(env);
     for (const r of rels) { const a = r.assets.find(x => String(x.id) === id); if (a) { asset = { name: a.name, url: a.browser_download_url, id: a.id, size: a.size }; break; } }
   }
   if (!asset) return html("Diese Datei gibt es nicht.", 404);
@@ -342,11 +366,13 @@ async function handleUpdateInfo(env, url) {
 // ------------------------------------------------------------------ Update aus dem FL Tool (echte Updates zaehlen)
 async function handlePing(request, env) {
   let r;
-  try { r = JSON.parse((await request.text()).slice(0, 2000)); } catch { return json({ ok: false }, 400); }
+  try { r = JSON.parse((await readLimited(request, 2000)) ?? "?"); } catch { return json({ ok: false }, 400); }
+  if (!r || typeof r !== "object") return json({ ok: false }, 400);
   const os = r.os === "windows" ? "windows" : r.os === "mac" ? "mac" : null;
-  const version = String(r.version || "").replace(/[^0-9.]/g, "").slice(0, 20);
+  const version = /^\d{1,3}(\.\d{1,4}){1,3}$/.test(String(r.version)) ? String(r.version) : "";
   if (!os || !version || r.kind !== "update") return json({ ok: false }, 400);
   const ip = request.headers.get("cf-connecting-ip") || "";
+  if (await tooMany(env, "ping|" + (await clientHash(env, request, "ping")), 10, 86400)) return json({ ok: true, counted: false });      // niemand kann die Zahlen aufblasen
   const iph = await netHash(env, ip);
   const t = now();
   // gleiches Netz + gleiche Version zaehlt einmal pro Tag (Wiederholungen nach Abbruch)
@@ -360,16 +386,18 @@ async function handlePing(request, env) {
 
 // ------------------------------------------------------------------ Problemberichte
 async function handleReport(request, env) {
-  const text = await request.text();
-  if (text.length > 200000) return json({ ok: false, error: "Zu gross" }, 413);
+  const text = await readLimited(request, 800000);                       // 150 000 Zeichen Protokoll koennen als UTF-8/JSON groesser sein
+  if (text === null) return json({ ok: false, error: "Zu gross" }, 413);
   let r;
   try { r = JSON.parse(text); } catch { return json({ ok: false, error: "Ungueltig" }, 400); }
+  if (!r || typeof r !== "object") return json({ ok: false, error: "Ungueltig" }, 400);
   const clip = (v, n) => String(v || "").slice(0, n);
-  const ip = request.headers.get("cf-connecting-ip") || "";
-  const sender = (await sha256("report|" + ip)).slice(0, 16);
+  const sender = (await clientHash(env, request, "report")).slice(0, 16);
   const t = now();
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE sender = ? AND ts > ?").bind(sender, t - 3600).first();
   if (recent && recent.n >= 5) return json({ ok: false, error: "Zu viele Berichte – bitte spaeter nochmal." }, 429);
+  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE ts > ?").bind(t - 86400).first();
+  if (today && today.n >= 300) return json({ ok: false, error: "Heute sind schon sehr viele Berichte da – bitte morgen nochmal." }, 429);      // Datenbank nicht zumuellen lassen
   const rep = { version: clip(r.version, 20), os: clip(r.os, 60), lang: clip(r.lang, 5), message: clip(r.message, 2000), log: clip(r.log, 150000) };
   await env.DB.prepare("INSERT INTO reports (ts, version, os, lang, message, log, sender) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(t, rep.version, rep.os, rep.lang, rep.message, rep.log, sender).run();
@@ -508,7 +536,7 @@ a.b.hot{background:#e4066c;border-color:#e4066c}small{display:block;margin-top:2
 function adminPage() {
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FL Tool – Download-Statistik</title><meta name="robots" content="noindex,nofollow">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="${CHART_URL}" integrity="${CHART_SRI}" crossorigin="anonymous"></script>
 <style>
 :root{--bg:#161618;--panel:#222226;--line:#313137;--txt:#ececf0;--dim:#9a9aa3;--acc:#e4066c;--win:#2ee6ff;--mac:#c9b6ff;--dc:#5865f2}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px -apple-system,'Segoe UI',Arial,sans-serif}
@@ -700,8 +728,7 @@ if(pw)api('/api/stats').then(start).catch(()=>{sessionStorage.removeItem('pw')})
 }
 
 // ------------------------------------------------------------------ Einstieg
-export default {
-  async fetch(request, env, ctx) {
+async function route(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     await ensureSchema(env);
@@ -709,11 +736,11 @@ export default {
       ctx.waitUntil(meta(env, "base_url", url.origin));
     try {
       if (path === "/") return html(publicPage(url.search.replace(/[^A-Za-z0-9_=&%.\-?]/g, "")));
-      { const m = url.pathname.match(/^\/file\/(\d+)\/([^/]+)$/); if (m) return await handleFile(request, env, m[1], decodeURIComponent(m[2])); }
+      { const m = url.pathname.match(/^\/file\/(\d+)\/([^/]+)$/); if (m) return await handleFile(request, env, m[1]); }
       if (path === "/api/health" && request.method === "GET") return await handleHealth(env);
       if (path === "/api/update/latest" && request.method === "GET") return await handleUpdateInfo(env, url);
       if (path.startsWith("/dl/")) return await handleDownload(request, env, ctx, path.slice(4).toLowerCase(), url);
-      if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage()); }
+      if (path === "/admin") { if ((await meta(env, "base_url")) === null) await meta(env, "base_url", url.origin); return html(adminPage(), 200, CSP_ADMIN); }
       if (path === "/api/report" && request.method === "POST") return await handleReport(request, env);
       if (path === "/api/ping" && request.method === "POST") return await handlePing(request, env);
       if (path === "/api/supporters" && request.method === "GET")       // oeffentliche Supporter-Liste (nur Opt-in), 60 s Cache
@@ -748,7 +775,10 @@ export default {
           const b = await request.json().catch(() => ({}));
           const ids = (Array.isArray(b.ids) ? b.ids : [b.id]).map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 500);
           if (!ids.length) return json({ ok: false, error: "Keine Auswahl" }, 400);
-          await env.DB.prepare(`DELETE FROM events WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).run();
+          for (let i = 0; i < ids.length; i += 90) {                             // D1 erlaubt hoechstens 100 Werte je Abfrage
+            const part = ids.slice(i, i + 90);
+            await env.DB.prepare(`DELETE FROM events WHERE id IN (${part.map(() => "?").join(",")})`).bind(...part).run();
+          }
           return json({ ok: true, deleted: ids.length });
         }
         if (path === "/api/own/from" && request.method === "POST") {         // ab welcher Version gezaehlt wird
@@ -773,8 +803,17 @@ export default {
       if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
       return html("Nicht gefunden.", 404);
     } catch (e) {
-      return json({ error: String(e && e.message || e) }, 500);
+      console.error("Fehler bei " + path + ": " + (e && e.stack || e));          // Einzelheiten nur ins Server-Protokoll, nie zum Besucher
+      return json({ ok: false, error: "server" }, 500);
     }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const res = await route(request, env, ctx), out = new Response(res.body, res);
+    out.headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    out.headers.set("x-content-type-options", "nosniff");
+    return out;
   },
 
   async scheduled(event, env, ctx) {

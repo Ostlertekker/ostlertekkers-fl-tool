@@ -29,7 +29,7 @@ namespace Background
                "  <key>Label</key><string>" + juce::String (agentLabel) + "</string>\n"
                "  <key>AssociatedBundleIdentifiers</key><string>de.ostlertekker.fltool</string>\n"
                "  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-g</string><string>-j</string><string>-a</string><string>"
-               + juce::XmlElement::createTextElement (app.getFullPathName())->toString (juce::XmlElement::TextFormat().withoutHeader().singleLine()).trim()
+               + std::unique_ptr<juce::XmlElement> (juce::XmlElement::createTextElement (app.getFullPathName()))->toString (juce::XmlElement::TextFormat().withoutHeader().singleLine()).trim()
                + "</string><string>--args</string><string>" + argument + "</string></array>\n"
                "  <key>RunAtLoad</key><true/>\n"
                "</dict></plist>\n";

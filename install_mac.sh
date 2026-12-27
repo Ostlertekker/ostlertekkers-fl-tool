@@ -30,8 +30,8 @@ if ! command -v cmake >/dev/null 2>&1; then
 fi
 
 if [ ! -d JUCE ]; then
-    echo "-> lade JUCE 8.0.4"
-    git clone -q --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+    echo "-> lade JUCE 8.0.18-security"
+    git clone -q --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
 fi
 
 # Alter Build aus einem anderen Ordner oder einer anderen Version? Dann neu anfangen.

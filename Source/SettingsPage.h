@@ -17,7 +17,6 @@ public:
         status = pendant.isValid() ? CharmImage::describe (CharmImage::storedMode (f), settings.wantsEnglish()) : de ("Original-Becher");
         repaint();
     }
-    void setTime (double t) { time = t; repaint(); }                     // fuer Tests / Standbilder
     const CharmImage::Pendant& currentPendant() const { return pendant; }
     juce::String getStatus() const { return status; }
     void paint (juce::Graphics& g) override

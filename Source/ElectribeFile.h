@@ -33,7 +33,7 @@ namespace Tribe
         {
             v = kind == choice && ! values.empty() ? v : juce::jlimit (lo, hi, v);
             if (kind == inverted) v = 127 - v;
-            const int mask = ((1 << bits) - 1) << shift; p[at] = (juce::uint8) ((p[at] & ~mask) | ((v << shift) & mask));
+            const int mask = ((1 << bits) - 1) << shift; p[at] = (juce::uint8) ((p[at] & ~mask) | ((int) ((unsigned) v << shift) & mask));
         }
         juce::String text (int v) const
         {
@@ -79,7 +79,7 @@ namespace Tribe
     {
         juce::AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
-        if (r == nullptr || r->lengthInSamples < 2) { error = de ("Kein lesbares Audio: ") + f.getFileName(); return false; }
+        if (r == nullptr || r->lengthInSamples < 2 || r->numChannels < 1 || r->sampleRate < 1000 || r->sampleRate > 768000) { error = de ("Kein lesbares Audio: ") + f.getFileName(); return false; }
         if (r->lengthInSamples > (juce::int64) (r->sampleRate * 600)) { error = de ("Zu lang (über 10 Minuten): ") + f.getFileName(); return false; }
         const int ch = juce::jmin (2, (int) r->numChannels), n = (int) r->lengthInSamples; out.setSize (ch, n); r->read (&out, 0, n, 0, true, true); rate = r->sampleRate;
         if (rate > maxRate + 0.5)
@@ -242,7 +242,7 @@ namespace Tribe
                 for (int c = 0; c < (st ? 2 : 1); ++c)
                 {
                     const auto a = be32 (h + 8 + c * 8), b = be32 (h + 12 + c * 8); if (a == 0xFFFFFFFFu) continue;
-                    if (b < a + 16 || (size_t) pcmAt + b > n) { error = de ("Die ESX-Datei ist beschädigt: Sample ") + e->sampleLabel (i) + de (" zeigt ins Leere."); return {}; }
+                    if ((juce::uint64) b < (juce::uint64) a + 16 || (size_t) pcmAt + b > n) { error = de ("Die ESX-Datei ist beschädigt: Sample ") + e->sampleLabel (i) + de (" zeigt ins Leere."); return {}; }
                     s.pcm[c].assign (d + pcmAt + a, d + pcmAt + b); if (c == 0) s.order = a;
                 }
                 if (st && s.pcm[0].size() != s.pcm[1].size()) { error = de ("Die ESX-Datei ist beschädigt: Sample ") + e->sampleLabel (i) + de (" hat zwei verschieden lange Seiten."); return {}; }
@@ -567,7 +567,7 @@ namespace Tribe
         SampleInfo sampleInfo (int i) const override
         {
             SampleInfo r; if (! juce::isPositiveAndBelow (i, slotCount)) return r; auto& b = bank[(size_t) i]; if (b.empty()) return r; const auto c = chunks (b); r.used = true; r.name = readName (&b[c.esli + 2], 16);
-            r.channels = le16 (&b[c.fmt + 2]); r.rate = le32 (&b[c.fmt + 4]); r.frames = (int) (c.dataSize / (juce::uint32) juce::jmax (1, r.channels * 2)); return r;
+            r.channels = le16 (&b[c.fmt + 2]); r.rate = le32 (&b[c.fmt + 4]); if (r.rate < 1000 || r.rate > 192000) r.rate = 48000; r.frames = (int) (c.dataSize / (juce::uint32) juce::jmax (1, r.channels * 2)); return r;
         }
         void setSampleName (int i, const juce::String& s) override { auto& b = bank[(size_t) i]; if (! b.empty()) writeName (&b[chunks (b).esli + 2], 16, s, 0); }
         bool readSample (int i, juce::AudioBuffer<float>& o) const override

@@ -14,7 +14,7 @@ namespace TribeMem
     // ---------------------------------------------------------------- Abtastrate wandeln: gefensterter Sinc, 80 Nulldurchgaenge
     inline juce::AudioBuffer<float> resample (const juce::AudioBuffer<float>& in, double from, double to)
     {
-        if (std::abs (from - to) < 0.5) return in;
+        if (std::abs (from - to) < 0.5 || from < 1000 || to < 1000 || from > 192000 || to > 192000 || in.getNumSamples() < 2) return in;
         const int n = in.getNumSamples(), m = juce::jmax (2, juce::roundToInt (n * to / from)), ch = in.getNumChannels(); juce::AudioBuffer<float> out (ch, m);
         const double fc = juce::jmin (1.0, to / from) * 0.965; const int half = (int) std::ceil (40.0 / fc), fine = 256; std::vector<float> h ((size_t) (half * fine + 2), 0.0f);
         auto bessel = [] (double x) { double s = 1, t = 1; for (int k = 1; k < 40; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };

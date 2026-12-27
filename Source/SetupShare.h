@@ -81,16 +81,17 @@ namespace SetupShare
         juce::ZipFile zip (source);
         auto* entry = zip.getEntry ("setup.xml");
         if (entry == nullptr) return juce::Result::fail (de ("Das ist keine Setup-Datei vom FL Tool."));
-        std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (*entry));
-        auto root = in != nullptr ? juce::parseXML (in->readEntireStreamAsString()) : nullptr;
-        if (root == nullptr || ! root->hasTagName ("OSTLERTEKKER_SETUP"))
-            return juce::Result::fail (de ("Die Setup-Datei ist beschädigt."));
-
         // Schutz gegen manipulierte Dateien ("ZIP-Bombe"): Anzahl und entpackte Groesse begrenzen
         juce::int64 total = 0;
         for (int i = 0; i < zip.getNumEntries(); ++i) total += zip.getEntry (i)->uncompressedSize;
         if (zip.getNumEntries() > 64 || total > (juce::int64) 400 * 1024 * 1024)
             return juce::Result::fail (de ("Die Setup-Datei ist zu groß oder ungültig."));
+
+        std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (*entry));
+        juce::MemoryBlock xml; if (in != nullptr) in->readIntoMemoryBlock (xml, 2 * 1024 * 1024);        // echte Setups haben wenige KB
+        auto root = juce::parseXML (xml.toString());
+        if (root == nullptr || ! root->hasTagName ("OSTLERTEKKER_SETUP"))
+            return juce::Result::fail (de ("Die Setup-Datei ist beschädigt."));
 
         // Medien in einen eigenen Ordner auspacken (nie ausserhalb davon)
         auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
@@ -102,8 +103,11 @@ namespace SetupShare
         {
             auto name = zip.getEntry (i)->filename;
             if (! name.startsWith ("media/") || name.contains ("..")) continue;
-            auto r = zip.uncompressEntry (i, dir);
-            if (r.failed()) return juce::Result::fail (de ("Medien konnten nicht ausgepackt werden: ") + r.getErrorMessage());
+            // selbst schreiben statt uncompressEntry: nie Verknuepfungen anlegen, nie mehr Bytes als angegeben
+            auto dest = dir.getChildFile (name); if (name.endsWithChar ('/') || name.containsChar ('\\') || ! dest.isAChildOf (dir)) continue;
+            dest.getParentDirectory().createDirectory(); std::unique_ptr<juce::InputStream> data (zip.createStreamForEntry (i)); juce::FileOutputStream out (dest);
+            if (data == nullptr || ! out.openedOk()) return juce::Result::fail (de ("Medien konnten nicht ausgepackt werden: ") + name);
+            out.writeFromInputStream (*data, zip.getEntry (i)->uncompressedSize);
         }
 
         auto& p = *settings.file;

@@ -1,0 +1,45 @@
+# Sicherheits-Korrektur fuer den JPEG-Leser von JUCE (geprueft mit 8.0.18-security).
+# Dort setzt der Fehler-Behandler nur ein Merkmal und kehrt zurueck. libjpeg erwartet aber, dass er NICHT zurueckkehrt: Nach
+# "zu viele Huffman-Werte" schreibt get_dht() deshalb bis zu 4080 Bytes in einen 256-Byte-Puffer (Stack-Ueberlauf durch ein
+# manipuliertes JPG; Windows/Linux, der Mac liest JPGs ueber CoreImage). Hier bricht der Behandler mit einer Ausnahme ab.
+# Passt der Quelltext nicht mehr, stoppt der Bau - dann pruefen, ob JUCE den Fehler selbst behoben hat.
+set(f "${JUCE_SOURCE_DIR}/modules/juce_graphics/image_formats/juce_JPEGLoader.cpp")
+file(READ "${f}" s)
+string(REPLACE "\r\n" "\n" s "${s}")
+if(NOT s MATCHES "OTFL-JPEG-FIX")
+    set(a1 "    static void fatalErrorHandler (j_common_ptr p)          { *((bool*) (p->client_data)) = true; }")
+    set(b1 "    struct JpegFailure {};   // OTFL-JPEG-FIX\n    [[noreturn]] static void fatalErrorHandler (j_common_ptr p)          { if (p->client_data != nullptr) *((bool*) (p->client_data)) = true; throw JpegFailure(); }")
+    set(a2 "        jpeg_read_header (&jpegDecompStruct, TRUE);\n")
+    set(b2 "        try\n        {\n        jpeg_read_header (&jpegDecompStruct, TRUE);\n")
+    set(a3 "        jpeg_destroy_decompress (&jpegDecompStruct);\n    }\n\n    return image;")
+    set(b3 "        }\n        catch (const JpegFailure&) { image = {}; }\n\n        jpeg_destroy_decompress (&jpegDecompStruct);\n    }\n\n    return image;")
+    # "Bild-Bombe": winzige Datei, die ein Bild mit Milliarden Punkten behauptet
+    set(a4 "                const int height = (int) jpegDecompStruct.output_height;\n")
+    set(b4 "                const int height = (int) jpegDecompStruct.output_height;\n                if (width < 1 || height < 1 || (int64) width * height > 150000000) throw JpegFailure();\n")
+    foreach(i 1 2 3 4)
+        string(FIND "${s}" "${a${i}}" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "JPEG-Korrektur passt nicht zu dieser JUCE-Fassung (Stelle ${i})")
+        endif()
+        string(REPLACE "${a${i}}" "${b${i}}" s "${s}")
+    endforeach()
+    file(WRITE "${f}" "${s}")
+    message(STATUS "JUCE: JPEG-Sicherheitskorrektur angewendet")
+endif()
+
+# Dieselbe Grenze (150 Millionen Punkte) fuer GIF und PNG
+macro(otfl_limit file from to)
+    set(f "${JUCE_SOURCE_DIR}/modules/juce_graphics/image_formats/${file}")
+    file(READ "${f}" s)
+    string(REPLACE "\r\n" "\n" s "${s}")
+    if(NOT s MATCHES "OTFL-LIMIT")
+        string(FIND "${s}" "${from}" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "Bildgroessen-Grenze passt nicht zu dieser JUCE-Fassung (${file})")
+        endif()
+        string(REPLACE "${from}" "${to}" s "${s}")
+        file(WRITE "${f}" "${s}")
+    endif()
+endmacro()
+otfl_limit(juce_GIFLoader.cpp "if (imageWidth == 0 || imageHeight == 0)" "if (imageWidth == 0 || imageHeight == 0 || (int64) imageWidth * imageHeight > 150000000)   // OTFL-LIMIT")
+otfl_limit(juce_PNGLoader.cpp "if (width == 0 || height == 0 || maxDimension < width || maxDimension < height)" "if (width == 0 || height == 0 || maxDimension < width || maxDimension < height || (uint64) width * height > 150000000)   // OTFL-LIMIT")

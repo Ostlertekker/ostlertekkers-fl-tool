@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.87")
+set(APP_VERSION "2.0.88")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -15,9 +15,11 @@ elseif(DEFINED JUCE_DIR)
 else()
     include(FetchContent)
     FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-                         GIT_TAG 8.0.4 GIT_SHALLOW TRUE)
+                         GIT_TAG 8.0.18-security GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(JUCE)
 endif()
+
+include(cmake/JuceSicherheit.cmake)
 
 juce_add_gui_app(OstlerTekkersFLTool
     PRODUCT_NAME "OstlerTekkers FL Tool"
@@ -85,6 +87,7 @@ else()
     target_sources(OstlerTekkersFLTool PRIVATE Source/Platform_linux.cpp)
     target_link_libraries(OstlerTekkersFLTool PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)   # nur Linux-Testbuild
     if(OTFL_LINUX_TEST)
+        target_compile_definitions(OstlerTekkersFLTool PRIVATE OTFL_TEST_HOOKS=1)      # nur im Linux-Testbuild, nie in Mac/Windows
         target_link_libraries(OstlerTekkersFLTool PRIVATE curl)
     endif()
 endif()
@@ -125,7 +128,7 @@ if(OTFL_BUILD_TESTS)
         target_link_libraries(OstlerTekkersFLToolTests PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS curl)
     endif()
     target_compile_definitions(OstlerTekkersFLToolTests PRIVATE
-        JUCE_WEB_BROWSER=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_USE_CURL=$<IF:$<PLATFORM_ID:Linux>,1,0> JUCE_USE_MP3AUDIOFORMAT=1 JUCE_UNIT_TESTS=1
+        JUCE_WEB_BROWSER=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_USE_CURL=$<IF:$<PLATFORM_ID:Linux>,1,0> JUCE_USE_MP3AUDIOFORMAT=1 JUCE_UNIT_TESTS=1 OTFL_TEST_HOOKS=1
         JUCE_APPLICATION_NAME_STRING="OstlerTekkers FL Tool"
         JUCE_APPLICATION_VERSION_STRING="${APP_VERSION}")
     target_link_libraries(OstlerTekkersFLToolTests PRIVATE

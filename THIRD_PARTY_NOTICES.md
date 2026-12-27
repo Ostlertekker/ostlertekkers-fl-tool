@@ -4,7 +4,7 @@ OstlerTekkers FL Tool © OSTLERTEKKER. Das Programm nutzt folgende fremde Bauste
 
 | Baustein | Wofür | Lizenz |
 |---|---|---|
-| **JUCE 8.0.4** (Raw Material Software) | Programmgerüst, Oberfläche, Audio, MIDI, Netzwerk | JUCE 8 Licence (Starter-Stufe, geschlossener Quellcode erlaubt; Umsatzgrenze beachten) – https://juce.com/legal/juce-8-licence/ |
+| **JUCE 8.0.18-security** (Raw Material Software) | Programmgerüst, Oberfläche, Audio, MIDI, Netzwerk | JUCE 8 Licence (Starter-Stufe, geschlossener Quellcode erlaubt; Umsatzgrenze beachten) – https://juce.com/legal/juce-8-licence/ |
 | **Microsoft Edge WebView2** (Runtime + SDK) | Windows: Videos, GIFs, Links im Startbildschirm | Microsoft Software License Terms (weitergebbar) – https://developer.microsoft.com/microsoft-edge/webview2/ |
 | **Inno Setup** | Windows-Installer | Inno Setup License – https://jrsoftware.org/files/is/license.txt |
 | **Inter** (Schrift, Rasmus Andersson) | Schrift der Oberfläche (Apple-ähnlich, wie San Francisco) | SIL Open Font License 1.1 – Text unten |

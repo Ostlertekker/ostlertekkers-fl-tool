@@ -11,15 +11,6 @@
 namespace Nano::Audio
 {
     inline const juce::StringArray& modes() { static juce::StringArray m { "KICK", "BASS", "DROP", "RAVE", "SPECTRUM", "BEAT" }; return m; }
-    inline juce::String modeLabel (const juce::String& m)
-    {
-        if (m == "KICK") return "Kick Flash";
-        if (m == "BASS") return "Bass Pulse";
-        if (m == "DROP") return "Drop Mode";
-        if (m == "RAVE") return "Rave Strobe";
-        if (m == "SPECTRUM") return "Full Spectrum";
-        return "Beat Sync";
-    }
 
     struct State
     {

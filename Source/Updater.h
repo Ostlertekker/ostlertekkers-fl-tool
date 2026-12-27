@@ -11,13 +11,13 @@ namespace UpdateConfig
     inline juce::String repository()
     {
         // Zum Testen ueberschreibbar, sonst fest das offizielle Repository
-        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_UPDATE_REPO", {});
+        auto env = testSwitch ("OTFL_UPDATE_REPO");
         return env.isNotEmpty() ? env : juce::String ("Ostlertekker/ostlertekkers-fl-tool");
     }
 
     inline juce::String installedVersion()
     {
-        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_FAKE_VERSION", {});
+        auto env = testSwitch ("OTFL_FAKE_VERSION");
         return env.isNotEmpty() ? env : juce::String (JUCE_APPLICATION_VERSION_STRING);
     }
 
@@ -37,7 +37,7 @@ namespace UpdateConfig
     // Eigener Update-Server (liefert Update-Info und Dateien, auch wenn das GitHub-Repo privat ist)
     inline juce::String server()
     {
-        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_UPDATE_SERVER", {});
+        auto env = testSwitch ("OTFL_UPDATE_SERVER");
         return env.isNotEmpty() ? env : juce::String ("https://fltool-downloads.fatbroslife.workers.dev");
     }
 
@@ -61,6 +61,19 @@ namespace UpdateConfig
         }
         return {};
     }
+}
+
+namespace UpdateConfig
+{
+    // Zwei unabhaengige Quellen: Die Pruefsumme vom Update-Server muss mit der auf GitHub uebereinstimmen, wenn GitHub antwortet.
+    // So reicht es nicht, nur einen der beiden Zugaenge zu uebernehmen, um ein falsches Update zu verteilen.
+    inline juce::String agreedHash (const juce::String& fromServer, int githubStatus, const juce::String& githubSums, const juce::String& file)
+    {
+        if (fromServer.isEmpty()) return {};
+        if (githubStatus != 200) return fromServer;                     // Repo privat oder GitHub nicht erreichbar
+        return expectedHash (githubSums, file) == fromServer ? fromServer : juce::String ("mismatch");
+    }
+    inline bool plainVersion (const juce::String& v) { return v.isNotEmpty() && v.length() < 24 && v.containsOnly ("0123456789."); }
 }
 
 // MAJOR.MINOR.PATCH vergleichen ("v2.1.0" geht auch)
@@ -130,6 +143,13 @@ public:
     {
         if (state != State::ready || ! downloaded.existsAsFile())
             return juce::Result::fail (de ("Das Update ist noch nicht bereit."));
+        // Direkt vor dem Start noch einmal pruefen: Zwischen Download und Klick koennen Stunden liegen
+        if (verifiedHash.isEmpty() || juce::SHA256 (downloaded).toHexString().toLowerCase() != verifiedHash)
+        {
+            juce::Logger::writeToLog ("Update: Datei wurde nach der Pruefung veraendert - nicht installiert");
+            downloaded.deleteFile(); setState (State::error, de ("Die Datei ist beschädigt (Prüfsumme stimmt nicht). Bitte erneut versuchen."));
+            return juce::Result::fail (message);
+        }
         juce::Logger::writeToLog ("Update: Installation von " + release.version);
        #if JUCE_WINDOWS
         // Inno-Setup-Installer: leise mit Fortschrittsfenster, schliesst das FL Tool und startet es danach neu
@@ -215,7 +235,7 @@ open "$APP"
     void runCheck()
     {
         int status = 0;
-        auto api = juce::SystemStats::getEnvironmentVariable ("OTFL_UPDATE_API", {});        // nur fuer Tests
+        auto api = testSwitch ("OTFL_UPDATE_API");        // nur fuer Tests
         juce::String text;
         if (api.isNotEmpty()) text = fetch (api, status);
         else
@@ -293,8 +313,8 @@ open "$APP"
     static void reportUpdate (const juce::String& version)
     {
        #if JUCE_WINDOWS || JUCE_MAC
-        auto endpoint = juce::SystemStats::getEnvironmentVariable ("OTFL_PING_URL", "https://fltool-downloads.fatbroslife.workers.dev/api/ping");
-        if (endpoint.isEmpty() || juce::SystemStats::getEnvironmentVariable ("OTFL_NO_PING", {}).isNotEmpty()) return;
+        auto endpoint = testSwitch ("OTFL_PING_URL"); if (endpoint.isEmpty()) endpoint = "https://fltool-downloads.fatbroslife.workers.dev/api/ping";
+        if (testSwitch ("OTFL_NO_PING").isNotEmpty()) return;
         juce::DynamicObject::Ptr o = new juce::DynamicObject();
         o->setProperty ("kind", "update");
         o->setProperty ("version", version);
@@ -323,10 +343,17 @@ open "$APP"
             int status = 0;
             auto sums = fetch (release.checksumUrl, status);
             expected = UpdateConfig::expectedHash (sums, UpdateConfig::assetName());
+            if (! release.checksumUrl.startsWith ("https://github.com/") && testSwitch ("OTFL_UPDATE_API").isEmpty() && UpdateConfig::plainVersion (release.version))
+            {
+                int st2 = 0; auto second = fetch ("https://github.com/" + UpdateConfig::repository() + "/releases/download/v" + release.version + "/" + UpdateConfig::checksumName, st2);
+                expected = UpdateConfig::agreedHash (expected, st2, second, UpdateConfig::assetName());
+                juce::Logger::writeToLog ("Update: Gegenprobe bei GitHub, Antwort " + juce::String (st2) + (expected == "mismatch" ? ", ABWEICHUNG" : ""));
+            }
         }
         auto actual = juce::SHA256 (downloaded).toHexString().toLowerCase();
         bool ok = expected.isNotEmpty() && expected == actual;
         juce::Logger::writeToLog ("Update: SHA-256 erwartet " + expected + ", berechnet " + actual);
+        verifiedHash = ok ? expected : juce::String();
         if (ok) reportUpdate (release.version);
         post ([this, ok, expected]
         {
@@ -372,6 +399,7 @@ open "$APP"
     double progressValue = 0.0;
     juce::Time lastCheck;
     juce::File downloaded;
+    juce::String verifiedHash;
     std::unique_ptr<juce::URL::DownloadTask> task;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Updater)

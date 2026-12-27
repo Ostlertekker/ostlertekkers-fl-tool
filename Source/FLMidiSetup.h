@@ -330,7 +330,6 @@ namespace FLMidiSetup
             // Elternschluessel existieren implizit
             return true;
         }
-        void ensure (const juce::String& path) { keys[path]; }
     };
 
     // ---- echte Registry (HKCU, nur Windows - sonst liefert Platform nichts)

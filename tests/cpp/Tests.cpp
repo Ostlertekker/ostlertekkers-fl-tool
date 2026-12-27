@@ -730,6 +730,75 @@ struct MemoryXTests : juce::UnitTest
     }
 };
 static MemoryXTests memoryXTests;
+struct SecurityTests : juce::UnitTest
+{
+    SecurityTests() : juce::UnitTest ("Sicherheit", "OTFL") {}
+    static juce::File zipWith (const juce::File& f, std::vector<std::pair<juce::String, juce::String>> files) { juce::ZipFile::Builder b; for (auto& [n, t] : files) b.addEntry (new juce::MemoryInputStream (t.toRawUTF8(), t.getNumBytesAsUTF8(), true), 0, n, juce::Time()); f.deleteFile(); juce::FileOutputStream o (f); b.writeToStream (o, nullptr); return f; }
+    // Kaputte und boese Dateien duerfen nie abstuerzen. Fester Startwert, damit ein Fund wiederholbar ist (mehr Runden: OTFL_FUZZ=5000)
+    static juce::MemoryBlock mutate (const juce::MemoryBlock& in, juce::Random& r, std::vector<size_t> hot)
+    {
+        auto m = in; auto* d = (juce::uint8*) m.getData(); const size_t n = m.getSize(); const int hits = 1 + r.nextInt (12);
+        for (int i = 0; i < hits; ++i)
+        {
+            const size_t at = ! hot.empty() && r.nextInt (4) != 0 ? hot[(size_t) r.nextInt ((int) hot.size())] + (size_t) r.nextInt (64) : (size_t) (r.nextDouble() * (double) (n - 1)); if (at + 4 >= n) continue;
+            switch (r.nextInt (5)) { case 0: d[at] = (juce::uint8) r.nextInt (256); break; case 1: std::memset (d + at, 0xff, 4); break; case 2: std::memset (d + at, 0, 4); break; case 3: d[at] = 0x7f; d[at + 1] = d[at + 2] = d[at + 3] = 0xff; break; default: Tribe::putLe32 (d + at, (juce::uint32) r.nextInt()); }
+        }
+        if (r.nextInt (6) == 0) m.setSize ((size_t) (r.nextDouble() * (double) n)); return m;
+    }
+    static void poke (Tribe::Document& d)
+    {
+        d.check(); for (int p = 0; p < juce::jmin (6, d.numPatterns()); ++p) { d.patternName (p); d.tempo (p); d.numSteps (p); for (int k = 0; k < d.numParts(); ++k) { if (d.hasSound (k)) d.soundName (d.sound (p, k)); for (int s = 0; s < d.numSteps (p); ++s) d.stepText (p, k, s); } }
+        if (! d.hasSamples()) return; juce::int64 frames = 0; for (int i = 0; i < d.numSampleSlots(); ++i) frames += d.sampleInfo (i).frames; if (frames > 2000000) return;
+        const auto f = TribeMem::measure (d); const auto plan = TribeMem::makePlan (d, f, TribeMem::preset (TribeMem::maximum)); juce::String e; if (auto c = TribeMem::clone (d, e)) { TribeMem::Moves m; TribeMem::apply (*c, f, plan, m); TribeMem::verify (d, *c, plan, m); }
+    }
+    void runTest() override
+    {
+        const auto tmp = juce::File::createTempFile ("sec"); tmp.createDirectory();
+        beginTest ("Update: zwei Quellen muessen uebereinstimmen");
+        {
+            const juce::String a = juce::String::repeatedString ("a", 64), b = juce::String::repeatedString ("b", 64), f = "x.pkg"; using namespace UpdateConfig;
+            expect (agreedHash (a, 200, a + "  " + f, f) == a); expect (agreedHash (a, 200, b + "  " + f, f) != a, "GitHub nennt eine andere Pruefsumme"); expect (agreedHash (a, 200, "", f) != a, "GitHub kennt die Datei nicht"); expect (agreedHash (a, 404, "", f) == a && agreedHash (a, 0, "", f) == a); expect (agreedHash ("", 200, a + "  " + f, f).isEmpty());
+            expect (plainVersion ("2.0.87") && ! plainVersion ("2.0/../x") && ! plainVersion ("")); expect (! trustedUrl ("https://github.com/Boese/x/releases/download/v1/a", repository()) && ! trustedUrl ("http://github.com/" + repository() + "/releases/download/v1/a", repository()) && ! trustedUrl (server() + ".boese.de/file/1/x", repository()));
+        }
+        beginTest ("Setup-Datei: kein Ausbruch, keine Bombe, keine fremden Einstellungen");
+        {
+            AppSettings s; const juce::String xml = "<OSTLERTEKKER_SETUP><value key=\"theme.name\" val=\"../../boese\"/><value key=\"fl.path\" val=\"/tmp/boese\"/><value key=\"splash.sound\" val=\"/etc/passwd\"/><value key=\"theme.bgImage\" val=\"@media/../../../x\"/></OSTLERTEKKER_SETUP>"; const auto before = s.file->getValue ("fl.path");
+            auto z = zipWith (tmp.getChildFile ("a.otfl"), { { "setup.xml", xml }, { "media/1.png", "x" }, { "media/../../raus.txt", "x" }, { "../raus2.txt", "x" }, { "/tmp/otfl_raus3.txt", "x" } }); expect (SetupShare::importFrom (s, z).wasOk());
+            expect (s.file->getValue ("fl.path") == before && s.file->getValue ("splash.sound").isEmpty()); expect (! tmp.getChildFile ("raus.txt").exists() && ! juce::File ("/tmp/otfl_raus3.txt").exists() && ! s.theme.fileStem().containsAnyOf ("/\\"), s.theme.fileStem());
+            expect (! juce::File (s.file->getValue ("theme.bgImage")).existsAsFile()); juce::String many; std::vector<std::pair<juce::String, juce::String>> lots { { "setup.xml", xml } }; for (int i = 0; i < 80; ++i) lots.push_back ({ "media/" + juce::String (i), "x" }); expect (SetupShare::importFrom (s, zipWith (tmp.getChildFile ("b.otfl"), lots)).failed());
+            juce::String deep; for (int i = 0; i < 20000; ++i) deep << "<a>"; expect (SetupShare::importFrom (s, zipWith (tmp.getChildFile ("c.otfl"), { { "setup.xml", deep } })).failed(), "tief verschachteltes XML stuerzt nicht ab");
+        }
+        beginTest ("Verknuepfung im ZIP wird nie angelegt");
+        {
+            auto z = zipWith (tmp.getChildFile ("l.otfl"), { { "setup.xml", "<OSTLERTEKKER_SETUP><value key=\"theme.name\" val=\"x\"/></OSTLERTEKKER_SETUP>" }, { "media/link", "/etc" } }); juce::MemoryBlock m; z.loadFileAsData (m); auto* d = (juce::uint8*) m.getData(); int found = 0;
+            for (size_t i = 0; i + 46 < m.getSize(); ++i) if (d[i] == 'P' && d[i + 1] == 'K' && d[i + 2] == 1 && d[i + 3] == 2 && juce::String::fromUTF8 ((const char*) d + i + 46, 10) == "media/link") { d[i + 5] = 3; Tribe::putLe32 (d + i + 38, 0xA1FF0000u); ++found; } z.replaceWithData (d, m.getSize()); expectEquals (found, 1); juce::ZipFile check (z); expect (check.getEntry ("media/link")->isSymbolicLink, "Testdatei ist wirklich eine Verknuepfung");
+            AppSettings s; expect (SetupShare::importFrom (s, z).wasOk()); int links = 0; for (auto& f : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("OstlerTekkers FL Tool/Setups").findChildFiles (juce::File::findFilesAndDirectories, true)) links += f.isSymbolicLink(); expectEquals (links, 0);
+        }
+        beginTest ("Kaputte Electribe-Dateien stuerzen nicht ab");
+        {
+            const int rounds = juce::jmax (40, juce::SystemStats::getEnvironmentVariable ("OTFL_FUZZ", {}).getIntValue()); juce::Random r (666); juce::String e;
+            auto esx = Tribe::Esx::read (ElectribeFileTests::blankEsx(), e); esx->writeSample (0, ElectribeFileTests::tone (1, 3000), 44100, "A"); esx->writeSample (1, ElectribeFileTests::tone (1, 3000), 22050, "B"); esx->writeSample (256, ElectribeFileTests::tone (2, 2000), 44100, "C"); esx->setSlices (1, { { 0, 1000 }, { 1500, 1000 } }, 4); for (int k = 0; k < 14; ++k) { esx->setSound (0, k, k % 2 ? 256 : k % 3); esx->setStep (0, k, k, true); } const auto good = esx->write();
+            int read = 0; for (int i = 0; i < rounds; ++i) { auto m = mutate (good, r, { 0, 0x200, 0x200 + 330, 0x1B0100, 0x1B0128, 0x1B2900, 0x1B4200 + 2048, 0x1B0020, 0x250000 }); if (auto x = Tribe::Esx::read (m, e)) { ++read; poke (*x); } }
+            Tribe::E2 b; b.load (ElectribeFileTests::blankE2 (3, "e2sampler")); b.writeSample (500, ElectribeFileTests::tone (1, 3000), 48000, "A"); b.writeSample (501, ElectribeFileTests::tone (2, 2000), 44100, "B"); b.setSound (0, 0, 500); b.setSound (0, 1, 501); const auto bank = b.writeSamples(), pats = b.writePatterns(); const size_t first = 0x1000;
+            for (int i = 0; i < rounds; ++i) { Tribe::E2 x; if (x.load (mutate (pats, r, { 0, 0x10100, 0x10100 + 2048, 0x10100 + 2048 + 48 })).isEmpty()) ++read; if (x.load (mutate (bank, r, { 16 + 500 * 4, first, first + 16, first + 36, first + 44 + 6000, first + 44 + 6000 + 40, first + 44 + 6000 + 70 })).isEmpty()) ++read; poke (x); } expect (read > 0);
+            { auto evil = good; auto* q = (juce::uint8*) evil.getData(); Tribe::putBe32 (q + 0x1B0100 + 8, 0xFFFFFFF5u); Tribe::putBe32 (q + 0x1B0100 + 12, 900); expect (Tribe::Esx::read (evil, e) == nullptr, "Anfang nahe 2^32: abgelehnt"); }
+            // Archive und Projekte
+            Korg::rootOverride() = tmp.getChildFile ("LAB"); auto p = Korg::createProject ("Fuzz", "esx1_sm"); auto lab = tmp.getChildFile ("f.korglab"); Korg::exportProject (p, lab); juce::MemoryBlock z; lab.loadFileAsData (z); for (int i = 0; i < rounds; ++i) { auto f = tmp.getChildFile ("m.korglab"); auto m = mutate (z, r, {}); f.replaceWithData (m.getData(), m.getSize()); Korg::Project o; Korg::importProject (f, &o); }
+            expect (Korg::importProject (zipWith (tmp.getChildFile ("t.korglab"), { { "x/project.json", "{}" }, { "x/../../weg.txt", "x" } })).isNotEmpty()); Korg::rootOverride() = juce::File();
+        }
+        beginTest ("Kaputte Bilder und Audiodateien stuerzen nicht ab");
+        {
+            juce::Random r (667); juce::Image im (juce::Image::ARGB, 40, 30, true); { juce::Graphics g (im); g.fillAll (juce::Colours::red); g.setColour (juce::Colours::white); g.fillEllipse (5, 5, 20, 20); } juce::MemoryOutputStream png, jpg; juce::PNGImageFormat().writeImageToStream (im, png); juce::JPEGImageFormat().writeImageToStream (im, jpg);
+            juce::MemoryBlock gif ("GIF89a\x04\x00\x04\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff,\x00\x00\x00\x00\x04\x00\x04\x00\x00\x02\x05\x84\x8f\xa9\xcb\x05\x00;", 38); const int rounds = juce::jmax (60, juce::SystemStats::getEnvironmentVariable ("OTFL_FUZZ", {}).getIntValue());
+            const juce::MemoryBlock pngData = png.getMemoryBlock(), jpgData = jpg.getMemoryBlock(); for (auto* src : std::initializer_list<const juce::MemoryBlock*> { &pngData, &jpgData, &gif }) for (int i = 0; i < rounds; ++i) { auto m = mutate (*src, r, {}); if (m.getSize() > 0) juce::ImageFileFormat::loadFrom (m.getData(), m.getSize()); }
+            // Manipuliertes JPG: Tabelle mit 4080 statt hoechstens 256 Werten (hat JUCE ueber den Speicherrand schreiben lassen, siehe cmake/JuceSicherheit.cmake)
+            juce::MemoryOutputStream bad; const juce::uint8 start[] { 0xff, 0xd8, 0xff, 0xc4, 0x20, 0x00, 0x00 }; bad.write (start, 7); for (int i = 0; i < 16; ++i) bad.writeByte ((char) 0xff); for (int i = 0; i < 9000; ++i) bad.writeByte ('A'); expect (! juce::ImageFileFormat::loadFrom (bad.getData(), bad.getDataSize()).isValid(), "manipuliertes JPG wird abgelehnt"); expect (juce::ImageFileFormat::loadFrom (jpgData.getData(), jpgData.getSize()).getWidth() == 40, "normales JPG geht weiter");
+            juce::MemoryBlock wav; { std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::MemoryOutputStream (wav, false), 44100, 2, 16, {}, 0)); w->writeFromAudioSampleBuffer (ElectribeFileTests::tone (2, 800), 0, 800); } for (int i = 0; i < rounds; ++i) { auto f = tmp.getChildFile ("f.wav"); auto m = mutate (wav, r, { 0, 16 }); f.replaceWithData (m.getData(), m.getSize()); juce::AudioBuffer<float> b; double hz = 0; juce::String e; Tribe::loadAudio (f, b, hz, 44100, e); } expect (true);
+        }
+        tmp.deleteRecursively();
+    }
+};
+static SecurityTests securityTests;
 
 struct FLBootLogoTests : juce::UnitTest
 {
@@ -1551,7 +1620,9 @@ int main()
     juce::ScopedJuceInitialiser_GUI init;
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
-    runner.runTestsInCategory ("OTFL");
+    // OTFL_ONLY=Sicherheit: nur ein Testblock (z. B. fuer langes Fuzzing)
+    if (const auto only = juce::SystemStats::getEnvironmentVariable ("OTFL_ONLY", {}); only.isNotEmpty()) { juce::Array<juce::UnitTest*> pick; for (auto* t : juce::UnitTest::getTestsInCategory ("OTFL")) if (t->getName() == only) pick.add (t); runner.runTests (pick); }
+    else runner.runTestsInCategory ("OTFL");
     int failures = 0, passes = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)
     {

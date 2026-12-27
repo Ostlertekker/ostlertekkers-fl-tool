@@ -428,5 +428,54 @@ class LicenseServer(unittest.TestCase):
         st, lst = call("GET", "/api/admin/supporters", admin=True)
         self.assertFalse(any(s["username"] == name for s in lst["supporters"]))
 
+    # ---- Sicherheit
+    def test_50_admin_brute_force(self):
+        ip = "203.0.113.7"
+        for _ in range(10): self.assertEqual(call("GET", "/api/admin/users", admin="falsch-" + uuid.uuid4().hex, ip=ip)[0], 401)
+        self.assertEqual(call("GET", "/api/admin/users", admin=True, ip=ip)[0], 401, "nach 10 falschen Versuchen hilft auch das richtige Passwort nicht")
+        self.assertEqual(call("GET", "/api/admin/users", admin=True)[0], 200, "andere Anschluesse sind nicht betroffen")
+
+    def test_51_ipv6_block_counts_as_one(self):
+        for i in range(10): call("GET", "/api/admin/users", admin="falsch", ip="2001:db8:1:2::%x" % (i + 1))
+        self.assertEqual(call("GET", "/api/admin/users", admin=True, ip="2001:db8:1:2:abcd::9")[0], 401)
+        self.assertEqual(call("GET", "/api/admin/users", admin=True, ip="2001:db8:1:3::9")[0], 200)
+
+    def test_52_credential_stuffing(self):
+        ip = "203.0.113.8"; codes = [call("POST", "/api/account/login", {"username": "nutzer%d" % i, "password": "falsch-123"}, ip=ip)[0] for i in range(41)]
+        self.assertEqual((codes[0], codes[39], codes[40]), (401, 401, 429))
+
+    def test_53_oversized_and_broken_bodies(self):
+        big = {"username": "a" * 6000, "password": "x" * 10}
+        self.assertEqual(call("POST", "/api/account/login", big)[1]["error"], "bad_request")
+        self.assertEqual(call("POST", "/api/report", {"message": "x" * 900000})[0], 413)
+        for path in ("/api/report", "/api/ping", "/api/account/register", "/api/account/login", "/api/account/reset", "/api/account/device"):
+            for raw in (b"null", b"[]", b"{", b"123", b'"x"', b"\xff\xfe"):
+                req = urllib.request.Request(BASE + path, method="POST", data=raw, headers={"content-type": "application/json", "cf-connecting-ip": uuid.uuid4().hex})
+                try: st = urllib.request.urlopen(req, timeout=30).status
+                except urllib.error.HTTPError as e: st = e.code
+                self.assertLess(st, 500, (path, raw))
+
+    def test_54_sql_and_html_in_input(self):
+        for evil in ("x' OR '1'='1", "admin'--", "<script>alert(1)</script>"):
+            self.assertEqual(call("POST", "/api/account/register", {"username": evil, "password": "geheim-123", "device": "d"})[1]["error"], "bad_username")
+            self.assertEqual(call("POST", "/api/account/login", {"username": evil, "password": "geheim-123", "device": "d"})[0], 401)
+        st, r = call("POST", "/api/admin/licenses", {"product": "kickbuilder", "note": "<img src=x onerror=alert(1)>"}, admin=True); self.assertTrue(r["ok"])
+
+    def test_55_no_foreign_access(self):
+        name, tok = account(); _, other = account()
+        for path, body in (("/api/admin/users", None), ("/api/admin/licenses", None), ("/api/stats", None), ("/api/reports", None), ("/api/own", None)):
+            self.assertEqual(call("GET", path, session=tok)[0], 401, path)
+        self.assertEqual(call("GET", "/api/license/status", session=tok, device="anderes-geraet")[1]["error"], "device_mismatch")
+        self.assertEqual(call("GET", "/api/license/status", session=other)[1]["username"] == name, False)
+
+    def test_56_security_headers(self):
+        for path in ("/", "/admin", "/gibtsnicht", "/api/supporters"):
+            try: r = urllib.request.urlopen(BASE + path, timeout=30)
+            except urllib.error.HTTPError as e: r = e
+            self.assertIn("max-age", r.headers["strict-transport-security"]); self.assertEqual(r.headers["x-content-type-options"], "nosniff")
+            if "html" in r.headers["content-type"]:
+                self.assertIn("frame-ancestors 'none'", r.headers["content-security-policy"]); self.assertIn("default-src 'none'", r.headers["content-security-policy"])
+        page = urllib.request.urlopen(BASE + "/admin", timeout=30).read().decode(); self.assertIn('integrity="sha384-', page)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

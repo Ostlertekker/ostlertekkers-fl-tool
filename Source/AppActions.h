@@ -119,11 +119,11 @@ public:
     {
         auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile).getFullPathName();
        #if JUCE_MAC
-        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; open \"" + app + "\"" };
+        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; exec open \"$0\"", app };
        #elif JUCE_WINDOWS
         const auto cmd = restartCommand (app);
        #else
-        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; \"" + app + "\" &" };
+        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; exec \"$0\"", app };
        #endif
         static juce::ChildProcess launcher;
         launcher.start (cmd, 0);

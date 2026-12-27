@@ -10,6 +10,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Nur lesen. Einzig der Schritt "release" darf schreiben (steht dort).
+# Fremde Bausteine sind auf eine genaue Fassung festgelegt (Pruefsumme statt Versionsname), damit niemand sie unbemerkt austauschen kann.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -17,7 +22,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       build: ${{ steps.v.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,13 +40,14 @@ jobs:
     # Automatische Tests bei jedem Hochladen. Schlaegt einer fehl, wird KEIN Release gebaut.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - name: KICK PRO (privat) holen
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
         with:
           repository: Ostlertekker/ostlertekkers-kick-pro
           token: ${{ secrets.KICKPRO_TOKEN }}
           path: KickPro
+          persist-credentials: false
       - name: KICK PRO Kern-Tests
         run: g++ -std=c++17 -O2 -ffp-contract=off -o kp_core KickPro/Tests/CoreTests.cpp KickPro/Engine/Core/*.cpp -lpthread && ./kp_core | tail -3
       - name: Pakete
@@ -54,7 +60,10 @@ jobs:
       - name: Server-Code (Syntax)
         run: node --check server/download-stats/src/worker.js && node --check server/download-stats/src/license.js
       - name: JUCE laden
-        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
+          [ "$(git -C JUCE rev-parse HEAD)" = e929d107f59a7d14d826236bbe66fcc4ee46fdc8 ] || { echo "JUCE ist nicht die erwartete Fassung"; exit 1; }
       - name: Testprogramm bauen
         run: |
           cmake -S . -B build-tests -DOTFL_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
@@ -77,7 +86,7 @@ jobs:
           openssl genrsa 2048 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out test_priv.pem
           openssl pkey -in test_priv.pem -pubout -out test_pub.pem
           { printf 'ADMIN_PASSWORD="ci-admin-123"\nGITHUB_API="http://localhost:8798"\nGITHUB_WEB="http://localhost:8798"\nGITHUB_TOKEN="test-token"\nLICENSE_PRIVATE_KEY="'; awk '{printf "%s\\n",$0}' test_priv.pem; printf '"\n'; } > .dev.vars
-          npm install --silent wrangler@3 >/dev/null
+          npm install --silent wrangler@3.114.17 >/dev/null
           npx wrangler d1 execute fltool-downloads --local --file=schema.sql >/dev/null
           nohup npx wrangler dev --local --port 8799 > dev.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8799/robots.txt >/dev/null && break; sleep 2; done
@@ -99,15 +108,19 @@ jobs:
     env:
       APP_VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - name: KICK PRO (privat) holen
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
         with:
           repository: Ostlertekker/ostlertekkers-kick-pro
           token: ${{ secrets.KICKPRO_TOKEN }}
           path: KickPro
+          persist-credentials: false
       - name: JUCE laden
-        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
+          [ "$(git -C JUCE rev-parse HEAD)" = e929d107f59a7d14d826236bbe66fcc4ee46fdc8 ] || { echo "JUCE ist nicht die erwartete Fassung"; exit 1; }
       - name: WebView2-Paket (Videos, GIFs, Links)
         shell: pwsh
         run: |
@@ -152,7 +165,7 @@ jobs:
           if (-not $p.WaitForExit(180000)) { throw "Deinstaller haengt" }
           for ($i = 0; $i -lt 60 -and (Test-Path $exe.FullName); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path $exe.FullName) { throw "App nach Deinstallation noch vorhanden" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
           name: windows
           path: installer/Output/OstlerTekkers-FL-Tool-Windows-Setup.exe
@@ -164,15 +177,19 @@ jobs:
     env:
       APP_VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - name: KICK PRO (privat) holen
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
         with:
           repository: Ostlertekker/ostlertekkers-kick-pro
           token: ${{ secrets.KICKPRO_TOKEN }}
           path: KickPro
+          persist-credentials: false
       - name: JUCE laden
-        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
+          [ "$(git -C JUCE rev-parse HEAD)" = e929d107f59a7d14d826236bbe66fcc4ee46fdc8 ] || { echo "JUCE ist nicht die erwartete Fassung"; exit 1; }
       - name: Bauen (Apple Silicon + Intel)
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
@@ -233,7 +250,7 @@ jobs:
           pages=$(tr -d '\r' < shots/audit_ok.txt | sed -n 's/^pages=//p'); pngs=$(ls shots/*_seite.png | wc -l | tr -d ' ')
           [ "$pages" -ge 5 ] && [ "$pngs" -eq "$pages" ] || { echo "Seiten $pages, Bilder $pngs"; exit 1; }
           bash tests/start/hintergrund_mac.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
           name: mac
           path: |
@@ -246,7 +263,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4
         with:
           path: dist
           merge-multiple: true
@@ -259,7 +276,7 @@ jobs:
           sha256sum OstlerTekkers-FL-Tool-Windows-Setup.exe OstlerTekkers-FL-Tool-Mac.dmg OstlerTekkers-FL-Tool-Mac.pkg \
                     OSTLERTEKKERS-ALL-IN-ONE-SETUP.exe OSTLERTEKKERS-ALL-IN-ONE.dmg OSTLERTEKKERS-ALL-IN-ONE.pkg > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2
         with:
           tag_name: v${{ needs.check.outputs.version }}
           name: Version ${{ needs.check.outputs.version }}

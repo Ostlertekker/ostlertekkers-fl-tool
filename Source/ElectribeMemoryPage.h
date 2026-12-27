@@ -89,7 +89,6 @@ namespace TribeUi
         void markDirty() { dirty = true; }
         void refresh() { if (doc == nullptr || ! doc->hasSamples()) return; if (dirty) { juce::MouseCursor::showWaitCursor(); facts = TribeMem::measure (*doc); juce::MouseCursor::hideWaitCursor(); dirty = false; } rebuild(); }
         void choose (int p) { level = p; if (p != TribeMem::custom) { options = TribeMem::preset (p); write(); } rebuild(); }
-        void setOptions (const TribeMem::Options& o) { level = TribeMem::custom; options = o; write(); rebuild(); }
         const TribeMem::Plan& getPlan() const { return plan; } const TribeMem::Facts& getFacts() const { return facts; } CheckTable& getTable() { return table; } bool isBank() const { return mode.getSelected() == 1; }
         void showBank (bool b) { mode.setSelected (b ? 1 : 0, false); rebuild(); } juce::String bankText() const { return bankInfo.getText(); }
 

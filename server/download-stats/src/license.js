@@ -73,6 +73,15 @@ async function pbkdf2(password, saltHex, iterations) {
   return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
 }
 
+// Passwort-Hash zusaetzlich mit einem Server-Geheimnis versiegeln ("Pepper", aus dem Lizenz-Schluessel abgeleitet). Wer nur die
+// Datenbank kopiert, kann Passwoerter damit nicht durchprobieren. Alte Eintraege werden beim naechsten Anmelden umgestellt.
+async function sealHash(env, hash) {
+  if (!env.LICENSE_PRIVATE_KEY) return hash;
+  const key = await crypto.subtle.importKey("raw", enc.encode("otfl-pepper|" + env.LICENSE_PRIVATE_KEY.replace(/\s+/g, "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return "v2:" + hex(await crypto.subtle.sign("HMAC", key, enc.encode(hash)));
+}
+async function passwordFits(env, hash, stored) { return equalHex(String(stored).startsWith("v2:") ? await sealHash(env, hash) : hash, stored); }
+
 // Lizenzschluessel: KB-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX bzw. NS-... (25 Zeichen Base32 = 125 Bit Zufall)
 export function newKey(product = "kickbuilder") {
   const bytes = random(25);
@@ -118,12 +127,21 @@ async function issueRecovery(env, userId) {                // ersetzt den bisher
   return code;
 }
 
-async function clientHash(request, salt) {
-  return (await sha256(salt + "|" + (request.headers.get("cf-connecting-ip") || "local"))).slice(0, 24);
+// Absender-Kennung fuer Limits: Hash mit Server-Geheimnis (ohne Geheimnis liesse sich eine IPv4-Adresse durch Ausprobieren zurueckrechnen).
+// IPv6: ein Anschluss hat ein ganzes /64-Netz, darum zaehlt nur der vordere Teil.
+export function sourceOf(request) {
+  const ip = request.headers.get("cf-connecting-ip") || "local";
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::"), h = head.split(":").filter(Boolean), t = tail === undefined ? [] : tail.split(":").filter(Boolean);
+  const all = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return all.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":");
+}
+export async function clientHash(env, request, salt) {
+  return (await sha256(salt + "|" + (env.ADMIN_PASSWORD || "") + "|" + sourceOf(request))).slice(0, 24);
 }
 
 // Zu viele Versuche? (zaehlt jeden Versuch; nur Hashes, keine IP-Adressen)
-async function tooMany(env, key, max, windowSeconds) {
+export async function tooMany(env, key, max, windowSeconds) {
   const t = now();
   const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND ts > ?").bind(key, t - windowSeconds).first();
   await env.DB.prepare("INSERT INTO attempts (key, ts) VALUES (?, ?)").bind(key, t).run();
@@ -131,9 +149,26 @@ async function tooMany(env, key, max, windowSeconds) {
   return (r ? r.n : 0) >= max;
 }
 
+// Koerper lesen, aber hoechstens max Bytes (sonst null) - eine riesige Anfrage fuellt so nie den Speicher
+export async function readLimited(request, max) {
+  if (+(request.headers.get("content-length") || 0) > max) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader(), parts = []; let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size); let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
+
 async function readJson(request) {
-  const text = await request.text();
-  if (text.length > 4096) return null;
+  const text = await readLimited(request, 4096);
+  if (text === null) return null;
   try { const v = JSON.parse(text); return v && typeof v === "object" ? v : null; } catch { return null; }
 }
 
@@ -264,14 +299,14 @@ async function changesIn30Days(env, userId) {
 }
 
 // grober Netz-Hash (/24 bzw. /48), nur um auffaellig haeufige Wechsel einer Sitzung zu bemerken - nie zum Sperren
-async function netHash(request) {
+async function netHash(env, request) {
   const ip = request.headers.get("cf-connecting-ip") || "";
   const prefix = ip.includes(":") ? ip.split(":").slice(0, 3).join(":") : ip.split(".").slice(0, 3).join(".");
-  return (await sha256("otfl-net|" + prefix)).slice(0, 16);
+  return (await sha256("otfl-net|" + (env.ADMIN_PASSWORD || "") + "|" + prefix)).slice(0, 16);
 }
 
 async function noteNetwork(env, request, tokenHash, userId) {
-  const net = await netHash(request);
+  const net = await netHash(env, request);
   const t = now();
   const row = await env.DB.prepare("SELECT last_net, changes, window_start FROM session_seen WHERE token_hash = ?").bind(tokenHash).first();
   if (!row) {
@@ -336,14 +371,14 @@ async function register(request, env) {
   if (!validPassword(body.password)) return fail("bad_password");
   const device = deviceOf(body.device || request.headers.get("x-device"));
   if (!device) return fail("bad_request");
-  if (await tooMany(env, "reg|" + (await clientHash(request, "reg")), 5, 3600)) return fail("rate_limited", 429);
+  if (await tooMany(env, "reg|" + (await clientHash(env, request, "reg")), 5, 3600)) return fail("rate_limited", 429);
   if (await env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first()) return fail("username_taken", 409);
   const salt = hex(random(16));
   const hash = await pbkdf2(body.password, salt, PBKDF2_ITERATIONS);
   let userId;
   try {
     const r = await env.DB.prepare("INSERT INTO users (username, pw_hash, pw_salt, pw_iter, created_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(username, hash, salt, PBKDF2_ITERATIONS, now()).run();
+      .bind(username, await sealHash(env, hash), salt, PBKDF2_ITERATIONS, now()).run();
     userId = r.meta.last_row_id;
   } catch { return fail("username_taken", 409); }      // gleichzeitig angelegt
   const devHash = await deviceHash(device);
@@ -356,17 +391,21 @@ async function login(request, env) {
   const body = await readJson(request);
   if (!body) return fail("bad_request");
   const username = String(body.username || "").trim().toLowerCase();
-  if (await tooMany(env, "login|" + (await clientHash(request, "login|" + username)), 10, 900)) return fail("rate_limited", 429);
+  if (await tooMany(env, "login|" + (await clientHash(env, request, "login|" + username)), 10, 900)) return fail("rate_limited", 429);
+  if (await tooMany(env, "login-ip|" + (await clientHash(env, request, "login-ip")), 40, 900)) return fail("rate_limited", 429);      // viele Namen von einem Anschluss
   const user = validName(username)
     ? await env.DB.prepare("SELECT id, username, pw_hash, pw_salt, pw_iter, disabled FROM users WHERE username = ?").bind(username).first()
     : null;
   // Auch ohne Konto rechnen, damit die Antwortzeit nichts verraet
   const hash = await pbkdf2(String(body.password || ""), user ? user.pw_salt : "00000000000000000000000000000000",
                             user ? user.pw_iter : PBKDF2_ITERATIONS);
-  if (!user || user.disabled || !equalHex(hash, user.pw_hash)) {
+  const fits = await passwordFits(env, hash, user ? user.pw_hash : "v2:" + "0".repeat(64));
+  if (!user || user.disabled || !fits) {
     if (user) await event(env, user.id, "LOGIN_FAILED", null);
     return fail("wrong_login", 401);
   }
+  if (!user.pw_hash.startsWith("v2:") && env.LICENSE_PRIVATE_KEY)
+    await env.DB.prepare("UPDATE users SET pw_hash = ? WHERE id = ? AND pw_hash = ?").bind(await sealHash(env, hash), user.id, user.pw_hash).run();
   const device = deviceOf(body.device || request.headers.get("x-device"));
   if (!device) return fail("bad_request");
   const devHash = await deviceHash(device);
@@ -389,7 +428,7 @@ async function resetPassword(request, env) {
   const body = await readJson(request);
   if (!body) return fail("bad_request");
   const username = String(body.username || "").trim().toLowerCase();
-  if (await tooMany(env, "reset|" + (await clientHash(request, "reset|" + username)), 5, 3600)) return fail("rate_limited", 429);
+  if (await tooMany(env, "reset|" + (await clientHash(env, request, "reset|" + username)), 5, 3600)) return fail("rate_limited", 429);
   if (!validPassword(body.password)) return fail("bad_password");
   const canonical = normalizeRecovery(body.code);
   const user = validName(username) ? await env.DB.prepare("SELECT id, username, disabled FROM users WHERE username = ?").bind(username).first() : null;
@@ -411,7 +450,7 @@ async function resetPassword(request, env) {
   const used = await env.DB.prepare("DELETE FROM recovery_codes WHERE id = ?").bind(row.id).run();
   if (!used.meta.changes) return fail("invalid_code");                         // gleichzeitig schon benutzt
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?").bind(pw, salt, PBKDF2_ITERATIONS, user.id),
+    env.DB.prepare("UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?").bind(await sealHash(env, pw), salt, PBKDF2_ITERATIONS, user.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
   ]);
   await audit(env, null, "user:" + user.id, "PASSWORD_RESET", { via: row.kind });
@@ -486,7 +525,7 @@ async function redeem(request, env, user) {
   const body = await readJson(request);
   if (!body) return fail("bad_request");
   if (!env.LICENSE_PRIVATE_KEY) return fail("not_configured", 503);
-  const ip = await clientHash(request, "redeem");
+  const ip = await clientHash(env, request, "redeem");
   if (await tooMany(env, "redeem-user|" + user.id, 10, 3600) || await tooMany(env, "redeem-ip|" + ip, 20, 3600))
     return fail("rate_limited", 429);
   const canonical = normalizeKey(body.key);

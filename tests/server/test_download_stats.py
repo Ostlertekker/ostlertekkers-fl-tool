@@ -17,12 +17,14 @@ RELEASES = [{"tag_name": "v9.9.2", "draft": False, "prerelease": False, "body": 
             {"tag_name": "v1.0.0", "draft": False, "prerelease": False, "body": "", "html_url": "https://example.com/old",
              "assets": [{"id": 401, "size": 9, "name": "OstlerTekkers-FL-Tool-Mac.pkg", "download_count": 7, "browser_download_url": "https://example.com/old.pkg"}]}]
 
+COUNT = {"api": 0}
 MODE = {"api": "ok"}      # ok | badtoken (Schluessel abgelehnt) | limit (API lehnt alles ab)
 
 class FakeGitHub(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.endswith("/releases/latest"):               # github.com-Seite: leitet auf die neueste Version um
             self.send_response(302); self.send_header("location", "http://localhost:8798/x/y/releases/tag/v9.9.2"); self.end_headers(); return
+        COUNT["api"] += 1
         if MODE["api"] == "limit" or (MODE["api"] == "badtoken" and self.headers.get("authorization")):
             self.send_response(403 if MODE["api"] == "limit" else 401); self.end_headers(); self.wfile.write(b"{}"); return
         if "/releases/assets/" in self.path:                     # Datei aus privatem Repo: nur mit Token
@@ -148,17 +150,33 @@ class GitHubDown(unittest.TestCase):
     """GitHub lehnt ab: Discord-Links muessen trotzdem eine Datei liefern (Fehler 500 vom 25.12.2026)"""
     def tearDown(self): MODE["api"] = "ok"
     def test_a_badtoken(self):
-        MODE["api"] = "badtoken"
+        MODE["api"] = "limit"; call("POST", "/api/refresh", admin=True); MODE["api"] = "badtoken"       # Zwischenspeicher leeren
         st, h, _ = call("GET", "/api/health"); self.assertEqual((st, h["schluessel"]), (200, "ungueltig"))
-        st, _, h = call("GET", "/dl/windows?v=9.9.2", ip="10.7.0.1")           # ?v= umgeht den Zwischenspeicher
+        st, _, h = call("GET", "/dl/windows?v=9.9.2", ip="10.7.0.1")           # bestimmte Version
         self.assertEqual(st, 302); self.assertIn("/file/501/", h["location"])
         st, _, h = call("GET", "/file/501/x.exe", ip="10.7.0.1")
         self.assertEqual(st, 302); self.assertEqual(h["location"], "https://example.com/w.exe")
     def test_b_limit(self):
-        MODE["api"] = "limit"
+        MODE["api"] = "limit"; call("POST", "/api/refresh", admin=True)
         for t, end in (("windows", "Windows-Setup.exe"), ("mac", "Mac.dmg"), ("pkg", "Mac.pkg")):
             st, _, h = call("GET", f"/dl/{t}?v=9.9.2", ip="10.7.0.2")
             self.assertEqual(st, 302); self.assertTrue(h["location"].endswith("/releases/download/v9.9.2/OstlerTekkers-FL-Tool-" + end), h["location"])
+
+class ZAbuse(unittest.TestCase):
+    def test_a_ping_cannot_inflate(self):
+        ip = "203.0.113.9"; res = [call("POST", "/api/ping", {"kind": "update", "os": "mac", "version": "7.7.%d" % i}, ip=ip)[1] for i in range(12)]
+        self.assertEqual(sum(1 for r in res if r.get("counted")), 10)
+        self.assertEqual(call("POST", "/api/ping", {"kind": "update", "os": "mac", "version": "9<script>"})[0], 400)
+    def test_b_old_versions_do_not_hammer_github(self):
+        call("POST", "/api/refresh", admin=True); before = COUNT["api"]
+        for _ in range(8): call("GET", "/dl/pkg?v=1.0.0"); call("GET", "/file/999/x")
+        self.assertLessEqual(COUNT["api"] - before, 2, "alte Versionen kommen aus dem Zwischenspeicher")
+        self.assertEqual(call("GET", "/dl/pkg?v=../../x")[0], 404)
+    def test_c_errors_reveal_nothing(self):
+        MODE["api"] = "limit"; st, r, _ = call("POST", "/api/refresh", admin=True); MODE["api"] = "ok"
+        self.assertEqual((st, r), (500, {"ok": False, "error": "server"}))
+    def test_d_delete_many(self):
+        st, r, _ = call("POST", "/api/own/delete", {"ids": list(range(900000, 900250))}, admin=True); self.assertEqual((st, r["deleted"]), (200, 250))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

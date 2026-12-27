@@ -602,6 +602,7 @@ namespace Korg
     {
         juce::ZipFile zip (zipFile);
         if (zip.getNumEntries() == 0) return "Keine Projektdatei (ZIP leer oder defekt)";
+        if (zip.getNumEntries() > 5000) return u8 ("Archiv zu groß");
         juce::int64 total = 0;
         juce::String top;
         for (int i = 0; i < zip.getNumEntries(); ++i)
@@ -625,7 +626,7 @@ namespace Korg
             std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
             juce::FileOutputStream fo (dest);
             if (in == nullptr || ! fo.openedOk()) { tmp.deleteRecursively(); return "Entpacken fehlgeschlagen"; }
-            fo.writeFromInputStream (*in, -1);
+            fo.writeFromInputStream (*in, e->uncompressedSize);          // nie mehr als angegeben (oben auf 200 MB begrenzt)
         }
         auto src = tmp.getChildFile (top);
         auto p = loadProject (src);

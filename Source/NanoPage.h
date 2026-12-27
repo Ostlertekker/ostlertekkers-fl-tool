@@ -1046,7 +1046,6 @@ public:
     juce::File patternFolder() const { return patternDir != juce::File() ? patternDir : Nano::Seq::folder(); }
     void setPatternFolderForTests (const juce::File& d) { patternDir = d; refreshPatternList(); }
     const std::vector<Nano::Seq::Entry>& patterns() const { return patternEntries; }
-    void selectPatternRow (int i) { patternList.selectRow (i); }
     juce::File savePattern (const juce::String& name)
     {
         auto f = Nano::Seq::save (name, settings.nano.seq, patternFolder());
@@ -1530,7 +1529,6 @@ public:
     juce::File presetFolder() const { return presetDir != juce::File() ? presetDir : Nano::Presets::folder(); }
     void setPresetFolderForTests (const juce::File& d) { presetDir = d; refreshPresetList(); }
     const std::vector<Nano::Presets::Entry>& presets() const { return presetEntries; }
-    void selectPresetRow (int i) { presetList.selectRow (i); updatePresetButtons(); }
     juce::String presetMessage() const { return lastPresetMessage; }
 
     juce::File saveNewPreset (const juce::String& name)

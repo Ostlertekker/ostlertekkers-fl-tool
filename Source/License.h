@@ -22,13 +22,13 @@ namespace License
 
     inline juce::String serverUrl()
     {
-        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_SERVER", {});   // nur fuer Tests
+        auto env = testSwitch ("OTFL_LICENSE_SERVER");   // nur fuer Tests
         return env.isNotEmpty() ? env : juce::String ("https://fltool-downloads.fatbroslife.workers.dev");
     }
 
     inline juce::String modulus()
     {
-        auto env = juce::SystemStats::getEnvironmentVariable ("OTFL_LICENSE_MODULUS", {});  // nur fuer Tests
+        auto env = testSwitch ("OTFL_LICENSE_MODULUS");  // nur fuer Tests
         return env.isNotEmpty() ? env : juce::String (publicModulusHex);
     }
 
@@ -37,7 +37,7 @@ namespace License
     // Geraete-Kennung (Hash, verraet nichts ueber den Rechner)
     inline juce::String deviceId()
     {
-        auto test = juce::SystemStats::getEnvironmentVariable ("OTFL_DEVICE_ID", {});      // nur fuer Tests
+        auto test = testSwitch ("OTFL_DEVICE_ID");      // nur fuer Tests
         if (test.isNotEmpty()) return test;
         static juce::String id = juce::SHA256 (("otfl|" + juce::SystemStats::getUniqueDeviceID()).toUTF8())
                                      .toHexString().substring (0, 32);

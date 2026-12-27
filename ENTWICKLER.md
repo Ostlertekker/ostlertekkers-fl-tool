@@ -69,7 +69,7 @@ Die Beschreibung des Releases (auf GitHub bearbeitbar) erscheint im Tool unter �
 
 ## Für Entwickler
 
-- JUCE 8.0.4 / C++17, ein Fenster mit Seitenleiste. Bausteine für alle Seiten in `Source/Ui.h`.
+- JUCE 8.0.18-security / C++17, ein Fenster mit Seitenleiste. Bausteine für alle Seiten in `Source/Ui.h`.
 - Logik getrennt von der Oberfläche: `Updater.h`, `FLTheme.h`, `NanoConfig.h`, `Media.h`, `LocalServer.h`,
   `Platform_*.{mm,cpp}`; Seiten in `Pages.h`, `ThemePage.h`, `NanoPage.h`.
 - Version: einzige Quelle ist `set(APP_VERSION "x.y.z")` in `CMakeLists.txt` (der Windows-Installer bekommt sie vom Build).

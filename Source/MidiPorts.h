@@ -67,10 +67,11 @@ namespace MidiPorts
     {
         static juce::File tool()
         {
+            // zuerst der geschuetzte Programm-Ordner, dann erst der Suchpfad (dort koennte jemand eine falsche midi.exe ablegen)
+            if (auto f = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Windows MIDI Services/Tools/Console/midi.exe"); f.existsAsFile()) return f;
             for (auto& dir : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("PATH", {}), ";", "\""))
                 if (juce::File::isAbsolutePath (dir)) if (auto f = juce::File (dir).getChildFile ("midi.exe"); f.existsAsFile()) return f;
-            auto f = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Windows MIDI Services/Tools/Console/midi.exe");
-            return f.existsAsFile() ? f : juce::File();
+            return {};
         }
         static bool run (const juce::StringArray& args, juce::String& output)
         {
