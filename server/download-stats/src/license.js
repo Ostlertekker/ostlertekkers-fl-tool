@@ -1,4 +1,4 @@
-// ===================================================================== Lizenzsystem (Kick Builder)
+// ===================================================================== Lizenzsystem (Kick Builder, NovaStage)
 // Konten, einmalige Lizenzschluessel, serverseitige Pruefung und signierter Offline-Nachweis.
 //
 // Oeffentlich (App):
@@ -27,6 +27,7 @@
 //   GET  /api/admin/users                             (Konten mit letzter Aktivitaet)
 //   POST /api/admin/users/delete {username}           (Konto loeschen)
 //   POST /api/admin/licenses/<id>/assign {username}       (nur noch nicht eingeloeste)
+//   POST /api/admin/users/grant          {username, product, note}   Konto direkt freischalten, ohne Schluessel
 //   GET  /api/admin/audit                Protokoll
 //   POST /api/admin/users/reset          {username} -> {code}  Reset-Code fuer ein Konto (48 h, einmalig)
 //   POST /api/admin/users/device         {username}            Hauptgeraet freigeben (Verlust/Defekt)
@@ -35,14 +36,15 @@
 // Secret LICENSE_PRIVATE_KEY: RSA-Schluessel (PKCS#8, PEM) - wird von deploy.sh auf deinem Mac erzeugt.
 // Der passende oeffentliche Schluessel steckt in der App und prueft den Offline-Nachweis.
 
-export const PRODUCTS = { kickbuilder: "Kick Builder" };
+// Jedes Produkt hat eigene Schluessel und wird einzeln freigeschaltet. novastage gilt fuer NovaStage UND APC Mini MK2.
+export const PRODUCTS = { kickbuilder: "Kick Builder", novastage: "NovaStage + APC Mini MK2" };
+const PREFIXES = { kickbuilder: "KB", novastage: "NS" };
 
 const PBKDF2_ITERATIONS = 20000;           // passt in das CPU-Limit von Cloudflare; je Nutzer gespeichert
 const SESSION_DAYS = 365;
 const PROOF_DAYS = 3;                      // so lange funktioniert der Kick Builder offline (kurz: altes Geraet verliert schnell den Zugriff)
 const DEVICE_CHANGES_PER_30_DAYS = 2;      // danach nur noch per Admin-Freigabe
 const TICKET_MINUTES = 10;
-const KEY_PREFIX = "KB";
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";   // Crockford Base32 (ohne I, L, O, U)
 
 const enc = new TextEncoder();
@@ -71,20 +73,21 @@ async function pbkdf2(password, saltHex, iterations) {
   return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
 }
 
-// Lizenzschluessel: KB-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX (25 Zeichen Base32 = 125 Bit Zufall)
-export function newKey() {
+// Lizenzschluessel: KB-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX bzw. NS-... (25 Zeichen Base32 = 125 Bit Zufall)
+export function newKey(product = "kickbuilder") {
   const bytes = random(25);
   let s = "";
   for (const b of bytes) s += ALPHABET[b & 31];
-  return KEY_PREFIX + "-" + s.match(/.{5}/g).join("-");
+  return PREFIXES[product] + "-" + s.match(/.{5}/g).join("-");
 }
 
 export function normalizeKey(input) {
   let s = String(input || "").toUpperCase().replace(/[\s\-_]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
-  if (!s.startsWith(KEY_PREFIX)) return null;
-  s = s.slice(KEY_PREFIX.length);
+  const prefix = Object.values(PREFIXES).find(p => s.startsWith(p));
+  if (!prefix) return null;
+  s = s.slice(prefix.length);
   if (s.length !== 25 || [...s].some(c => !ALPHABET.includes(c))) return null;
-  return KEY_PREFIX + s;
+  return prefix + s;
 }
 
 export const keyHash = canonical => sha256("otfl-license|" + canonical);
@@ -494,7 +497,7 @@ async function redeem(request, env, user) {
   if (lic.status === "REVOKED") return fail("revoked");
   if (lic.status === "EXPIRED" || (lic.expires_at && lic.expires_at <= t)) return fail("expired");
   if (lic.status === "REDEEMED")
-    return lic.user_id === user.id ? reply({ ...(await statusFor(env, user)), already: true }) : fail("already_redeemed", 409);
+    return lic.user_id === user.id ? reply({ ...(await statusFor(env, user)), product: lic.product_id, already: true }) : fail("already_redeemed", 409);
   if ((await productsOf(env, user.id)).includes(lic.product_id)) return fail("already_owned", 409);   // Schluessel nicht verbrauchen
 
   // Atomar: nur EIN Konto kann den Schluessel bekommen (Transaktion; UNIQUE verhindert Doppelte)
@@ -502,6 +505,7 @@ async function redeem(request, env, user) {
     await env.DB.batch([
       env.DB.prepare("UPDATE licenses SET status = 'REDEEMED', user_id = ?, redeemed_at = ? WHERE id = ? AND status = 'CREATED'")
         .bind(user.id, t, lic.id),
+      env.DB.prepare("DELETE FROM user_entitlements WHERE user_id = ? AND product_id = ? AND status = 'REVOKED'").bind(user.id, lic.product_id),   // alte Sperre blockiert keinen neuen Kauf
       env.DB.prepare(`INSERT INTO user_entitlements (user_id, product_id, license_id, granted_at)
                       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM licenses WHERE id = ? AND status = 'REDEEMED' AND user_id = ?)`)
         .bind(user.id, lic.product_id, lic.id, t, lic.id, user.id),
@@ -512,7 +516,7 @@ async function redeem(request, env, user) {
   const check = await env.DB.prepare("SELECT status, user_id FROM licenses WHERE id = ?").bind(lic.id).first();
   if (!check || check.user_id !== user.id) return fail("already_redeemed", 409);       // jemand war schneller
   await audit(env, lic.id, "user:" + user.id, "REDEEM", { product: lic.product_id });
-  return reply(await statusFor(env, user));
+  return reply({ ...(await statusFor(env, user)), product: lic.product_id });
 }
 
 // ------------------------------------------------------------------ Admin
@@ -525,10 +529,10 @@ async function adminList(env) {
 async function adminCreate(request, env) {
   const body = (await readJson(request)) || {};
   const product = String(body.product || "kickbuilder");
-  if (!PRODUCTS[product]) return fail("unknown_product");
+  if (!Object.hasOwn(PRODUCTS, product)) return fail("unknown_product");
   const note = String(body.note || "").slice(0, 300);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const key = newKey();
+    const key = newKey(product);
     const canonical = normalizeKey(key);
     try {
       const r = await env.DB.prepare("INSERT INTO licenses (key_hash, key_hint, product_id, status, created_at, admin_note) VALUES (?, ?, ?, 'CREATED', ?, ?)")
@@ -596,6 +600,8 @@ async function adminUsers(env) {
             (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
             (SELECT MAX(at) FROM security_events e WHERE e.user_id = u.id) AS last_event,
             (SELECT COUNT(*) FROM user_entitlements x WHERE x.user_id = u.id AND x.status = 'ACTIVE') AS active,
+            (SELECT GROUP_CONCAT(x.product_id) FROM user_entitlements x JOIN licenses l ON l.id = x.license_id
+              WHERE x.user_id = u.id AND x.status = 'ACTIVE' AND l.status = 'REDEEMED') AS products,
             (SELECT COUNT(*) FROM licenses l WHERE l.user_id = u.id) AS licenses
        FROM users u ORDER BY u.id DESC LIMIT 1000`).all()).results;
 }
@@ -639,6 +645,7 @@ async function adminAssign(request, env, id) {
   try {
     await env.DB.batch([
       env.DB.prepare("UPDATE licenses SET status = 'REDEEMED', user_id = ?, redeemed_at = ? WHERE id = ? AND status = 'CREATED'").bind(user.id, t, id),
+      env.DB.prepare("DELETE FROM user_entitlements WHERE user_id = ? AND product_id = ? AND status = 'REVOKED'").bind(user.id, lic.product_id),   // alte Sperre blockiert keinen neuen Kauf
       env.DB.prepare(`INSERT INTO user_entitlements (user_id, product_id, license_id, granted_at)
                       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM licenses WHERE id = ? AND status = 'REDEEMED' AND user_id = ?)`)
         .bind(user.id, lic.product_id, id, t, id, user.id),
@@ -646,6 +653,30 @@ async function adminAssign(request, env, id) {
   } catch { return fail("already_owned", 409); }
   await audit(env, id, "admin", "ASSIGN", { username: user.username });
   return reply({ ok: true });
+}
+
+// Konto direkt freischalten: legt eine Lizenz an und ordnet sie sofort zu (der Schluessel wird nie gebraucht und nie gezeigt)
+async function adminGrant(request, env) {
+  const body = (await readJson(request)) || {};
+  const product = String(body.product || "");
+  if (!Object.hasOwn(PRODUCTS, product)) return fail("unknown_product");
+  const username = String(body.username || "").trim().toLowerCase();
+  const user = await env.DB.prepare("SELECT id, username FROM users WHERE username = ?").bind(username).first();
+  if (!user) return fail("user_not_found", 404);
+  if ((await productsOf(env, user.id)).includes(product)) return fail("already_owned", 409);
+  const t = now(), key = newKey(product), hash = await keyHash(normalizeKey(key));
+  const note = String(body.note || "Direkt freigeschaltet").slice(0, 300);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM user_entitlements WHERE user_id = ? AND product_id = ? AND status = 'REVOKED'").bind(user.id, product),
+      env.DB.prepare(`INSERT INTO licenses (key_hash, key_hint, product_id, status, user_id, created_at, redeemed_at, admin_note)
+                      VALUES (?, ?, ?, 'REDEEMED', ?, ?, ?, ?)`).bind(hash, key.slice(-4), product, user.id, t, t, note),
+      env.DB.prepare(`INSERT INTO user_entitlements (user_id, product_id, license_id, granted_at)
+                      SELECT ?, ?, id, ? FROM licenses WHERE key_hash = ?`).bind(user.id, product, t, hash),
+    ]);
+  } catch { return fail("already_owned", 409); }
+  await audit(env, null, "admin", "GRANT", { username: user.username, product });
+  return reply({ ok: true, username: user.username, product });
 }
 
 // ------------------------------------------------------------------ Verteiler
@@ -694,6 +725,7 @@ export async function handleLicense(request, env, path, isAdmin) {
     if (path === "/api/admin/supporters" && request.method === "GET") return reply({ ok: true, supporters: await adminSupporters(env) });
     if (path === "/api/admin/supporters/hide" && post) return adminHideSupporter(request, env);
     if (path === "/api/admin/users" && request.method === "GET") return reply({ ok: true, users: await adminUsers(env) });
+    if (path === "/api/admin/users/grant" && post) return adminGrant(request, env);
     if (path === "/api/admin/users/delete" && post) return adminDeleteUser(request, env);
     if (path === "/api/admin/users/reset" && post) return adminResetCode(request, env);
     if (path === "/api/admin/users/device" && post) return adminReleaseDevice(request, env);

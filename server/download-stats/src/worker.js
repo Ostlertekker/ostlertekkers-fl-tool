@@ -556,11 +556,14 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <details style="margin-top:12px"><summary class="note">Letzte Downloads (Discord-Links und Updates) – eigene von früher hier löschen</summary>
 <div style="margin:8px 0"><button onclick="delSel()">Ausgewählte löschen</button></div><table id="evtbl"></table></details></div>
 <div class="card" style="margin-top:12px"><h2>Problemberichte</h2><div id="reports" class="note">–</div></div>
-<div class="card" style="margin-top:12px"><h2>Lizenzen · Kick Builder</h2>
+<div class="card" style="margin-top:12px"><h2>Lizenzen</h2>
+<div class="note">Kick Builder und NovaStage haben getrennte Schlüssel. Ein NovaStage-Schlüssel (NS-…) gilt für NovaStage und den APC Mini MK2.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px">
+<select id="lprod" style="padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit"><option value="kickbuilder">Kick Builder (KB-…)</option><option value="novastage">NovaStage + APC Mini MK2 (NS-…)</option></select>
 <input id="lnote" placeholder="Notiz (z. B. Käufer, Bestellnummer)" maxlength="300" style="flex:1;min-width:220px;padding:10px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit">
 <button class="hot" onclick="createLic()">Neuen Schlüssel erstellen</button></div>
 <div id="lnew" class="note"></div>
+<label class="note" style="display:block;margin-top:12px">Anzeigen: <select id="lfilter" onchange="loadLic()" style="padding:6px;border-radius:8px;border:1px solid var(--line);background:#2c2c31;color:var(--txt);font:inherit"><option value="">Alle</option><option value="kickbuilder">Kick Builder</option><option value="novastage">NovaStage + APC</option></select></label>
 <table id="ltbl" style="margin-top:8px"></table>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px">
 <span class="note" style="flex-basis:100%">Passwort vergessen und Wiederherstellungscode verloren? Reset-Code für das Konto erstellen (48 Stunden gültig, einmalig) und dem Käufer schicken:</span>
@@ -578,7 +581,7 @@ th{color:var(--dim);font-weight:500;font-size:12px}code{background:#2c2c31;paddi
 <button onclick="releaseDevice()">Gerät freigeben</button></div><div id="dnew" class="note"></div>
 <table id="sectbl" style="margin-top:8px"></table></div>
 <div class="card" style="margin-top:12px"><h2>Konten</h2>
-<div class="note">Alle Konten mit letzter Aktivität. „Löschen“ entfernt das Konto komplett (Anmeldungen, Gerät, Codes, Ereignisse). Seine Lizenzen bleiben als gesperrte Einträge stehen und können danach entsperrt (wieder einlösbar) oder gelöscht werden.</div>
+<div class="note">Alle Konten mit letzter Aktivität. Mit „+ Kick Builder“ und „+ NovaStage“ schaltest du ein Konto direkt frei, ohne Schlüssel. „Löschen“ entfernt das Konto komplett (Anmeldungen, Gerät, Codes, Ereignisse). Seine Lizenzen bleiben als gesperrte Einträge stehen und können danach entsperrt (wieder einlösbar) oder gelöscht werden.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
 <label class="note"><input type="checkbox" id="uold" onchange="loadUsers()"> nur alte Konten (über 90 Tage inaktiv)</label></div>
 <table id="utbl" style="margin-top:8px"></table></div>
@@ -597,10 +600,11 @@ const escL=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 const pillL=st=>{const c={CREATED:'#8e8e93',REDEEMED:'#30d158',REVOKED:'#ff453a',EXPIRED:'#ff9f0a'}[st]||'#8e8e93';
  return '<span style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:99px;color:'+c+';background:'+c+'22">'+({CREATED:'Erstellt',REDEEMED:'Eingelöst',REVOKED:'Gesperrt',EXPIRED:'Abgelaufen'}[st]||escL(st))+'</span>'};
 const dL=t=>t?new Date(t*1000).toLocaleString('de-DE'):'–';
+const prodL={kickbuilder:'Kick Builder',novastage:'NovaStage + APC'};
 async function loadLic(){try{
- const r=await api('/api/admin/licenses');const L=r.licenses||[];
+ const r=await api('/api/admin/licenses');const f=document.getElementById('lfilter').value;const L=(r.licenses||[]).filter(l=>!f||l.product_id===f);
  let t='<tr><th>ID</th><th>Produkt</th><th>Status</th><th>Schlüssel</th><th>Konto</th><th>Erstellt</th><th>Eingelöst</th><th>Notiz</th><th></th></tr>';
- for(const l of L){t+='<tr><td>'+l.id+'</td><td>'+escL(l.product_id)+'</td><td style="text-align:left">'+pillL(l.status)+'</td><td>…'+escL(l.key_hint)+'</td><td>'+escL(l.username||'–')+'</td><td>'+dL(l.created_at)+'</td><td>'+dL(l.redeemed_at)+'</td><td>'+escL(l.admin_note)+'</td><td>'
+ for(const l of L){t+='<tr><td>'+l.id+'</td><td>'+escL(prodL[l.product_id]||l.product_id)+'</td><td style="text-align:left">'+pillL(l.status)+'</td><td>…'+escL(l.key_hint)+'</td><td>'+escL(l.username||'–')+'</td><td>'+dL(l.created_at)+'</td><td>'+dL(l.redeemed_at)+'</td><td>'+escL(l.admin_note)+'</td><td>'
   +(l.status==='CREATED'?'<button onclick="assignLic('+l.id+')">Zuordnen</button> ':'')
   +(l.status!=='REVOKED'?'<button onclick="revokeLic('+l.id+')">Sperren</button>':'<button class="hot" onclick="unrevokeLic('+l.id+')">Entsperren</button> ')
   +(l.status!=='REDEEMED'?'<button onclick="deleteLic('+l.id+')">Löschen</button>':'')+'</td></tr>'}
@@ -608,7 +612,7 @@ async function loadLic(){try{
  const a=await api('/api/admin/audit');document.getElementById('laudit').innerHTML=(a.entries||[]).map(e=>dL(e.timestamp)+' · Lizenz '+escL(e.license_id)+' · '+escL(e.action)+' · '+escL(e.admin_id)+' '+escL(e.metadata||'')).join('<br>')||'–';
 }catch(e){}}
 async function createLic(){const note=document.getElementById('lnote').value;
- const r=await api('/api/admin/licenses',{method:'POST',body:JSON.stringify({product:'kickbuilder',note})});
+ const r=await api('/api/admin/licenses',{method:'POST',body:JSON.stringify({product:document.getElementById('lprod').value,note})});
  document.getElementById('lnew').innerHTML=r.ok?'Neuer Schlüssel (wird nur JETZT angezeigt – kopieren und dem Käufer schicken):<br><code style="font-size:18px;user-select:all">'+escL(r.key)+'</code>':'Fehler: '+escL(r.error);
  document.getElementById('lnote').value='';loadLic()}
 const kindL={NEW_DEVICE_BLOCKED:'Anmeldung von neuem Gerät blockiert',DEVICE_CHANGED:'Gerät gewechselt',DEVICE_LIMIT_REACHED:'Gerätewechsel-Limit erreicht',
@@ -635,12 +639,17 @@ async function deleteLic(id){if(!confirm('Eintrag '+id+' endgültig löschen?'))
 async function loadSup(){try{const r=await api('/api/admin/supporters');const S=r.supporters||[];
  document.getElementById('stbl').innerHTML=S.length?'<tr><th>Name</th><th>Konto</th><th>Stand</th><th></th></tr>'+S.map(x=>'<tr><td>'+escL(x.name)+(x.hidden_by_admin?' <span class="note">(ausgeblendet)</span>':'')+'</td><td>'+escL(x.username)+'</td><td>'+dL(x.updated_at)+'</td><td><button data-u="'+escL(x.username)+'" data-h="'+(x.hidden_by_admin?'0':'1')+'" onclick="hideSup(this)">'+(x.hidden_by_admin?'Einblenden':'Ausblenden')+'</button></td></tr>').join(''):'<tr><td class="note">Noch niemand eingetragen.</td></tr>'}catch(e){}}
 async function hideSup(b){await api('/api/admin/supporters/hide',{method:'POST',body:JSON.stringify({username:b.dataset.u,hidden:b.dataset.h==='1'})});loadSup()}
+const ownU=u=>String(u.products||'').split(',').filter(Boolean);
+const licU=u=>ownU(u).map(p=>'<span style="color:#30d158">'+escL(prodL[p]||p)+'</span>').join(', ')||'–';
+const grantU=u=>[['kickbuilder','+ Kick Builder'],['novastage','+ NovaStage']].filter(p=>!ownU(u).includes(p[0])).map(p=>'<button data-u="'+escL(u.username)+'" data-p="'+p[0]+'" onclick="grantUser(this)">'+p[1]+'</button> ').join('');
+async function grantUser(b){if(!confirm(prodL[b.dataset.p]+' für „'+b.dataset.u+'“ freischalten?'))return;
+ const r=await api('/api/admin/users/grant',{method:'POST',body:JSON.stringify({username:b.dataset.u,product:b.dataset.p})});if(!r.ok)alert('Fehler: '+(r.error==='already_owned'?'Das Konto hat das schon':r.error));loadUsers();loadLic()}
 async function loadUsers(){try{const r=await api('/api/admin/users');let U=r.users||[];
  const old=document.getElementById('uold').checked,lim=Date.now()/1000-90*86400;
  const last=u=>Math.max(u.last_seen||0,u.last_event||0,u.created_at||0);
  if(old)U=U.filter(u=>last(u)<lim);
  let t='<tr><th>Konto</th><th>Erstellt</th><th>Zuletzt aktiv</th><th>Lizenzen</th><th></th></tr>';
- for(const u of U)t+='<tr><td>'+escL(u.username)+'</td><td>'+dL(u.created_at)+'</td><td>'+dL(last(u))+'</td><td>'+(u.active?'<span style="color:#30d158">aktiv</span>':'–')+' ('+u.licenses+')</td><td><button data-u="'+escL(u.username)+'" onclick="deleteUser(this.dataset.u)">Löschen</button></td></tr>';
+ for(const u of U)t+='<tr><td>'+escL(u.username)+'</td><td>'+dL(u.created_at)+'</td><td>'+dL(last(u))+'</td><td>'+licU(u)+'</td><td>'+grantU(u)+'<button data-u="'+escL(u.username)+'" onclick="deleteUser(this.dataset.u)">Löschen</button></td></tr>';
  document.getElementById('utbl').innerHTML=U.length?t:'<tr><td class="note">'+(old?'Keine alten Konten.':'Noch keine Konten.')+'</td></tr>'}catch(e){}}
 async function deleteUser(username){if(!confirm('Konto „'+username+'“ endgültig löschen? Das kann nicht rückgängig gemacht werden.'))return;
  const r=await api('/api/admin/users/delete',{method:'POST',body:JSON.stringify({username})});if(!r.ok)alert('Fehler: '+r.error);loadUsers();loadLic();loadSec()}

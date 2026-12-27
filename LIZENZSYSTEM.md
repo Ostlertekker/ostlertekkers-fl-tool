@@ -92,6 +92,16 @@ sehr häufige Netzwechsel einer Sitzung (nur Hinweis – eine IP-Änderung allei
 zurückgesetzt, Gerät vom Admin freigegeben. Gespeichert werden keine IP-Adressen, keine E-Mail-Adressen,
 keine Rechnernamen – nur anonyme Prüfsummen.
 
+## Zwei getrennte Lizenzen
+
+| Schlüssel | Schaltet frei |
+|---|---|
+| `KB-…` | Kick Builder |
+| `NS-…` | NovaStage und APC Mini MK2 |
+
+Beide laufen über dasselbe Konto. Im Dashboard beim Erstellen das Produkt wählen. Ohne Schlüssel geht es unter
+**Konten** mit „+ Kick Builder“ und „+ NovaStage“.
+
 ## Wiederherstellung (für Käufer)
 
 Neuer Rechner oder FL Tool neu installiert: FL Tool → **Kick Builder** → **Anmelden** (gleicher

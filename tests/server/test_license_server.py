@@ -37,8 +37,8 @@ def account(prefix="u", full=False):
 def login(name, pw):
     return call("POST", "/api/account/login", {"username": name, "password": pw}, ip=uuid.uuid4().hex)
 
-def new_key(note="test"):
-    st, r = call("POST", "/api/admin/licenses", {"product": "kickbuilder", "note": note}, admin=True)
+def new_key(note="test", product="kickbuilder"):
+    st, r = call("POST", "/api/admin/licenses", {"product": product, "note": note}, admin=True)
     assert st == 200 and r["ok"], r
     return r
 
@@ -349,6 +349,39 @@ class LicenseServer(unittest.TestCase):
         self.assertEqual(call("POST", "/api/admin/users/delete", {"username": "gibtesnicht99"}, admin=True)[0], 404)
 
     # ------------------------------------------------------------ Supporter-Liste (Opt-in)
+    def test_33_two_separate_products(self):
+        name, tok = account()
+        nova = new_key(product="novastage")["key"]
+        self.assertRegex(nova, r"^NS-[0-9A-Z]{5}(-[0-9A-Z]{5}){4}$")
+        st, r = call("POST", "/api/license/redeem", {"key": new_key()["key"]}, session=tok)
+        self.assertEqual((r["products"], r["product"]), (["kickbuilder"], "kickbuilder"), "Kick Builder schaltet NovaStage nicht frei")
+        st, r = call("POST", "/api/license/redeem", {"key": "KB" + nova[2:]}, session=tok)
+        self.assertEqual(r["error"], "invalid_key", "umbenannter Schluessel gilt nicht")
+        st, r = call("POST", "/api/license/redeem", {"key": nova.lower()}, session=tok)
+        self.assertEqual((sorted(r["products"]), r["product"]), (["kickbuilder", "novastage"], "novastage"))
+        self.assertEqual(sorted(verify(r["proof"])["p"]), ["kickbuilder", "novastage"])
+        _, other = account()
+        st, r = call("POST", "/api/license/redeem", {"key": new_key(product="novastage")["key"]}, session=other)
+        self.assertEqual(verify(r["proof"])["p"], ["novastage"])
+
+    def test_34_admin_grant(self):
+        name, tok = account()
+        self.assertEqual(call("POST", "/api/admin/users/grant", {"username": name, "product": "novastage"})[0], 401)
+        self.assertEqual(call("POST", "/api/admin/users/grant", {"username": name, "product": "constructor"}, admin=True)[1]["error"], "unknown_product")
+        self.assertEqual(call("POST", "/api/admin/users/grant", {"username": "gibtsnicht99", "product": "novastage"}, admin=True)[0], 404)
+        st, r = call("POST", "/api/admin/users/grant", {"username": name.upper(), "product": "novastage"}, admin=True)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[1]["products"], ["novastage"])
+        self.assertEqual(call("POST", "/api/admin/users/grant", {"username": name, "product": "novastage"}, admin=True)[1]["error"], "already_owned")
+        u = next(u for u in call("GET", "/api/admin/users", admin=True)[1]["users"] if u["username"] == name)
+        self.assertEqual(u["products"], "novastage")
+        lic = next(l for l in call("GET", "/api/admin/licenses", admin=True)[1]["licenses"] if l["username"] == name)
+        call("POST", "/api/admin/licenses/%d/revoke" % lic["id"], {}, admin=True)
+        self.assertEqual(call("GET", "/api/license/status", session=tok)[1]["products"], [])
+        # nach einer Sperre geht ein neuer Schluessel wieder
+        st, r = call("POST", "/api/license/redeem", {"key": new_key(product="novastage")["key"]}, session=tok)
+        self.assertEqual((st, r.get("products")), (200, ["novastage"]), r)
+
     def test_40_supporter_opt_in_only(self):
         name, tok = account("s")
         st, x = call("POST", "/api/account/supporter", {"name": "Tekkno", "visible": True}, session=tok)
