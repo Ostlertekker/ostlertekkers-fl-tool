@@ -20,6 +20,11 @@ namespace Platform
     // nachweislich ohne eigenen (weissen) Hintergrund zeichnen - erst dann duerfen sie sichtbar werden.
     bool makeOverlayWindow (juce::Component& overlay);
 
+    // Pinnadel: das Fenster liegt ueber anderen Programmen (Mac: auch ueber einem FL im Vollbild und auf jedem Schreibtisch).
+    // "Immer oben" selbst setzt JUCE, hier kommt nur dazu, was das System extra braucht. isOnTop fragt das System.
+    void setPinned (juce::Component& window, bool on);
+    bool isOnTop (juce::Component& window);
+
     // Fenster "child" haengt am Fenster "parent": bewegt sich mit, liegt immer direkt darueber und verschwindet
     // mit ihm hinter anderen Programmen (Mac: Kind-Fenster, Windows: Besitzer-Fenster). Mehrfach aufrufbar.
     void attachChildWindow (juce::Component& child, juce::Component& parent);

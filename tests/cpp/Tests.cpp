@@ -2409,6 +2409,8 @@ struct BootNameTests : juce::UnitTest
             expectWithinAbsoluteError (ScaledHost::scaleFor (1920, 780), 1.0f, 0.001f);          // Hoehe begrenzt
             expectWithinAbsoluteError (ScaledHost::scaleFor (6000, 4000), ScaledHost::maxScale, 0.001f);
             expectWithinAbsoluteError (ScaledHost::scaleFor (600, 400), ScaledHost::minScale, 0.001f);
+            expectWithinAbsoluteError (ScaledHost::scaleFor (590, 390, ScaledHost::pinnedMinScale), 0.5f, 0.001f, "angepinnt darf es kleiner werden");
+            expect (ScaledHost::minimumFor ({ 0, 0, 1440, 900 }, {}, true) == juce::Point<int> (480, 320));
             // jede Bildschirmgroesse: Fenster passt immer ganz drauf (Rahmen/Titelleiste mitgerechnet)
             juce::BorderSize<int> frame (28, 0, 0, 0);
             auto laptop = juce::Rectangle<int> (0, 25, 1366, 743);                       // kleiner Laptop mit Menueleiste

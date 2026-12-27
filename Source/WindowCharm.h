@@ -271,7 +271,7 @@ namespace Charm
 
         void paint (juce::Graphics& g) override
         {
-            draw (g, { (float) W * 0.5f, (float) pivotY + 1.0f }, phys.theta, phys.phi, scale, pendant.isValid() ? &pendant : nullptr);
+            draw (g, { (float) W * 0.5f, (float) pivotY + 1.0f }, phys.theta, phys.phi, scale * shrink, pendant.isValid() ? &pendant : nullptr);
         }
 
         // Aufhaengepunkt im Fenster (oberer Rand innen), in Fenster-Koordinaten
@@ -307,6 +307,10 @@ namespace Charm
             }
             refreshImage();
             auto local = anchorFor (owner.getLocalBounds(), side);
+            // angepinntes Mini-Fenster: Anhaenger entsprechend kleiner und naeher am Rand
+            const float f = juce::jlimit (0.4f, 1.0f, (float) owner.getWidth() / 885.0f);
+            if (std::abs (f - shrink) > 0.001f) { shrink = f; repaint(); }
+            local.x += juce::roundToInt ((1.0f - f) * (float) (side == 1 ? -inset : inset));
             // Bewegung des Fensters auf dem Bildschirm treibt das Pendel an
             auto screenAnchor = owner.getScreenPosition() + local;
             auto a = tracker.update (screenAnchor.toFloat(), dt);
@@ -341,6 +345,6 @@ namespace Charm
         CharmImage::Pendant pendant;
         juce::File loadedFile; juce::int64 loadedStamp = -1;
         Tracker tracker;
-        float drawnTheta = 1.0f, drawnPhi = 1.0f;
+        float drawnTheta = 1.0f, drawnPhi = 1.0f, shrink = 1.0f;
     };
 }

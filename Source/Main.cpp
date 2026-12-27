@@ -73,6 +73,22 @@ public:
                 quit(); return;
             }
         }
+        // Pruefmodus: Pinnadel an und wieder aus, das System selbst nach der Fensterebene fragen
+        {
+            auto args = juce::StringArray::fromTokens (commandLine, true);
+            if (int i = args.indexOf ("--pin-test"); i >= 0 && i + 1 < args.size())
+            {
+                auto out = juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted());
+                juce::Timer::callAfterDelay (1500, [this, out]
+                {
+                    if (window == nullptr) return;
+                    window->setPinned (true); const bool on = Platform::isOnTop (*window);
+                    window->setPinned (false); const bool off = Platform::isOnTop (*window);
+                    out.replaceWithText (on && ! off ? "PIN OK\n" : "PIN FEHLER an=" + juce::String ((int) on) + " aus=" + juce::String ((int) off) + "\n");
+                    quit();
+                });
+            }
+        }
         // Pruefmodus: alle Seiten als Bilder speichern und beenden (fuer die automatische Kontrolle)
         {
             auto args = juce::StringArray::fromTokens (commandLine, true);
@@ -153,25 +169,44 @@ private:
             if (d == nullptr) return;
             juce::BorderSize<int> frame;
             if (auto* p = getPeer()) if (auto f = p->getFrameSizeIfPresent()) frame = *f;
-            auto mins = ScaledHost::minimumFor (d->userArea, frame);
+            auto mins = ScaledHost::minimumFor (d->userArea, frame, pinned);
             if (mins != lastMin) { lastMin = mins; setResizeLimits (mins.x, mins.y, 8000, 5000); }
-            auto nb = ScaledHost::fitInto (getBounds(), d->userArea, frame);
+            auto nb = ScaledHost::fitInto (getBounds().withSize (juce::jmax (getWidth(), mins.x), juce::jmax (getHeight(), mins.y)), d->userArea, frame);
             if (nb != getBounds()) setBounds (nb);
         }
         void timerCallback() override { fitToScreen(); }
+        // Pinnadel: Fenster bleibt ueber FL und darf klein werden. Vollbild und Anpinnen schliessen sich aus
+        void setPinned (bool on)
+        {
+            if (on == pinned) return;
+            if (on && isFullScreen())
+            {
+                setFullScreen (false);
+                juce::Timer::callAfterDelay (1200, [safe = juce::Component::SafePointer<MainWindow> (this)] { if (safe != nullptr && ! safe->isFullScreen() && safe->wantsPin && safe->wantsPin()) safe->setPinned (true); });
+                return;
+            }
+            pinned = on;
+            setAlwaysOnTop (on);
+            Platform::setPinned (*this, on);
+            host.setPinned (on);
+            fitToScreen();
+        }
+        std::function<bool()> wantsPin;
+        std::function<void()> onFullscreenKey;
         std::function<void()> onClose;
         void closeButtonPressed() override { if (onClose) onClose(); else juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
         // Vollbild-Kuerzel auch, wenn gerade nichts im Fenster den Fokus hat
         bool keyPressed (const juce::KeyPress& k) override
         {
             bool macCombo = k.getKeyCode() == 'F' && k.getModifiers().isCommandDown() && k.getModifiers().isCtrlDown();
-            if (k.getKeyCode() == juce::KeyPress::F11Key || macCombo) { setFullScreen (! isFullScreen()); return true; }
+            if (k.getKeyCode() == juce::KeyPress::F11Key || macCombo) { if (onFullscreenKey) onFullscreenKey(); return true; }
             return DocumentWindow::keyPressed (k);
         }
     private:
         std::unique_ptr<juce::Component> main;              // MainComponent, gehoert dem Fenster
         ScaledHost host;
         juce::Point<int> lastMin;
+        bool pinned = false;
     };
 
     // Fenster zu, Symbol in der Menueleiste / im Infobereich. Zurueck ueber das Symbol oder durch normales Oeffnen.
@@ -207,6 +242,10 @@ private:
                                      [this] { previewOverlay(); });
         content->onBringBack = [this] { bringBack(); };
         window = std::make_unique<MainWindow> (content, show);
+        window->onFullscreenKey = [this] { if (content != nullptr) content->toggleFullscreen(); };
+        window->wantsPin = [this] { return content != nullptr && content->wantsPin(); };
+        content->onPin = [this] (bool on) { if (window != nullptr) window->setPinned (on); };
+        content->applyPin();
         window->onClose = [this]
         {
             if (content != nullptr && content->wantsBackground() && Background::enabled()) goToBackground();

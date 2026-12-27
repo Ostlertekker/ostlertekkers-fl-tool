@@ -861,6 +861,9 @@ public:
         start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
         addAndMakeVisible (discord);
         addAndMakeVisible (fullscreen);
+        fullscreen.onClick = [this] { toggleFullscreen(); };
+        addAndMakeVisible (pinBtn);
+        pinBtn.onClick = [this] { setPinned (! settings.pinned); };
         addChildComponent (menuBtn);
         menuBtn.onClick = [this] { sidebarCollapsed = false; resized(); repaint(); };
         addAndMakeVisible (glitchLogo);
@@ -964,7 +967,24 @@ public:
         currentPage = index;
         // Kick Builder (freigeschaltet): linke Leiste weg, Fenster bleibt so gross wie es ist – zurueck ueber den Menue-Knopf
         sidebarCollapsed = (index == kickPage && licenses.unlocked ("kickbuilder")) || (index == novaPage && nova.fullPage());
+        applyPin();
         resized(); repaint();
+    }
+
+    // Pinnadel oben in der Ecke: Fenster bleibt ueber FL
+    std::function<void (bool)> onPin;
+    bool wantsPin() const { return settings.pinned && currentPage != kickPage; }
+    void applyPin()
+    {
+        pinBtn.setToggleState (settings.pinned, juce::dontSendNotification);
+        pinBtn.setTooltip (settings.pinned ? Lang::tr ("Fenster ist angepinnt: Klick löst es") : Lang::tr ("Fenster über FL halten"));
+        if (onPin) onPin (wantsPin());
+    }
+    void setPinned (bool on) { settings.pinned = on; settings.save(); applyPin(); }
+    void toggleFullscreen()
+    {
+        if (settings.pinned && ! FullscreenButton::isOn (*this)) setPinned (false);          // Vollbild geht nur ohne Pinnadel
+        FullscreenButton::toggle (*this);
     }
     // linke Leiste ausgeblendet? (Kick Builder)
     bool sidebarHidden() const { return sidebarCollapsed && (currentPage == kickPage || currentPage == novaPage); }
@@ -1011,6 +1031,7 @@ public:
         for (auto* b : nav) b->setVisible (! hidden);
         for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen }) c->setVisible (! hidden);
         menuBtn.setVisible (hidden);
+        pinBtn.setVisible (currentPage != kickPage || ! hidden);          // Kick Builder oeffnet eigene Fenster (Synths), die sonst dahinter laegen
         auto* browser = kickHost.sideBrowser();
         if (browser != nullptr && browser->getParentComponent() != this) addChildComponent (browser);
         if (browser != nullptr) browser->setVisible (hidden && currentPage == kickPage);
@@ -1027,6 +1048,7 @@ public:
             }
             menuBtn.setBounds (6, 6, railWidth - 12, railWidth - 12);
             menuBtn.toFront (false);
+            pinBtn.setBounds (6, railWidth + 2, railWidth - 12, railWidth - 12); pinBtn.toFront (false);
             for (auto* p : pages) p->setBounds (r);
             return;
         }
@@ -1041,6 +1063,7 @@ public:
         for (auto* p : pages) p->setBounds (r);
         auto sideAll = getLocalBounds().removeFromLeft (sidebarWidth);
         glitchLogo.setBounds (sideAll.reduced (22, 0).withHeight (60).withY (24));
+        pinBtn.setBounds (sideAll.getRight() - 32, 4, 26, 26); pinBtn.toFront (false);
         fullscreen.setBounds (sideAll.getRight() - 46, getHeight() - 40, 28, 28);
         discord.setBounds (sideAll.removeFromBottom (92).removeFromTop (44).reduced (14, 4));
     }
@@ -1051,7 +1074,7 @@ public:
         bool macCombo = k.getKeyCode() == 'F' && k.getModifiers().isCommandDown() && k.getModifiers().isCtrlDown();
         if (k.getKeyCode() == juce::KeyPress::F11Key || macCombo)
         {
-            FullscreenButton::toggle (*this);
+            toggleFullscreen();
             return true;
         }
         return false;
@@ -1133,6 +1156,25 @@ private:
         }
     };
     FullscreenButton fullscreen;
+    // Pinnadel: schraeg und grau = lose, gerade und farbig = Fenster bleibt ueber FL
+    struct PinButton : juce::Button
+    {
+        PinButton() : juce::Button ("Pinnadel") { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const bool on = getToggleState(); auto r = getLocalBounds().toFloat().reduced (1.0f);
+            if (on || over || down) { g.setColour (on ? Theme::red.withAlpha (down ? 1.0f : 0.9f) : juce::Colours::white.withAlpha (down ? 0.2f : 0.1f)); g.fillRoundedRectangle (r, 7.0f); }
+            juce::Path p;                                                    // 20 x 20: Kopf, Hals, Teller, Nadel
+            p.addRoundedRectangle (5.5f, 1.0f, 9.0f, 2.6f, 1.2f);
+            p.addQuadrilateral (7.2f, 3.4f, 12.8f, 3.4f, 13.4f, 9.4f, 6.6f, 9.4f);
+            p.addRoundedRectangle (3.8f, 9.2f, 12.4f, 2.6f, 1.2f);
+            p.addTriangle (9.1f, 11.6f, 10.9f, 11.6f, 10.0f, 19.0f);
+            const float s = r.getHeight() * 0.68f / 20.0f;
+            g.setColour (on ? juce::Colours::white : Theme::chrome.withAlpha (over ? 0.95f : 0.65f));
+            g.fillPath (p, juce::AffineTransform::translation (-10.0f, -10.0f).rotated (on ? 0.0f : 0.7f).scaled (s).translated (r.getCentre()));
+        }
+    };
+    PinButton pinBtn;
     GlitchLogo glitchLogo;
 
 

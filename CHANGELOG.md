@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.82 – Pinnadel
+
+- **Pinnadel** oben in der linken Ecke, auch in NovaStage: Klick hält das Fenster über FL Studio, noch ein Klick löst es.
+- Angepinnt lässt sich das Fenster viel kleiner ziehen, damit es neben FL passt. Die Einstellung bleibt nach einem Neustart.
+- Im Kick Builder ruht die Pinnadel, damit seine Synth-Fenster nicht dahinter verschwinden.
+- „Detect“ in NovaStage ist wieder entfernt.
+
 ## 2.0.81 – NovaStage: Detect
 
 - **Detect** im Fenster „Einrichten“: prüft live Skript, MIDI-Port, FL Studio und Verbindung und sagt bei jedem Punkt, was noch zu tun ist.

@@ -97,6 +97,22 @@ bool Platform::makeOverlayWindow (juce::Component& overlay)
     return makeWebViewsTransparent ([window contentView]);
 }
 
+void Platform::setPinned (juce::Component& w, bool on)
+{
+    NSView* view = (NSView*) w.getWindowHandle();
+    NSWindow* window = view != nil ? [view window] : nil;
+    if (window == nil) return;
+    [window setLevel: on ? NSFloatingWindowLevel : NSNormalWindowLevel];
+    [window setHidesOnDeactivate: NO];
+    [window setCollectionBehavior: on ? (NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary)
+                                      : NSWindowCollectionBehaviorFullScreenPrimary];
+}
+bool Platform::isOnTop (juce::Component& w)
+{
+    NSView* view = (NSView*) w.getWindowHandle();
+    return view != nil && [view window] != nil && [[view window] level] >= NSFloatingWindowLevel;
+}
+
 void Platform::attachChildWindow (juce::Component& child, juce::Component& parent)
 {
     // Kind-Fenster: macOS bewegt es beim Ziehen ohne Verzoegerung mit und haelt es direkt ueber dem Hauptfenster

@@ -87,6 +87,13 @@ bool Platform::makeOverlayWindow (juce::Component&)
     return true;
 }
 
+void Platform::setPinned (juce::Component&, bool) {}
+bool Platform::isOnTop (juce::Component& w)
+{
+    auto h = (HWND) w.getWindowHandle();
+    return h != nullptr && (GetWindowLongPtr (h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+}
+
 void Platform::attachChildWindow (juce::Component& child, juce::Component& parent)
 {
     // Besitzer-Fenster: liegt immer ueber dem Hauptfenster, wird mit ihm verdeckt und minimiert
