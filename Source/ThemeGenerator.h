@@ -66,9 +66,16 @@ namespace ThemeGen
         {
             names = FLTheme::presetNames();
             thumbs.resize ((size_t) names.size());
+            showGroup (0);
             setSize (600, 300);
             startTimerHz (30);
         }
+
+        // Das Theme-Pack in drei Gruppen, damit nie alle Karten auf einmal da sind
+        static juce::StringArray groupNames() { return { "Schlicht", "Animiert", "Holo" }; }
+        int groupOf (int i) const { return i < 6 ? 0 : names[i].startsWith (juce::String::fromUTF8 ("◆")) ? 2 : 1; }
+        void showGroup (int g) { shown.clear(); for (int i = 0; i < names.size(); ++i) if (groupOf (i) == g) shown.push_back (i); setHover (-1); repaint(); }
+        const std::vector<int>& visible() const { return shown; }
 
         std::function<void()> onWidthChanged;
         int lastWidth = -1;
@@ -77,7 +84,7 @@ namespace ThemeGen
         int columnsFor (int w) const { return juce::jmax (1, (w + gap) / (cardW + gap)); }
         int heightFor (int w) const
         {
-            int rows = (names.size() + columnsFor (w) - 1) / columnsFor (w);
+            int rows = ((int) shown.size() + columnsFor (w) - 1) / columnsFor (w);
             return rows * (cardH + gap);
         }
 
@@ -89,15 +96,16 @@ namespace ThemeGen
 
         juce::Rectangle<int> cardRect (int i) const
         {
-            int cols = columnsFor (getWidth());
-            int totalW = cols * cardW + (cols - 1) * gap;
-            int x0 = juce::jmax (0, (getWidth() - totalW) / 2);
-            return { x0 + (i % cols) * (cardW + gap), (i / cols) * (cardH + gap), cardW, cardH };
+            auto it = std::find (shown.begin(), shown.end(), i);
+            if (it == shown.end()) return {};
+            const int k = (int) (it - shown.begin()), cols = columnsFor (getWidth());
+            const int w = juce::jmax (cardW, (getWidth() - (cols - 1) * gap) / cols);      // Karten fuellen die Breite
+            return { (k % cols) * (w + gap), (k / cols) * (cardH + gap), w, cardH };
         }
 
         void paint (juce::Graphics& g) override
         {
-            for (int i = 0; i < names.size(); ++i)
+            for (int i : shown)
             {
                 auto r = cardRect (i).toFloat();
                 auto img = r.withTrimmedBottom (26).reduced (1);
@@ -116,17 +124,10 @@ namespace ThemeGen
                     {
                         g.setColour (juce::Colour (0xff2c2c2e)); g.fillRect (img);
                     }
-                    if (i >= 6)
-                    {
-                        auto badge = juce::Rectangle<float> (img.getRight() - 52, img.getY() + 6, 46, 16);
-                        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (badge, 8.0f);
-                        g.setColour (juce::Colours::white.withAlpha (0.9f)); g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-                        g.drawText (de ("ANIMIERT"), badge, juce::Justification::centred);
-                    }
                 }
                 g.setColour (i == selected ? Theme::chrome : Theme::chrome.withAlpha (0.82f));
                 g.setFont (juce::FontOptions (12.0f, i == selected ? juce::Font::bold : juce::Font::plain));
-                auto label = names[i].replace (juce::String::fromUTF8 ("★ "), "");
+                auto label = names[i].replace (juce::String::fromUTF8 ("★ "), "").replace (juce::String::fromUTF8 ("◆ "), "");
                 g.drawFittedText (label, r.removeFromBottom (26).reduced (10, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
                 auto outline = cardRect (i).toFloat();
                 if (i == selected) { g.setColour (juce::Colour (0xff0a84ff)); g.drawRoundedRectangle (outline.reduced (1), 12.0f, 2.5f); }
@@ -134,7 +135,7 @@ namespace ThemeGen
             }
         }
 
-        int indexAt (juce::Point<int> p) const { for (int i = 0; i < names.size(); ++i) if (cardRect (i).contains (p)) return i; return -1; }
+        int indexAt (juce::Point<int> p) const { for (int i : shown) if (cardRect (i).contains (p)) return i; return -1; }
         void mouseMove (const juce::MouseEvent& e) override { setHover (indexAt (e.getPosition())); }
         void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
         void mouseUp (const juce::MouseEvent& e) override
@@ -174,7 +175,7 @@ namespace ThemeGen
         void timerCallback() override
         {
             // Vorschaubilder nach und nach rechnen, damit die Seite sofort da ist
-            for (int i = 0; i < names.size(); ++i)
+            for (int i : shown)
                 if (! thumbs[(size_t) i].isValid()) { renderThumb (i); repaint (cardRect (i)); break; }
 
             // Live-Animation der Karte unter der Maus (nur bei animierten Themes)
@@ -197,6 +198,7 @@ namespace ThemeGen
 
         std::function<void (int)> onPick;
         juce::StringArray names;
+        std::vector<int> shown;
         std::vector<juce::Image> thumbs;
         juce::Image live;
         FLTheme hoverTheme;

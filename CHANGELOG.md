@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.84 – FL-Design aufgeräumt
+
+- FL-Design ist jetzt in fünf Reiter geteilt: Themes, Farben, Hintergrund, FL-Start und Mehr. Nichts ist weggefallen.
+- Theme-Pack in drei Gruppen: Schlicht, Animiert, Holo. Dein aktuelles Theme ist beim Öffnen schon markiert.
+- Rechts steht nur noch eine Vorschau, dazu der Knopf „In FL übernehmen“. Beim Reiter „FL-Start“ zeigt sie dein Bootlogo.
+- Holo Color Pack ist zugeklappt, bis du es brauchst. Die eigene Kombination ist jetzt auch im schmalen Fenster zu sehen.
+- Der Becher ist im FL-Design ausgeblendet, weil er vor der Vorschau hing.
+- Feineinstellung (Regler, Farben, Meter, Wellenform, Raster, Optionen) zeigt einen Bereich zur Zeit.
+
 ## 2.0.83 – Neue Oberfläche und Fehlerbehebungen
 
 **Oberfläche**

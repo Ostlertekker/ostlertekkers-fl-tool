@@ -10,6 +10,7 @@
 #include "ThemeGenerator.h"
 #include "HoloColorPack.h"
 #include "StartSound.h"
+#include "NanoWidgets.h"
 
 // Farbfeld: Klick oeffnet einen Farbwaehler
 class ColourField : public juce::Component, private juce::ChangeListener
@@ -121,6 +122,11 @@ public:
         layout();
     }
 
+    // Es ist immer nur ein Bereich zu sehen (Reihenfolge wie die Ueberschriften oben)
+    static juce::StringArray groupNames() { return { "Regler", "Farben", "Meter", "Wellenform", "Raster", "Optionen" }; }
+    void showGroup (int g) { group = juce::jlimit (0, headingTexts.size() - 1, g); layout(); repaint(); }
+    int numGroups() const { return headingTexts.size(); }
+
     void refresh()
     {
         for (auto& r : refreshers) r();
@@ -137,9 +143,9 @@ public:
     void resized() override { layout(); }
 
 private:
-    struct Item { juce::Component* comp; int height; bool halfWidth; };
+    struct Item { juce::Component* comp; int height; bool halfWidth; int group; };
 
-    void addHeading (const juce::String& t) { items.push_back ({ nullptr, 30, false }); headingTexts.add (t); }
+    void addHeading (const juce::String& t) { items.push_back ({ nullptr, 30, false, headingTexts.size() }); headingTexts.add (t); }
 
     // Meldet bei Hover / Klick / Ziehen, was bearbeitet wird
     struct FocusRelay : juce::MouseListener
@@ -210,20 +216,22 @@ private:
     void add (juce::Component* c, int h, bool half)
     {
         addAndMakeVisible (c);
-        items.push_back ({ c, h, half });
+        items.push_back ({ c, h, half, headingTexts.size() - 1 });
     }
 
     void layout()
     {
         headings.clear();
         int w = juce::jmax (300, getWidth() - 12);
-        int y = 4, col = 0, headingIndex = 0;
+        int y = 0, col = 0;
         for (auto& it : items)
         {
+            if (it.comp != nullptr) it.comp->setVisible (it.group == group);
+            if (it.group != group) continue;
             if (it.comp == nullptr)
             {
                 if (col == 1) { y += 28; col = 0; }
-                headings.push_back ({ headingTexts[headingIndex++], { 0, y, w, it.height - 6 } });
+                headings.push_back ({ headingTexts[it.group], { 0, y, w, it.height - 6 } });
                 y += it.height;
                 continue;
             }
@@ -272,6 +280,7 @@ private:
     juce::OwnedArray<juce::Component> owned;
     std::vector<Item> items;
     juce::StringArray headingTexts;
+    int group = 0;
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> headings;
     std::vector<std::function<void()>> refreshers;
 };
@@ -334,23 +343,32 @@ class ThemePage : public Ui::Page, private juce::Timer
 {
 public:
     explicit ThemePage (AppSettings& s)
-        : Ui::Page ("FL-Design", de ("Theme-Generator: Theme-Pack, Farben, animierter Hintergrund, Bootlogo und Bootsound für FL Studio.")),
+        : Ui::Page ("FL-Design", de ("Theme wählen, anpassen, in FL übernehmen.")),
           settings (s), preview (s.theme),
           controls (s.theme, [this] { changed(); }, [this] (const ThemeFocus& f) { preview.setFocus (f); })
     {
         auto& t = settings.theme;
         using F = ThemeFocus;
 
-        // --- 1. Theme-Pack
-        auto& tpl = form.section ("Theme-Pack", de ("Anklicken = übernehmen. Mit der Maus drüberfahren = animierte Vorschau."));
+        tabs.onChange = [this] (int i) { showTab (i); };
+        addAndMakeVisible (tabs);
+
+        // --- Themes
+        auto& tpl = section (tabThemes, "Theme-Pack", de ("Anklicken = übernehmen. Mit der Maus drüberfahren = animierte Vorschau."));
+        tpl.plain = true;
+        tpl.addCustom (&packBar, 32 + 12);
+        packBar.onResize = [this] { packTabs.setBounds (packBar.getLocalBounds().removeFromTop (32)); };
+        packBar.addAndMakeVisible (packTabs);
+        packTabs.onChange = [this] (int g) { gallery.showGroup (g); updateAdvancedHeight(); viewport.setViewPosition (0, 0); };
         tpl.addCustom (&gallery, 300);
         galleryRow = dynamic_cast<Ui::Row*> (gallery.getParentComponent());
-        tpl.add ("Zufalls-Theme", de ("Würfelt ein komplett neues Theme: harmonische Farben, Effekt, Bootlogo."), &randomBtn, 160);
-        tpl.add ("Name", de ("So heißt das Theme in FL."), &nameEdit, 240);
-        tpl.add ("Vorhandenes Theme", de ("Eine .flstheme-Datei öffnen und weiter bearbeiten."), &loadBtn, 140);
+        auto& own = section (tabThemes, "Dein Theme");
+        own.add ("Name", de ("So heißt das Theme in FL."), &nameEdit, 240);
+        own.add ("Zufalls-Theme", de ("Würfelt ein komplett neues Theme: harmonische Farben, Effekt, Bootlogo."), &randomBtn, 140);
+        own.add ("Vorhandenes Theme", de ("Eine .flstheme-Datei öffnen und weiter bearbeiten."), &loadBtn, 140);
 
-        // --- 2. Farben (einfach)
-        auto& col = form.section ("Farben");
+        // --- Farben
+        auto& col = section (tabColours, "Farben");
         accent = std::make_unique<SwatchButton> ([&t] { return t.selected; },
                                                  [this, &t] (juce::Colour c) { t.selected = t.mute = t.stepEven = c; changed(); });
         second = std::make_unique<SwatchButton> ([&t] { return t.highlight; },
@@ -366,20 +384,22 @@ public:
         col.add ("Helligkeit", {}, &lightness, 260);
         col.add ("Kontrast", {}, &contrast, 260);
 
-        // --- Holo Color Pack
-        auto& holoSec = form.section ("Holo Color Pack", de ("Holographic-Liquid-Farben: suchen, kopieren, zuweisen, kombinieren, exportieren"));
+        // --- Holo Color Pack (zugeklappt, bis man es braucht)
+        auto& holoSec = section (tabColours, "Holo Color Pack");
+        holoSec.add ("Fertige Farben", juce::String ((int) Holo::library().size()) + de (" Farben zum Suchen, Kombinieren und Zuweisen."), &holoBtn, 140);
+        holoBtn.onClick = [this] { showHolo (! holoRow->isVisible()); };
         holoSec.addCustom (&holo, 600);
         holoRow = dynamic_cast<Ui::Row*> (holo.getParentComponent());
         holo.onHeightChanged = [this] { if (holoRow != nullptr) updateAdvancedHeight(); };
         gallery.onWidthChanged = holo.onWidthChanged = [this]
         {
             if (holoRow == nullptr || inHeightUpdate) return;
-            bool off = galleryRow->height != gallery.heightFor (gallery.getWidth()) + 20 || holoRow->height != holo.heightFor (holo.getWidth()) + 20;
+            bool off = galleryRow->height != gallery.heightFor (gallery.getWidth()) || holoRow->height != holo.heightFor (holo.getWidth()) + 20;
             if (off) { inHeightUpdate = true; updateAdvancedHeight(); inHeightUpdate = false; }
         };
 
-        // --- 3. Animierter Hintergrund
-        auto& bg = form.section ("Hintergrund in FL", de ("12 animierte Effekte, die es nur im FL Tool gibt"));
+        // --- Hintergrund
+        auto& bg = section (tabBackground, "Hintergrund in FL", de ("12 animierte Effekte, die es nur im FL Tool gibt"));
         bgBox.addItemList ({ "Logo auf dunklem Grund", "Logo auf Schwarz", "Logo leuchtend", "Eigenes Bild",
                              "Nur Farbe", "Video oder GIF", "Link" }, 1);
         bgBox.addSeparator();
@@ -392,8 +412,8 @@ public:
         bgLinkRow = bg.add ("Link", Media::supportedLinksText(), &bgLink, 0);
         bgNoteRow = bg.add ("Hinweis", {}, nullptr, 0);
 
-        // --- 4. FL-Bootlogo
-        auto& spl = form.section ("FL-Bootlogo", de ("Animiertes Startlogo direkt in FL Studio"));
+        // --- FL-Start: Bootlogo
+        auto& spl = section (tabBoot, "FL-Bootlogo", de ("Animiertes Startlogo direkt in FL Studio"));
         spl.add ("Eigenes FL-Bootlogo", de ("Ersetzt das FL-Studio-Logo beim Start. Der Startbildschirm vom FL Tool wird dann übersprungen, damit du dein Bootlogo siehst."), &splashOn, 44);
         bootSrcRow = spl.add ("Motiv", {}, &bootSrc, 240);
         bootTextRow = spl.add ("Text", de ("Wird in Chrom-Schrift gesetzt. Leer = Name des Themes."), &bootText, 240);
@@ -402,8 +422,8 @@ public:
         bootBackRow = spl.add ("Effekt dahinter", de ("Der animierte Hintergrund-Effekt läuft hinter dem Logo mit."), &bootBack, 44);
         splashNote = spl.add ("Hinweis", de ("Nach „In FL übernehmen“ in FL einmal dieses Theme wählen (Options → Theme). Beim nächsten FL-Start erscheint dein Bootlogo."), nullptr, 0);
 
-        // --- 5. Bootsound
-        auto& snd = form.section ("Bootsound", de ("Läuft beim Start von FL – auch wenn der Startbildschirm übersprungen wird"));
+        // --- FL-Start: Bootsound
+        auto& snd = section (tabBoot, "Bootsound", de ("Läuft beim Start von FL – auch wenn der Startbildschirm übersprungen wird"));
         soundBox.addItemList (StartSound::builtInNames(), 1);
         soundBox.addItem ("Eigene Datei", AppSettings::soundChoiceFile + 1);
         soundBox.addItem ("Aus", AppSettings::soundChoiceOff + 1);
@@ -411,13 +431,12 @@ public:
         soundFileRow = snd.add ("Datei", "WAV, AIFF, FLAC, OGG oder MP3", &soundFile, 300);
         soundPlayRow = snd.add (de ("Probehören"), {}, &soundPlay, 140);
 
-        // --- Erweitert
-        auto& adv = form.section ("Erweitert");
-        adv.add ("Alle Einstellungen zeigen", "Meter, Wellenformen, Raster, einzelne Farben, Light Mode.", &showAll, 44);
+        // --- Mehr: alle Einzelheiten, ein Bereich zur Zeit
+        auto& adv = section (tabMore, "Feineinstellung", de ("Alles, was der Theme-Editor von FL kann."));
+        adv.addCustom (&groupTabs, 32 + 20);
+        groupTabs.onChange = [this] (int g) { controls.showGroup (g); updateAdvancedHeight(); };
         advancedRow = dynamic_cast<Ui::Row*> (adv.addCustom (&controls, 400)->getParentComponent());
-
-        // --- Projektvorlagen
-        auto& prj = form.section ("Projektvorlagen");
+        auto& prj = section (tabMore, "Projektvorlagen");
         prj.add ("Projekt als Vorlage", de ("Ein .flp-Projekt hinzufügen. In FL unter File → New from template."), &templateBtn, 140);
 
         // --- rechte Spalte
@@ -495,7 +514,6 @@ public:
             tester.play();
         };
 
-        showAll.onClick = [this] { refreshAll(); };
         splashOn.onClick = [this]
         {
             settings.theme.flSplashOn = splashOn.getToggleState();
@@ -507,16 +525,44 @@ public:
         templateBtn.setButtonText (de ("Hinzufügen …"));
         templateBtn.onClick = [this] { installTemplate(); };
 
+        // Gewaehltes Theme gleich im richtigen Bereich zeigen
+        int current = -1;
+        for (int i = 0; i < gallery.count() && current < 0; ++i) if (FLTheme::preset (i).name == t.name) current = i;
+        gallery.setSelected (current);
+        packTabs.setSelected (current < 0 ? 0 : gallery.groupOf (current), false);
+        gallery.showGroup (packTabs.getSelected());
+        showHolo (false);
+        showTab (tabThemes);
+    }
+
+    enum Tab { tabThemes, tabColours, tabBackground, tabBoot, tabMore };
+
+    void showTab (int i)
+    {
+        tabs.setSelected (i, false);
+        for (auto& [card, tab] : cards) card->setVisible (tab == i);
+        preview.setVisible (i != tabBoot);                                  // rechts immer nur die Vorschau, die gerade zaehlt
+        bootPreview.setVisible (i == tabBoot);
+        preview.setFocus ({ i == tabBackground ? ThemeFocus::playlist : ThemeFocus::overview, ThemeFocus::none, 0, i == tabBackground ? "Hintergrund in FL" : "" });
         refreshAll();
+        viewport.setViewPosition (0, 0);
+    }
+    int numTabs() const { return tabs.getNumItems(); }
+    void showHolo (bool open)
+    {
+        holoRow->setVisible (open);
+        holoBtn.setButtonText (open ? "Ausblenden" : "Anzeigen");
+        updateAdvancedHeight();
     }
 
     void resized() override
     {
         Ui::Page::resized();
-        auto right = getLocalBounds().withTrimmedTop (96).withTrimmedBottom (24).removeFromRight (rightWidth()).withTrimmedRight (32);
-        preview.setBounds (right.removeFromTop ((int) (right.getWidth() * 0.6f)));
-        right.removeFromTop (10);
-        bootPreview.setBounds (right.removeFromTop (juce::jmin ((int) (right.getWidth() * 0.5625f), juce::jmax (120, right.getHeight() - 200))));
+        tabs.setBounds (contentArea().withY (88).withHeight (32).withTrimmedRight (14));
+        auto right = getLocalBounds().withTrimmedTop (88).withTrimmedBottom (24).removeFromRight (rightWidth()).withTrimmedRight (32);
+        auto pic = right.removeFromTop ((int) (right.getWidth() * 0.6f));
+        preview.setBounds (pic);
+        bootPreview.setBounds (pic);
         right.removeFromTop (12);
         install.setBounds (right.removeFromTop (46));
         right.removeFromTop (10);
@@ -527,12 +573,14 @@ public:
     void reload() { refreshAll(); preview.refreshBackground(); }
 
 private:
+    Ui::Card& section (int tab, const juce::String& title, const juce::String& hint = {}) { auto& c = form.section (title, hint); cards[&c] = tab; return c; }
+
     // Vorschau-Spalte waechst und schrumpft mit dem Fenster
     int rightWidth() const { return juce::jlimit (330, 500, (int) (getWidth() * 0.42f)); }
 
     juce::Rectangle<int> contentArea() const override
     {
-        return getLocalBounds().withTrimmedTop (88).withTrimmedLeft (36).withTrimmedRight (rightWidth() + 6).withTrimmedBottom (30);
+        return getLocalBounds().withTrimmedTop (134).withTrimmedLeft (36).withTrimmedRight (rightWidth() + 6).withTrimmedBottom (30);
     }
 
     void refreshAll()
@@ -567,7 +615,6 @@ private:
                           "Nach Änderungen dort einmal neu anklicken."), juce::dontSendNotification);
         accent->repaint(); second->repaint(); textCol->repaint();
         controls.refresh();
-        advancedRow->setVisible (showAll.getToggleState());
         splashOn.setToggleState (t.flSplashOn, juce::dontSendNotification);
         splashRow->setVisible (t.flSplashOn && t.bootSource == 2);
         splashNote->setVisible (t.flSplashOn);
@@ -592,9 +639,10 @@ private:
     {
         int w = juce::jmax (300, contentArea().getWidth() - 14 - 32);
         // Hoehe aus der echten Breite (die Zeile zieht innen Rand ab), sonst aus der geschaetzten
+        if (advancedRow == nullptr) return;
         int gw = gallery.getWidth() > 0 ? gallery.getWidth() : w;
         int hw = holo.getWidth() > 0 ? holo.getWidth() : w;
-        galleryRow->height = gallery.heightFor (gw) + 20;
+        galleryRow->height = gallery.heightFor (gw);
         if (holoRow != nullptr) holoRow->height = holo.heightFor (hw) + 20;
         controls.setSize (w, controls.getHeight());
         advancedRow->height = controls.getHeight() + 20;
@@ -745,6 +793,11 @@ private:
     }
 
     AppSettings& settings;
+    NanoUi::SegmentBar tabs { { "Themes", "Farben", "Hintergrund", "FL-Start", "Mehr" } }, packTabs { ThemeGen::Gallery::groupNames() },
+                       groupTabs { ThemeControls::groupNames() };
+    NanoUi::Holder packBar;
+    std::map<Ui::Card*, int> cards;
+    juce::TextButton holoBtn;
     ThemePreview preview;
     ThemeGen::Gallery gallery { [this] (int i) { applyTheme (FLTheme::preset (i)); } };
     ThemeGen::BootPreview bootPreview;
@@ -766,7 +819,7 @@ private:
     std::unique_ptr<SwatchButton> accent, second, textCol;
     juce::Slider lightness, contrast;
     Ui::FilePickRow bgFile, splashFile;
-    juce::ToggleButton showAll, splashOn;
+    juce::ToggleButton splashOn;
     juce::Label hint, status;
     Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr, *splashRow = nullptr, *splashNote = nullptr;
     bool pendingBackground = false, presetDirty = false, pendingBoot = false;

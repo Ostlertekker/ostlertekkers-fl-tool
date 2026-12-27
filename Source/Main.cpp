@@ -253,7 +253,7 @@ private:
             else systemRequestedQuit();
         };
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
-        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr && content != nullptr && ! content->sidebarHidden() ? settings->charmSide : 0; }    /* Kick Builder und NovaStage: dort verdeckt er Knoepfe */,
+        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr && content != nullptr && content->charmAllowed() ? settings->charmSide : 0; }    /* Kick Builder und NovaStage: dort verdeckt er Knoepfe */,
                                                  [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
     }
 

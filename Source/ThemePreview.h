@@ -96,7 +96,7 @@ public:
 
         g.setColour (Theme::chrome);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText (focus.label.isNotEmpty() ? de ("Du bearbeitest: ") + focus.label : juce::String (de ("Übersicht")),
+        g.drawText (focus.label.isNotEmpty() ? de ("Du bearbeitest: ") + Lang::tr (focus.label) : juce::String (de ("Übersicht")),
                     footer.withTrimmedLeft (4), juce::Justification::centredLeft, true);
         g.setColour (Theme::dim.withAlpha (0.7f));
         g.setFont (juce::FontOptions (10.0f));

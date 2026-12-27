@@ -17,7 +17,7 @@ public:
         : theme (t), props (p), onThemeChanged (std::move (changedFn))
     {
         loadLists();
-        search.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Suchen … (Name oder #HEX)"), Theme::dim);
+        search.setTextToShowWhenEmpty (de ("Suchen … (Name oder #HEX)"), Theme::dim);
         search.onTextChange = [this] { refilter(); };
         filter.addItem ("Alle Farben", 1);
         filter.addItem ("Favoriten", 2);
@@ -32,7 +32,7 @@ public:
         fav.setButtonText (juce::String::fromUTF8 ("☆ Favorit"));
         addCombo.setButtonText ("+ Kombination");
         assignBtn.setButtonText ("Zuweisen");
-        comboToTheme.setButtonText (juce::String::fromUTF8 ("Kombination → Theme-Farben"));
+        comboToTheme.setButtonText (juce::String::fromUTF8 ("Kombination ins Theme"));
         clearCombo.setButtonText ("Kombination leeren");
         exportBtn.setButtonText (juce::String::fromUTF8 ("Exportieren …"));
         copyHex.onClick = [this] { if (sel >= 0) { juce::SystemClipboard::copyTextToClipboard (Holo::hexOf (Holo::library()[(size_t) sel])); flash ("HEX kopiert"); } };
@@ -68,7 +68,7 @@ public:
     {
         int cols = juce::jmax (1, (w + gap) / (tile + gap));
         int rows = (int) (shown.size() + (size_t) cols - 1) / cols;
-        return topH + 10 + detailH + 12 + juce::jmax (1, rows) * (tile + labelH + gap) + 40;
+        return topH + 10 + detailH + 12 + juce::jmax (1, rows) * (tile + labelH + gap) + 40 + 34;
     }
     std::function<void()> onHeightChanged;
 
@@ -98,10 +98,11 @@ public:
         targetBox.setBounds (rowC.removeFromLeft (half)); rowC.removeFromLeft (8); assignBtn.setBounds (rowC);
         r.removeFromTop (12);
         auto bottom = r.removeFromBottom (30);
-        exportBtn.setBounds (bottom.removeFromRight (140)); bottom.removeFromRight (8);
-        clearCombo.setBounds (bottom.removeFromRight (160)); bottom.removeFromRight (8);
-        comboToTheme.setBounds (bottom.removeFromRight (230));
-        comboArea = bottom;
+        exportBtn.setBounds (bottom.removeFromRight (juce::jmin (130, bottom.getWidth() / 4))); bottom.removeFromRight (8);
+        clearCombo.setBounds (bottom.removeFromRight (juce::jmin (150, bottom.getWidth() * 2 / 5))); bottom.removeFromRight (8);
+        comboToTheme.setBounds (bottom.removeFromRight (juce::jmin (230, bottom.getWidth())));
+        r.removeFromBottom (4);
+        comboArea = r.removeFromBottom (30);                // eigene Zeile: war in schmalen Fenstern nicht zu sehen
         grid = r.withTrimmedBottom (8);
     }
 
@@ -118,7 +119,7 @@ public:
             g.setColour (Theme::chrome); g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
             g.drawText (d.name, t.removeFromTop (20), juce::Justification::centredLeft);
             g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f));
-            g.drawText (Holo::hexOf (d) + "    RGB " + Holo::rgbOf (d) + "    " + Holo::categoryOf (d), t.removeFromTop (18), juce::Justification::centredLeft);
+            g.drawText (Holo::hexOf (d) + "    RGB " + Holo::rgbOf (d) + "    " + Lang::tr (Holo::categoryOf (d)), t.removeFromTop (18), juce::Justification::centredLeft);
         }
         if (status.isNotEmpty() && juce::Time::getMillisecondCounter() < statusUntil)
         {
@@ -149,7 +150,7 @@ public:
         // Kombination
         auto ca = comboArea.toFloat();
         g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.0f));
-        g.drawText ("Kombination:", ca.removeFromLeft (84), juce::Justification::centredLeft);
+        g.drawText (Lang::tr ("Kombination:"), ca.removeFromLeft (84), juce::Justification::centredLeft);
         for (size_t k = 0; k < combination.size(); ++k)
             paintSwatch (g, juce::Rectangle<float> (ca.getX() + k * 26.0f, ca.getY() + 3, 22, 22), Holo::colourOf (Holo::library()[(size_t) combination[k]]), 5.0f);
     }
