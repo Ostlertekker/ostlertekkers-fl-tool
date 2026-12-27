@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.85 – Electribe Manager, Mini-Meter, eigenes FL-Bootlogo
+
+- KORG Custom Lab: neuer Bereich „Electribe Manager“ für KORG ESX-1 und electribe 2 / sampler. Projekte als Kacheln, Patterns mit Step-Raster und allen Part-Werten, Samples (anhören, ersetzen, hinzufügen, verschieben, als WAV speichern), Songs der ESX-1, Rückgängig, Prüfung vor dem Export.
+- Formate: .ESX, .e2pat, .e2spat, .e2allpat, .e2sallpat, e2sSample.all. Originaldateien bleiben unverändert, die letzten fünf Stände jedes Projekts bleiben erhalten.
+- Mini-Meter: kleines Fenster mit Pegel, Spektrum oder Wellenform, Stereobild und Lautheit, das auf die Musik aus FL Studio reagiert. Ein- und ausblenden über das Symbol unten in der Seitenleiste. Mac: ab macOS 14.2.
+- FL-Design, Reiter „FL-Start“: eigenes Bild einfügen. Der Hintergrund wird automatisch entfernt wie beim Fenster-Anhänger, abschaltbar. Das Bild bleibt auch beim Theme-Wechsel und wird beim Teilen des Setups mitgenommen.
+- Fehler behoben: Das eigene Bootlogo erschien in FL nicht, wenn dort „Show startup splash screen“ aus war oder das Theme nicht in FL angeklickt wurde. Das FL Tool stellt beides jetzt selbst ein (nur solange FL geschlossen ist) und nimmt es beim Ausschalten zurück.
+
 ## 2.0.84 – FL-Design aufgeräumt
 
 - FL-Design ist jetzt in fünf Reiter geteilt: Themes, Farben, Hintergrund, FL-Start und Mehr. Nichts ist weggefallen.

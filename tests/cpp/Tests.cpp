@@ -26,6 +26,11 @@
 #include "../../Source/ScaledHost.h"
 #include "LicenseFixtures.h"
 #include "../../Source/FLMidiSetup.h"
+#include "../../Source/FLTheme.h"
+#include "../../Source/ThemeGenerator.h"
+#include "../../Source/FLBootLogo.h"
+#include "../../Source/MiniMeter.h"
+#include "../../Source/ElectribeFile.h"
 #include "../../Source/ThemePage.h"
 #include "../../Source/NovaStagePage.h"
 
@@ -477,6 +482,226 @@ struct WindowCharmTests : juce::UnitTest
 static WindowCharmTests windowCharmTests;
 
 // nanoKONTROL2 in FL automatisch eintragen (Struktur wie in FLs reg.xml auf dem Mac nachgesehen)
+struct MiniMeterTests : juce::UnitTest
+{
+    MiniMeterTests() : juce::UnitTest ("Mini-Meter", "OTFL") {}
+    static void sine (MiniMeter::Engine& e, double hz, float gainL, float gainR, double sr, double seconds)
+    {
+        std::vector<float> b; const int n = (int) (sr * seconds); for (int i = 0; i < n; ++i) { const float v = (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / sr); b.push_back (v * gainL); b.push_back (v * gainR); }
+        for (int i = 0; i < n; i += 480) e.push (&b[(size_t) i * 2], &b[(size_t) i * 2] + 1, juce::jmin (480, n - i), 2, sr);
+    }
+    void runTest() override
+    {
+        beginTest ("Lautheit nach BS.1770, Spitzen, Spektrum, Stereobild");
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+        {
+            auto e = std::make_unique<MiniMeter::Engine>(); sine (*e, 997.0, 0.1f, 0.1f, sr, 4.0);
+            expectWithinAbsoluteError (e->lufsShort(), -20.0f, 0.15f, "997 Hz, -20 dBFS, beide Seiten = -20 LUFS"); expectWithinAbsoluteError (e->lufsMomentary(), -20.0f, 0.15f);
+            auto [l, r] = e->takePeaks(); expectWithinAbsoluteError (l, 0.1f, 0.001f); expectWithinAbsoluteError (r, 0.1f, 0.001f); expect (e->takePeaks().first == 0.0f);
+            std::array<float, MiniMeter::Engine::bandCount> b {}; e->spectrum (b); const auto top = (int) (std::max_element (b.begin(), b.end()) - b.begin());
+            const float f0 = MiniMeter::Engine::bandFrequency ((float) top / b.size()), f1 = MiniMeter::Engine::bandFrequency ((float) (top + 1) / b.size());
+            expect (f0 * 0.97f <= 997 && f1 * 1.03f >= 997, "hoechstes Band liegt bei 997 Hz: " + juce::String (f0) + "-" + juce::String (f1)); expectWithinAbsoluteError (b[(size_t) top], -20.0f, 1.6f);
+            auto k = std::make_unique<MiniMeter::Engine>(); sine (*k, 55.0, 0.5f, 0.5f, sr, 1.0); k->spectrum (b); const auto kt = (int) (std::max_element (b.begin(), b.end()) - b.begin());
+            expectWithinAbsoluteError (MiniMeter::Engine::bandFrequency (((float) kt + 0.5f) / b.size()), 55.0f, 9.0f, "Kick-Bass sitzt richtig");
+        }
+        std::vector<float> x (1024), y (1024), z (1024); for (size_t i = 0; i < x.size(); ++i) { x[i] = std::sin ((float) i * 0.1f); y[i] = -x[i]; z[i] = std::sin ((float) i * 0.37f); }
+        expectWithinAbsoluteError (MiniMeter::Engine::correlation (x.data(), x.data(), 1024), 1.0f, 0.001f); expectWithinAbsoluteError (MiniMeter::Engine::correlation (x.data(), y.data(), 1024), -1.0f, 0.001f); expectWithinAbsoluteError (MiniMeter::Engine::correlation (x.data(), z.data(), 1024), 0.0f, 0.1f);
+        beginTest ("Kaputte Werte und Stille");
+        auto e = std::make_unique<MiniMeter::Engine>(); std::vector<float> bad (960, std::numeric_limits<float>::quiet_NaN()); e->push (bad.data(), bad.data() + 1, 480, 2, 48000.0); sine (*e, 997.0, 0.1f, 0.1f, 48000.0, 4.0); expect (std::isfinite (e->lufsShort()) && e->lufsShort() > -30.0f);
+        auto q = std::make_unique<MiniMeter::Engine>(); std::vector<float> nul (9600, 0.0f); for (int i = 0; i < 20; ++i) q->push (nul.data(), nul.data() + 1, 4800, 2, 48000.0); expect (q->lufsShort() < -90.0f);
+    }
+};
+static MiniMeterTests miniMeterTests;
+
+struct ElectribeFileTests : juce::UnitTest
+{
+    ElectribeFileTests() : juce::UnitTest ("Electribe-Dateien", "OTFL") {}
+    // Leere ESX-Datei, wie das Geraet sie schreibt (nur Aufbau, keine Werksdaten)
+    static juce::MemoryBlock blankEsx()
+    {
+        juce::MemoryBlock m (0x250010, true); auto* d = (juce::uint8*) m.getData(); std::memcpy (d, "KORG\0\0\0\x71" "ESX", 11); std::memcpy (d + 0x1B0000, "KORG\0\0\0\x71" "BPA ", 12);
+        for (int p = 0; p < 256; ++p) { auto* q = d + 0x200 + p * 4280; std::memset (q, ' ', 8); Tribe::putBe16 (q + 8, 190 << 7); q[13] = 15; for (int k = 0; k < 2; ++k) std::memset (q + 330 + k * 274 + 18, 0xbc, 128); }
+        for (int i = 0; i < 64; ++i) { std::memset (d + 0x130000 + i * 528, ' ', 8); d[0x130000 + i * 528 + 8] = 0x3c; }
+        for (int i = 0; i < 384; ++i) { auto* h = d + (i < 256 ? 0x1B0100 + i * 40 : 0x1B2900 + (i - 256) * 44); std::memset (h, ' ', 8); Tribe::putBe32 (h + 8, 0xFFFFFFFFu); if (i >= 256) Tribe::putBe32 (h + 16, 0xFFFFFFFFu); }
+        const juce::uint8 mark[16] { 0x80, 0, 0x7f, 0xff, 0, 0, 0, 0, 0x01, 0x7f, 0xff, 0xfe, 0, 0xff, 0xff, 0xff }; std::memcpy (d + 0x250000, mark, 16); return m;
+    }
+    static juce::MemoryBlock blankE2 (int count, const char* device)
+    {
+        const int at = count == 1 ? 0x100 : 0x10100; juce::MemoryBlock m ((size_t) (at + count * 0x4000), true); auto* d = (juce::uint8*) m.getData(); std::memset (d, 0xff, 0x100); std::memset (d, 0, 32); std::memcpy (d, "KORG", 4); std::memcpy (d + 16, device, std::strlen (device)); Tribe::putLe32 (d + 32, 1);
+        for (int p = 0; p < count; ++p) { auto* q = d + at + p * 0x4000; std::memcpy (q, "PTST", 4); std::memcpy (q + 16, "Init", 4); Tribe::putLe16 (q + 34, 1200); for (int k = 0; k < 16; ++k) for (int s = 0; s < 64; ++s) { q[2048 + k * 816 + 48 + s * 12 + 1] = 72; q[2048 + k * 816 + 48 + s * 12 + 2] = 96; } }
+        return m;
+    }
+    static juce::AudioBuffer<float> tone (int ch, int n, float hz = 200) { juce::AudioBuffer<float> b (ch, n); for (int c = 0; c < ch; ++c) for (int i = 0; i < n; ++i) b.setSample (c, i, 0.8f * std::sin ((float) i * hz * (float) (c + 1) / 44100.0f * 6.2831853f)); return b; }
+    // Alles, was ein Nutzer in der Datei sieht, als Text (zum Vergleichen)
+    static juce::String fingerprint (Tribe::Document& d, bool audio = true)
+    {
+        juce::String s; for (int p = 0; p < d.numPatterns(); ++p) s << juce::SHA256 (d.pattern (p), (size_t) d.patternSize()).toHexString().substring (0, 12);
+        for (int i = 0; d.hasSamples() && i < d.numSampleSlots(); ++i) if (auto n = d.sampleInfo (i); n.used) { s << "|" << i << n.name << n.frames << "/" << n.rate; if (audio) { juce::AudioBuffer<float> b; d.readSample (i, b); s << juce::SHA256 (b.getReadPointer (0), (size_t) b.getNumSamples() * 4).toHexString().substring (0, 12); } }
+        return s;
+    }
+    static juce::uint32 at32 (const juce::MemoryBlock& m, size_t p) { return Tribe::be32 ((const juce::uint8*) m.getData() + p); }
+
+    void esx (const juce::MemoryBlock& file, const juce::String& name)
+    {
+        juce::String err; auto e = Tribe::Esx::read (file, err); expect (e != nullptr, name + ": " + err); if (e == nullptr) return;
+        expect (e->write() == file, name + ": ungeaendert = Byte fuer Byte gleich");
+        const auto before = fingerprint (*e);
+        // Rundweg ueber den Neubau des Sample-Teils (nur Name gesetzt, wie er war)
+        int first = -1, freeSlot = -1, freeStereo = -1; for (int i = 0; i < 256; ++i) { const bool u = e->sampleInfo (i).used; if (u && first < 0) first = i; if (! u && freeSlot < 0) freeSlot = i; } for (int i = 256; i < 384 && freeStereo < 0; ++i) if (! e->sampleInfo (i).used) freeStereo = i;
+        if (first >= 0) { e->sampleHead (first); auto out = e->write(); auto e2 = Tribe::Esx::read (out, err); expect (e2 != nullptr && fingerprint (*e2) == before, name + ": neu gebaut, gleicher Inhalt"); int diff = 0; const auto* x = (const juce::uint8*) file.getData(); const auto* y = (const juce::uint8*) out.getData(); if (out.getSize() == file.getSize()) for (size_t i = 0; i < out.getSize(); ++i) diff += x[i] != y[i]; else diff = -1; logMessage ("  " + name + ": Unterschied nach Neubau: " + juce::String (diff) + " Bytes"); }
+        // Neues Mono- und Stereo-Sample, umbenennen, loeschen, tauschen; andere Samples bleiben
+        expectEquals (e->writeSample (freeSlot, tone (2, 5001), 44100, juce::String::fromUTF8 ("Kick Ä 190")), juce::String()); expectEquals (e->writeSample (freeStereo, tone (2, 3000), 32000, "ST"), juce::String());
+        auto out = e->write(); auto r = Tribe::Esx::read (out, err); expect (r != nullptr, err); if (r == nullptr) return;
+        auto n = r->sampleInfo (freeSlot); expect (n.used && n.name == "Kick Ae" && n.frames == 5001 && n.channels == 1); auto m = r->sampleInfo (freeStereo); expect (m.used && m.frames == 3000 && m.rate == 32000 && m.channels == 2);
+        juce::AudioBuffer<float> a, b = tone (2, 3000); r->readSample (freeStereo, a); float worst = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < 3000; ++i) worst = juce::jmax (worst, std::abs (a.getSample (c, i) - b.getSample (c, i))); expect (worst < 1.0f / 16000.0f, "Stereo-Ton stimmt: " + juce::String (worst));
+        // Zaehler, Ende, Lage der Daten
+        int mono = 0, st = 0; std::vector<std::pair<juce::uint32, juce::uint32>> iv; for (int i = 0; i < 384; ++i) { if (! r->sampleInfo (i).used) continue; const size_t h = i < 256 ? (size_t) (0x1B0100 + i * 40) : (size_t) (0x1B2900 + (i - 256) * 44); (i < 256 ? mono : st)++; for (int c = 0; c < (i < 256 ? 1 : 2); ++c) { const auto s0 = at32 (out, h + 8 + (size_t) c * 8), s1 = at32 (out, h + 12 + (size_t) c * 8); iv.push_back ({ s0, s1 }); expect (at32 (out, 0x250000 + s0) == 0x80007fffu && at32 (out, 0x250004 + s0) == s0 && at32 (out, 0x250008 + s0) == s1); } }
+        std::sort (iv.begin(), iv.end()); for (size_t i = 1; i < iv.size(); ++i) expect (iv[i].first == ((iv[i - 1].second + 4) & ~3u), "Samples liegen lueckenlos"); expect (at32 (out, 0x1B0020) == (juce::uint32) mono && at32 (out, 0x1B0024) == (juce::uint32) st && 0x250000 + at32 (out, 0x1B0028) + 16 == out.getSize());
+        e->remember ({ { Tribe::Document::aSample, freeSlot }, { Tribe::Document::aSample, freeStereo } }); e->clearSample (freeSlot); e->clearSample (freeStereo); expect (fingerprint (*e) == before, name + ": wieder wie vorher"); expect (e->undo() && e->sampleInfo (freeSlot).used && e->redo() && ! e->sampleInfo (freeSlot).used);
+        if (first >= 0) { const auto users = e->patternsUsing (first); expectEquals (e->moveSample (first, freeSlot), juce::String()); expect (e->patternsUsing (freeSlot) == users && e->patternsUsing (first).empty() && ! e->sampleInfo (first).used, "Verschieben nimmt die Patterns mit"); e->undo(); expect (fingerprint (*e) == before); }
+        // Pattern: Steps in der richtigen Reihenfolge, Noten, Tempo, nur das Noetige aendert sich
+        auto* p = e->pattern (3); const Tribe::Bytes old (p, p + 4280); e->remember (Tribe::Document::aPattern, 3); for (int k = 0; k < 16; ++k) for (int s = 0; s < 128; ++s) { const bool on = e->step (3, k, s); e->setStep (3, k, s, ! on); expect (e->step (3, k, s) != on); e->setStep (3, k, s, on); } expect (std::equal (old.begin(), old.end(), p), "zweimal umschalten = wie vorher");
+        e->setStep (3, 0, 0, true); expect ((p[24 + 18] & 1) == 1, "Step 1 = Bit 0"); e->setTempo (3, 187.3); expectWithinAbsoluteError (e->tempo (3), 187.3, 0.001); e->setPatternName (3, "Tekk 666 lang"); expectEquals (e->patternName (3), juce::String ("Tekk 666")); e->undo(); expect (std::equal (old.begin(), old.end(), p));
+        e->copyPattern (3, 7); expect (std::equal (e->pattern (7), e->pattern (7) + 4280, e->pattern (3))); e->undo();
+        for (int k = 0; k < 16; ++k) for (auto& f : e->partFields (k)) { auto* q = p + e->partOffset (k); const auto v = q[f.at]; for (int x = f.lo; x <= f.hi; ++x) { f.set (q, x); expect (f.get (q) == x, juce::String (f.label)); expect (((q[f.at] ^ v) & ~(((1 << f.bits) - 1) << f.shift)) == 0, "Nachbar-Bits bleiben"); } q[f.at] = v; }
+    }
+    void runTest() override
+    {
+        beginTest ("ESX-1: lesen, aendern, schreiben (leere Datei)"); esx (blankEsx(), "leer");
+        beginTest ("ESX-1: kaputte Dateien werden abgelehnt");
+        { juce::String err; juce::MemoryBlock x ("KORG", 4); expect (Tribe::Esx::read (x, err) == nullptr && err.isNotEmpty()); auto b = blankEsx(); b.setSize (0x200000); err.clear(); expect (Tribe::Esx::read (b, err) == nullptr && err.isNotEmpty()); b = blankEsx(); auto* d = (juce::uint8*) b.getData(); Tribe::putBe32 (d + 0x1B0108, 0); Tribe::putBe32 (d + 0x1B010C, 0x7fffffff); err.clear(); expect (Tribe::Esx::read (b, err) == nullptr && err.contains ("000")); }
+        beginTest ("ESX-1: Speicher voll, Pruefung");
+        { juce::String err; auto e = Tribe::Esx::read (blankEsx(), err); juce::AudioBuffer<float> big (1, 6000000); big.clear(); expect (e->writeSample (0, big, 44100, "A").isEmpty()); expect (e->writeSample (1, big, 44100, "B").isEmpty()); expect (e->writeSample (2, big, 44100, "C").isNotEmpty() && ! e->sampleInfo (2).used); expect (e->writeSample (1, big, 44100, "B2").isEmpty(), "Ersetzen zaehlt das alte nicht mit");
+          e->setSound (0, 0, 9); e->setStep (0, 0, 0, true); bool warn = false; for (auto& q : e->check()) warn |= ! q.error && q.text.contains ("A01"); expect (warn, "leerer Platz wird gemeldet"); expectEquals (e->patternLabel (255), juce::String ("D64")); expectWithinAbsoluteError (Tribe::Esx::gateSteps (0x80), 32.5, 0.001); expectWithinAbsoluteError (Tribe::Esx::gateSteps (0xC0), 65.0, 0.001); expectWithinAbsoluteError (Tribe::Esx::gateSteps (255), 128.0, 0.001); }
+        beginTest ("electribe: Patterns und Samplebank");
+        for (int count : { 1, 250 })
+        {
+            auto file = blankE2 (count, "e2sampler"); Tribe::E2 e; expectEquals (e.load (file), juce::String()); expect (e.numPatterns() == count && e.isSampler() && e.writePatterns() == file);
+            e.remember (Tribe::Document::aPattern, 0); e.setStep (0, 2, 5, true); auto* q = e.pattern (0) + 2048 + 2 * 816 + 48 + 5 * 12; expect (q[0] == 1 && q[3] == 1 && q[4] == 61 && q[1] == 72 && q[2] == 96); expectEquals (e.stepText (0, 2, 5), juce::String ("C4")); e.setSound (0, 2, 500); expect (e.soundName (500).startsWith ("501")); e.setTempo (0, 190.5); expectWithinAbsoluteError (e.tempo (0), 190.5, 0.001); expect (e.undo() && e.writePatterns() == file);
+            for (auto& f : e.partFields (0)) { auto* b = e.pattern (0) + 2048; const auto v = b[f.at]; for (int x : { f.lo, f.hi }) { f.set (b, x); expect (f.get (b) == x || ! f.values.empty(), juce::String (f.label)); } b[f.at] = v; }
+            Tribe::E2 one; expectEquals (one.load (e.writePattern (0)), juce::String()); expect (one.numPatterns() == 1);
+        }
+        {
+            Tribe::E2 e; juce::MemoryBlock empty (0x1000, true); std::memcpy (empty.getData(), "e2s sample all\x1a", 15); expectEquals (e.load (empty), juce::String()); expect (e.writeSamples() == empty);
+            expect (e.writeSample (500, tone (1, 4001), 44100, "Kick").isEmpty() && e.writeSample (501, tone (2, 1000), 48000, "Stereo Hat").isEmpty() && e.writeSample (3, tone (1, 10), 44100, "x").isNotEmpty());
+            auto bank = e.writeSamples(); Tribe::E2 r; expectEquals (r.load (bank), juce::String()); expect (r.writeSamples() == bank && fingerprint (r) == fingerprint (e)); auto i = r.sampleInfo (501); expect (i.channels == 2 && i.frames == 1000 && i.rate == 48000 && i.name == "Stereo Hat");
+            expectEquals (r.load (blankE2 (250, "e2sampler")), juce::String()); r.setSound (9, 0, 500); expectEquals (r.moveSample (500, 700), juce::String()); expect (r.sound (9, 0) == 700 && r.sampleInfo (700).name == "Kick" && Tribe::le16 (r.sampleHead (700)) == 700); r.undo(); expect (r.sound (9, 0) == 500 && Tribe::le16 (r.sampleHead (500)) == 500);
+            auto broken = bank; ((juce::uint8*) broken.getData())[0x1004] = 0xff; ((juce::uint8*) broken.getData())[0x1006] = 0xff; Tribe::E2 k; expect (k.load (broken).isNotEmpty()); expect (k.load (blankEsx()).isNotEmpty(), "ESX-Datei ist kein electribe-Projekt");
+        }
+        beginTest ("Audio laden: 96 kHz wird sauber auf 44,1 kHz gebracht");
+        {
+            auto f = juce::File::createTempFile (".wav"); juce::AudioBuffer<float> b (1, 96000); for (int i = 0; i < 96000; ++i) b.setSample (0, i, 0.4f * std::sin (6.2831853f * 1000.0f * (float) i / 96000.0f) + 0.4f * std::sin (6.2831853f * 30000.0f * (float) i / 96000.0f));
+            { std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (f), 96000, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, 96000); }
+            juce::AudioBuffer<float> o; double sr = 0; juce::String err; expect (Tribe::loadAudio (f, o, sr, 44100, err)); expect (sr == 44100 && std::abs (o.getNumSamples() - 44100) <= 1); float d = 0; for (int i = 4000; i < 40000; ++i) d = juce::jmax (d, std::abs (o.getSample (0, i))); expectWithinAbsoluteError (d, 0.4f, 0.01f, "30-kHz-Ton ist weg, 1 kHz bleibt"); f.deleteFile();
+        }
+        if (auto dir = juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_TRIBE_FILES", "/nichts")); dir.isDirectory())
+            for (auto& f : dir.findChildFiles (juce::File::findFiles, true))
+            {
+                beginTest ("Echte Datei: " + f.getFileName()); juce::MemoryBlock m; f.loadFileAsData (m); const auto* d = (const juce::uint8*) m.getData();
+                if (Tribe::Esx::looksRight (d, m.getSize())) { esx (m, f.getFileName()); continue; }
+                Tribe::E2 e; expectEquals (e.load (m), juce::String()); expect ((e.hasSamples() ? e.writeSamples() : e.writePatterns()) == m, "Byte fuer Byte gleich");
+                if (e.hasSamples()) for (int i = 0; i < 999; ++i) if (auto n = e.sampleInfo (i); n.used) { juce::AudioBuffer<float> b; e.readSample (i, b); Tribe::E2 x; expect (x.writeSample (i, b, n.rate, n.name).isEmpty()); auto p = e.sampleState (i), q = x.sampleState (i); int diff = 0; for (size_t k = 0; k < p.size() && k < q.size(); ++k) if (k > 44 + (size_t) n.frames * 2 || k < 44) diff += p[k] != q[k]; if (p.size() != q.size() || diff > 2) expect (false, n.name + ": eigener Kopf weicht ab: " + juce::String (diff)); }
+            }
+    }
+};
+static ElectribeFileTests electribeFileTests;
+
+struct ElectribeManagerTests : juce::UnitTest
+{
+    ElectribeManagerTests() : juce::UnitTest ("Electribe Manager", "OTFL") {}
+    static void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+    void runTest() override
+    {
+        const auto tmp = juce::File::createTempFile ("tribe"); tmp.createDirectory(); Korg::rootOverride() = tmp.getChildFile ("LAB"); Theme::LookAndFeel lnf; juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+        auto shots = juce::File::getSpecialLocation (juce::File::tempDirectory);
+        auto put = [&] (const char* n, const juce::MemoryBlock& m) { auto f = tmp.getChildFile (n); f.replaceWithData (m.getData(), m.getSize()); return f; };
+        auto blank = ElectribeFileTests::blankEsx(); auto esx = put ("Mein Set.ESX", blank), pats = put ("allpattern.e2sallpat", ElectribeFileTests::blankE2 (250, "e2sampler")), one = put ("007_Test.e2pat", ElectribeFileTests::blankE2 (1, "e2sampler")), junk = put ("kaputt.esx", juce::MemoryBlock ("KORG....ESX.....", 16));
+        juce::File kick = tmp.getChildFile (juce::String::fromUTF8 ("Größer Kick.wav")), hat = tmp.getChildFile ("Hat St.wav");
+        for (auto& [f, ch] : { std::pair<juce::File, int> { kick, 1 }, { hat, 2 } }) { auto b = ElectribeFileTests::tone (ch, 22050, ch == 1 ? 60.0f : 4000.0f); for (int c = 0; c < ch; ++c) b.applyGainRamp (c, 0, 22050, 1.0f, 0.0f); std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (f), 44100, (unsigned) ch, 16, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, 22050); }
+        {
+            KorgLabPage page; page.setSize (964, 780); auto& m = page.getManager(); m.autoConfirm = true;
+            auto snap = [&] (const char* n) { pump (60); auto im = page.createComponentSnapshot (page.getLocalBounds()); auto f = shots.getChildFile (n); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); };
+            beginTest ("Bereich im KORG Custom Lab, vorhandene Funktionen bleiben");
+            const auto names = page.tabNames(); page.showArea (KorgLabPage::areaManager); expect (m.isVisible()); snap ("tribe_leer.png"); page.showArea (KorgLabPage::areaDevices); expect (! m.isVisible() && page.tabNames() == names); page.showArea (KorgLabPage::areaManager);
+            beginTest ("ESX-1: importieren, bearbeiten, speichern, exportieren");
+            m.importFiles ({ junk }); expect (! m.isEditing() && m.numTiles() == 0 && m.getMessage().isNotEmpty(), "kaputte Datei: kein Projekt"); m.importFiles ({ esx }); expect (m.isEditing() && m.currentProject().valid() && m.currentProject().name == "Mein Set", m.getMessage());
+            auto* d = m.document(); expect (d != nullptr && d->isEsx()); m.addSamples ({ kick, hat }); expect (d->sampleInfo (0).name == "Groesser" && d->sampleInfo (256).used && d->sampleInfo (256).channels == 2, d->sampleInfo (0).name);
+            m.showTab (TribeUi::Manager::tabPatterns); m.select (5); auto& g = m.getGrid(); for (int s : { 0, 4, 8, 12 }) g.click (0, s); m.assignSound (0); g.click (9, 2); expect (m.getStepFields().count() == 2); auto* note = m.getStepFields().item ("Step 3: Note"); expect (note != nullptr); if (note) m.getStepFields().change (*note, 48); expectEquals (d->stepText (5, 9, 2), juce::String ("C3"));
+            if (auto* l = m.getPatternFields().item (de ("Länge (Takte)"))) m.getPatternFields().change (*l, 1); expect (d->numSteps (5) == 32); m.getNameBox().setText ("TEKK", false); m.getTempoBox().setText ("190,5", false); m.select (6); expect (d->patternName (5) == "TEKK" && std::abs (d->tempo (5) - 190.5) < 0.01, "Name und Tempo gehen beim Wechseln nicht verloren");
+            m.select (5); m.patternAction (1); m.select (8); m.patternAction (2); expect (d->patternName (8) == "TEKK" && d->step (8, 0, 12)); m.showTab (TribeUi::Manager::tabSongs); m.select (1); if (auto* l = m.getSongFields().item (de ("Länge"))) m.getSongFields().change (*l, 2); expect (m.getSongSteps().count() == 3); if (auto* i = m.getSongSteps().item ("2")) m.getSongSteps().change (*i, 5); expect (d->song (1)[17] == 5);
+            m.selectSample (0); m.moveSampleTo (40); expect (d->sound (5, 0) == 40 && m.selectedSample() == 40); expect (d->isChanged() && m.save() && ! d->isChanged(), m.getMessage()); auto out = tmp.getChildFile ("SET.ESX"); expectEquals (m.exportTo (out, TribeUi::Manager::everything), juce::String());
+            juce::MemoryBlock b; out.loadFileAsData (b); juce::String err; auto r = Tribe::Esx::read (b, err); expect (r != nullptr && r->patternName (5) == "TEKK" && r->sampleInfo (40).name == "Groesser" && r->sound (8, 0) == 40 && ElectribeFileTests::fingerprint (*r) == ElectribeFileTests::fingerprint (*d)); juce::MemoryBlock orig; esx.loadFileAsData (orig); expect (orig == blank, "Originaldatei unveraendert");
+            auto wav = tmp.getChildFile ("x.wav"); expect (m.writeWav (wav)); { juce::AudioBuffer<float> wb; double whz = 0; juce::String we; expect (Tribe::loadAudio (wav, wb, whz, 44100, we) && wb.getNumSamples() == 22050 && whz == 44100, we); }
+            auto proj = m.currentProject(); m.leave(); expect (! m.isEditing() && m.numTiles() == 1); m.openTile (0); expect (m.isEditing() && m.document()->patternName (5) == "TEKK", "wieder geoeffnet");
+            auto vs = TribeUi::Store::versions (proj).findChildFiles (juce::File::findDirectories, false); expect (vs.size() == 1); m.restore (vs[0]); expect (m.document()->patternName (5).isEmpty(), "aelterer Stand"); m.leave();
+            beginTest ("electribe sampler: Patterns, Samplebank, einzelnes Pattern");
+            m.importFiles ({ pats }); d = m.document(); expect (d != nullptr && d->numPatterns() == 250 && ! d->hasSamples()); m.select (3); m.addToProject (one); expect (d->numPatterns() == 250 && d->canUndo()); Tribe::E2 bank; bank.writeSample (500, ElectribeFileTests::tone (1, 9000), 44100, "Kick 1"); auto bf = put ("e2sSample.all", bank.writeSamples()); m.addToProject (bf); d = m.document(); expect (d->hasSamples() && d->numPatterns() == 250 && d->sampleInfo (500).used, m.getMessage());
+            m.addSamples ({ kick, hat }); expect (d->sampleInfo (501).used && d->sampleInfo (502).channels == 2); m.showTab (TribeUi::Manager::tabPatterns); m.select (0); m.getGrid().click (3, 7); m.assignSound (501); for (auto what : { TribeUi::Manager::everything, TribeUi::Manager::onlySamples, TribeUi::Manager::onePattern }) expectEquals (m.exportTo (tmp.getChildFile ("e" + juce::String ((int) what)), what), juce::String()); expect (tmp.getChildFile ("e2").getSize() == 0x4100 && tmp.getChildFile ("e0").getSize() == pats.getSize()); m.leave(); expect (m.numTiles() == 2);
+            if (auto dir = juce::File (juce::SystemStats::getEnvironmentVariable ("OTFL_TRIBE_FILES", "/nichts")); dir.isDirectory())
+            {
+                m.importFiles (dir.findChildFiles (juce::File::findFiles, false, "*.ESX;*.esx;*.all")); snap ("tribe_karte.png"); m.importFiles ({ dir.getChildFile ("ESX-Factory-Data.esx") }); m.select (2); m.getGrid().click (9, 4, true); snap ("tribe_pattern.png"); m.selectSample (0); m.showTab (TribeUi::Manager::tabSamples); m.select (102); snap ("tribe_samples.png"); m.showTab (TribeUi::Manager::tabSongs); snap ("tribe_songs.png"); m.showTab (TribeUi::Manager::tabCheck); snap ("tribe_check.png"); m.leave(); m.importFiles ({ dir.getChildFile ("e2sSample.all") }); snap ("tribe_e2s.png"); m.leave(); m.openProject (Korg::listProjects().back()); m.importFiles ({ pats }); m.select (0); m.getGrid().click (3, 7); snap ("tribe_e2.png"); m.leave();
+            }
+            pump (100);
+        }
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr); Korg::rootOverride() = juce::File(); tmp.deleteRecursively();
+    }
+};
+static ElectribeManagerTests electribeManagerTests;
+
+struct FLBootLogoTests : juce::UnitTest
+{
+    FLBootLogoTests() : juce::UnitTest ("FL-Bootlogo in FL eintragen", "OTFL") {}
+    static juce::String get (FLMidiSetup::Store& s, const juce::String& path, const char* n) { juce::String v; juce::uint32 t = 0; return s.read ("Software\\Image-Line\\" + path, n, v, t) ? v : juce::String ("-"); }
+    void runTest() override
+    {
+        const auto dir = juce::File::createTempFile ("otfl-boot"); dir.createDirectory();
+        const auto strip = dir.getChildFile ("Mein Theme_Startbild.png"); strip.replaceWithText ("x");
+        const juce::String G26 = "FL Studio 26\\General", G25 = "FL Studio 25\\General", M = "\\MIDIForm", B = "Software\\Image-Line\\";
+        beginTest ("Startbild in FL an, Datei eingetragen, aeltere FL-Version unberuehrt, zurueck beim Ausschalten");
+        {
+            FLMidiSetup::MemoryStore m;
+            for (auto& g : { G25, G26 }) { m.write (B + g, "LastThemeFilename", "SATAN.flstheme", 1); m.write (B + g + M, "SplashBox", "0", 4); }
+            m.write (B + G25, "SplashImage", "50-dedzii_splash.png", 1); m.write (B + "Shared\\Paths", "Shared data", "x", 1);
+            bool mine = false;
+            expect (FLBootLogo::apply (m, strip, 24, mine) && mine);
+            expectEquals (get (m, G26, "SplashImage"), "24-" + strip.getFullPathName()); expectEquals (get (m, G26 + M, "SplashBox"), juce::String ("1"));
+            expectEquals (get (m, G25, "SplashImage"), juce::String ("50-dedzii_splash.png")); expectEquals (get (m, G25 + M, "SplashBox"), juce::String ("0"));
+            expect (! FLBootLogo::apply (m, strip, 24, mine) && mine, "zweiter Lauf: nichts zu tun");
+            expect (FLBootLogo::apply (m, {}, 24, mine) && ! mine, "aus"); expectEquals (get (m, G26, "SplashImage"), juce::String()); expectEquals (get (m, G26 + M, "SplashBox"), juce::String ("0"));
+            // Schalter war schon an: bleibt beim Ausschalten an; fremdes Startbild (z. B. DEDZII) wird nicht geloescht
+            m.write (B + G26 + M, "SplashBox", "1", 4); FLBootLogo::apply (m, strip, 24, mine); expect (! mine); FLBootLogo::apply (m, {}, 24, mine); expectEquals (get (m, G26 + M, "SplashBox"), juce::String ("1"));
+            m.write (B + G26, "SplashImage", "50-dedzii_splash.png", 1); expect (! FLBootLogo::apply (m, {}, 24, mine)); expectEquals (get (m, G26, "SplashImage"), juce::String ("50-dedzii_splash.png"));
+        }
+        if (auto real = juce::SystemStats::getEnvironmentVariable ("OTFL_REAL_REGXML", {}); real.isNotEmpty())
+        {
+            beginTest ("Kopie einer echten reg.xml: nur die zwei Werte aendern sich");
+            auto f = dir.getChildFile ("reg.xml"); juce::File (real).copyFileTo (f);
+            std::function<void (const juce::XmlElement&, juce::String, juce::StringArray&)> walk = [&] (const juce::XmlElement& e, juce::String p, juce::StringArray& o)
+            { for (auto* c : e.getChildIterator()) if (c->hasTagName ("Value")) o.add (p + "|" + c->getStringAttribute ("Name") + "|" + c->getStringAttribute ("Type") + "=" + c->getAllSubText()); else if (c->hasTagName ("Key")) walk (*c, p + "/" + c->getStringAttribute ("Name"), o); };
+            juce::StringArray a, b; walk (*juce::XmlDocument::parse (f), {}, a); bool mine = false;
+            expect (FLBootLogo::applyToXmlFile (f, strip, 24, mine) && mine); walk (*juce::XmlDocument::parse (f), {}, b);
+            int added = 0; for (auto& x : b) if (! a.contains (x)) { ++added; logMessage ("  neu: " + x.replace (dir.getFullPathName(), "...")); }
+            expectEquals (added, 2); expectEquals (b.size(), a.size() + 1, "sonst nichts verloren"); expect (f.getSiblingFile ("reg.xml.fltool-backup").existsAsFile());
+        }
+        beginTest ("Eigenes Bild: Hintergrund wird entfernt, abschaltbar, bleibt beim Theme-Wechsel");
+        {
+            juce::Image img (juce::Image::RGB, 1000, 700, true); { juce::Graphics g (img); g.fillAll (juce::Colour (0xfff2f2f0)); g.setColour (juce::Colour (0xffd01030)); g.fillEllipse (300, 150, 400, 400); }
+            auto f = dir.getChildFile ("motiv.png"); FLTheme::writePng (img, f);
+            FLTheme t = FLTheme::preset (0); t.flSplashOn = true; t.bootSource = 2; t.flSplashImage = f; t.bootBackdrop = false; t.bootStyle = 0;
+            auto cut = t.bootPicture(); expect (cut.mode == CharmImage::Mode::Removed); expect (std::abs (cut.image.getWidth() - 400) <= 6 && std::abs (cut.image.getHeight() - 400) <= 6, "auf das Motiv zugeschnitten");
+            expect (cut.image.getPixelAt (3, 3).getAlpha() == 0 && cut.image.getPixelAt (200, 200).getAlpha() == 255);
+            int fw = 0, fh = 0; auto strip2 = t.makeBootStrip (fw, fh); const int x0 = fw * (FLTheme::bootFrames - 1);
+            expect (strip2.getPixelAt (x0 + 14, 14).getAlpha() < 20 && strip2.getPixelAt (x0 + fw / 2, fh / 2).getAlpha() > 240, "letztes Bild: Motiv voll, Ecke durchsichtig");
+            t.bootCutout = false; auto whole = t.bootPicture(); expect (whole.image.getWidth() == 1000 && whole.image.getPixelAt (3, 3).getAlpha() == 255, "aus: ganzes Bild");
+            t.bootCutout = true; ThemeGen::applyKeepingFiles (t, FLTheme::preset (9)); expect (t.bootSource == 2 && t.flSplashOn && t.flSplashImage == f, "neues Theme, gleiches Bild");
+            juce::Image noise (juce::Image::RGB, 300, 200, true); juce::Random r (1); for (int y = 0; y < 200; ++y) for (int x = 0; x < 300; ++x) noise.setPixelAt (x, y, juce::Colour ((juce::uint32) r.nextInt() | 0xff000000));
+            auto n = dir.getChildFile ("foto.png"); FLTheme::writePng (noise, n); t.flSplashImage = n; auto w = t.bootPicture(); expect (w.mode == CharmImage::Mode::Whole && w.image.getWidth() == 300 && w.image.getPixelAt (0, 0).getAlpha() == 255, "nichts erkannt: Bild bleibt, Ecken nicht gerundet");
+        }
+        dir.deleteRecursively();
+    }
+};
+static FLBootLogoTests flBootLogoTests;
+
 struct FLMidiSetupTests : juce::UnitTest
 {
     FLMidiSetupTests() : juce::UnitTest ("FL-MIDI automatisch", "OTFL") {}

@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.84")
+set(APP_VERSION "2.0.85")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -32,7 +32,7 @@ juce_add_gui_app(OstlerTekkersFLTool
         <key>LSMinimumSystemVersion</key><string>11.0</string>
         <key>NSHighResolutionCapable</key><true/>
         <key>NSRequiresAquaSystemAppearance</key><false/>
-        <key>NSAudioCaptureUsageDescription</key><string>NovaStage zeigt den Ton deines Rechners als Spektrum an. Es wird nichts aufgenommen oder gespeichert.</string>
+        <key>NSAudioCaptureUsageDescription</key><string>Mini-Meter und NovaStage zeigen den Ton als Pegel und Spektrum an. Es wird nichts aufgenommen oder gespeichert.</string>
         <key>NSHumanReadableCopyright</key><string>Copyright 2026 OSTLERTEKKER</string>
     </dict></plist>"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"

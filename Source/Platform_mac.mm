@@ -1,4 +1,10 @@
 #import <Cocoa/Cocoa.h>
+#import <CoreAudio/CoreAudio.h>          // vor JUCE, sonst ist "AudioBuffer" doppelt
+#if __has_include(<CoreAudio/AudioHardwareTapping.h>)
+ #import <CoreAudio/AudioHardwareTapping.h>
+ #import <CoreAudio/CATapDescription.h>
+ #define FLAUDIO_TAP 1
+#endif
 #include "Platform.h"
 
 Platform::FLWindow Platform::findFL()
@@ -164,3 +170,5 @@ namespace Platform
                                                          forEventClass: kCoreEventClass andEventID: kAEReopenApplication];
     }
 }
+
+#include "FLAudio_mac.h"

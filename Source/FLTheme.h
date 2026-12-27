@@ -5,6 +5,7 @@
 #include "Media.h"
 #include "LocalServer.h"
 #include "FLLocator.h"
+#include "CharmImage.h"
 #include <array>
 
 // FL-Studio-Theme (.flstheme): Textdatei mit Key=Value, UTF-8 mit BOM, CRLF.
@@ -45,6 +46,7 @@ struct FLTheme
     // ein waagerechter Streifen aus gleich breiten Einzelbildern (so machen es die Themes von Image-Line).
     bool flSplashOn = false;
     juce::File flSplashImage;
+    bool bootCutout = true;            // Hintergrund des eigenen Bilds automatisch entfernen (wie beim Fenster-Anhaenger)
     juce::String backgroundMediaFile, backgroundLink;
 
     bool hasMovingBackground() const { return backgroundMediaSource().isNotEmpty(); }
@@ -380,6 +382,7 @@ struct FLTheme
         p.setValue ("theme.bootStyle", bootStyle);
         p.setValue ("theme.bootBackdrop", bootBackdrop);
         p.setValue ("theme.bootText", bootText);
+        p.setValue ("theme.bootCutout", bootCutout);
     }
 
     void load (juce::PropertiesFile& p)
@@ -400,6 +403,7 @@ struct FLTheme
         bootStyle = juce::jlimit (0, bootStyleCount - 1, p.getIntValue ("theme.bootStyle", bootSource == 2 ? 0 : 2));
         bootBackdrop = p.getBoolValue ("theme.bootBackdrop", bootSource != 2);
         bootText = p.getValue ("theme.bootText");
+        bootCutout = p.getBoolValue ("theme.bootCutout", ! flSplashImage.existsAsFile());    // schon eingerichtete Bilder bleiben, wie sie sind
     }
 
     static constexpr int bootStyleCount = 7;
@@ -447,11 +451,31 @@ struct FLTheme
     }
 
     // ---------- FL-Bootlogo-Generator
+    // Eigenes Bild, auf Wunsch freigestellt. Das Ergebnis wird gemerkt (Vorschau und Schreiben brauchen es mehrmals).
+    CharmImage::Cutout bootPicture() const
+    {
+        static juce::CriticalSection lock; static juce::String cachedFor; static CharmImage::Cutout cached;
+        const juce::ScopedLock sl (lock);
+        const auto key = flSplashImage.getFullPathName() + "|" + juce::String (flSplashImage.getLastModificationTime().toMilliseconds())
+                       + "|" + juce::String (flSplashImage.getSize()) + (bootCutout ? "|frei" : "|ganz");
+        if (key != cachedFor)
+        {
+            CharmImage::Cutout c;
+            auto img = juce::ImageFileFormat::loadFrom (flSplashImage);
+            if (bootCutout) c = CharmImage::cutout (img, 1600);
+            // nichts freigestellt: das unveraenderte Bild (der Anhaenger rundet dann die Ecken, das passt hier nicht)
+            if (! bootCutout || c.mode == CharmImage::Mode::Whole) { c = {}; c.image = img; c.mode = bootCutout ? CharmImage::Mode::Whole : CharmImage::Mode::Kept; }
+            cached = c; cachedFor = key;
+        }
+        return cached;
+    }
+    juce::File bootStripFile() const { return themeFolder().getChildFile (fileStem() + "_Startbild.png"); }
+
     // Das Motiv: OSTLERTEKKER-Logo, eigener Text in Chrom-Schrift oder eigenes Bild (ARGB, durchsichtiger Rand bleibt)
     juce::Image bootArt (int maxW, int maxH) const
     {
         juce::Image src;
-        if (bootSource == 2) src = juce::ImageFileFormat::loadFrom (flSplashImage);
+        if (bootSource == 2) src = bootPicture().image;
         else if (bootSource == 0) src = Theme::logo();
         if (bootSource == 1 || ! src.isValid())
         {
@@ -486,7 +510,7 @@ struct FLTheme
     juce::Image makeBootStrip (int& fw, int& fh) const
     {
         fw = bootW; fh = bootH;
-        auto art = bootArt (bootBackdrop ? juce::roundToInt (fw * 0.74f) : fw - 20, bootBackdrop ? juce::roundToInt (fh * 0.5f) : fh - 20);
+        auto art = bootArt (bootBackdrop ? juce::roundToInt (fw * 0.74f) : fw - 20, bootBackdrop ? juce::roundToInt (fh * (bootSource == 2 && bootCutout ? 0.82f : 0.5f)) : fh - 20);
         if (! art.isValid()) return {};
         if (! bootBackdrop) { fw = art.getWidth() + 20; fh = art.getHeight() + 20; }
         auto e = effect() != HoloFx::Effect::none ? effect() : HoloFx::Effect::multichrome;

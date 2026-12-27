@@ -158,3 +158,9 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## KORG Custom Lab – Electribe Manager
+
+Der Aufbau der ESX-1-Dateien stammt aus KORGs „ESX-1 MIDI Implementation“ und der Beschreibung im npm-Paket „electribe“
+(lammas, MIT-Lizenz), der Aufbau der electribe-Dateien aus KORGs MIDI Implementation und öffentlichen Formatbeschreibungen
+der Community. Alles wurde an echten Dateien nachgeprüft. Es wurde kein fremder Code übernommen, Werksdaten von KORG sind nicht enthalten.

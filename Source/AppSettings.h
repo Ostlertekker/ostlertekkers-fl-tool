@@ -81,6 +81,9 @@ struct AppSettings
     OverlaySettings overlay;
     juce::int64 updateLastCheck = 0, updateSnoozeUntil = 0;   // Millisekunden seit 1970
     FLTheme theme;
+    bool meterOn = false, meterWave = false;      // Mini-Meter ueber FL: an, Wellenform statt Spektrum
+    juce::String meterBounds;
+    bool splashBoxByUs = false;     // das FL Tool hat in FL "Show startup splash screen" eingeschaltet
     bool themeAutoInstall = false;   // Theme bei jedem FL-Start neu in FL schreiben
     Nano::Settings nano;
 
@@ -203,6 +206,10 @@ struct AppSettings
         o.mediaOpacity = juce::jlimit (0.0f, 1.0f, o.mediaOpacity);
         o.corner = juce::jlimit (0, 3, o.corner);
         theme.load (p);
+        meterOn = p.getBoolValue ("meter.on", false);
+        meterWave = p.getBoolValue ("meter.wave", false);
+        meterBounds = p.getValue ("meter.bounds");
+        splashBoxByUs = p.getBoolValue ("fl.splashBoxByUs", false);
         themeAutoInstall = p.getBoolValue ("theme.autoInstall", themeAutoInstall);
         nano.load (p);
     }
@@ -240,6 +247,10 @@ struct AppSettings
         p.setValue ("charm.image", charmImage);
         p.setValue ("charm.removeBg", charmRemoveBg);
         p.setValue ("language", language);
+        p.setValue ("fl.splashBoxByUs", splashBoxByUs);
+        p.setValue ("meter.on", meterOn);
+        p.setValue ("meter.wave", meterWave);
+        p.setValue ("meter.bounds", meterBounds);
 
         auto& o = overlay;
         p.setValue ("overlay.enabled", o.enabled);

@@ -58,6 +58,7 @@ public:
     {
         auto r = settings.theme.install (mainScreenSize());
         if (r.failed()) message ("FL-Design", r.getErrorMessage());
+        else { FLBootLogo::applyNow (settings.theme, settings.splashBoxByUs); settings.save(); }
         changed();
     }
     void chooseFL()

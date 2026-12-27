@@ -5,6 +5,7 @@
 #include "AppSettings.h"
 #include "Theme.h"
 #include "SplashWindow.h"
+#include "MiniMeter.h"
 #include "Overlay.h"
 #include "Pages.h"
 #include "LocalServer.h"
@@ -108,6 +109,7 @@ public:
     {
         midiWatch.stopTimer();
         tray.reset();
+        meter.reset();
         overlay.reset();
         bootSound.reset();
         splash.reset();
@@ -247,6 +249,10 @@ private:
         window->wantsPin = [this] { return content != nullptr && content->wantsPin(); };
         content->onPin = [this] (bool on) { if (window != nullptr) window->setPinned (on); };
         content->applyPin();
+        if (meter == nullptr) { meter = std::make_unique<MiniMeter::Controller> (*settings); }
+        meter->onChanged = [this] { if (content != nullptr) content->showMeterState(); };
+        content->onMeter = [this] (bool on) { if (meter != nullptr) meter->setVisible (on); };
+        meter->setVisible (settings->meterOn);
         window->onClose = [this]
         {
             if (content != nullptr && content->wantsBackground() && Background::enabled()) goToBackground();
@@ -287,6 +293,16 @@ private:
             juce::Logger::writeToLog (juce::String ("FL-Themes (") + when + "): " + juce::String (n) + " fuer aeltere FL-Version entschaerft");
     }
 
+    // Bootlogo auch in FLs eigenen Einstellungen eintragen, sonst zeigt FL es nicht (siehe FLBootLogo.h)
+    void setupBootLogo (const char* when)
+    {
+        const bool before = settings->splashBoxByUs;
+        const auto o = FLBootLogo::applyNow (settings->theme, settings->splashBoxByUs);
+        if (before != settings->splashBoxByUs) settings->save();
+        juce::Logger::writeToLog (juce::String ("FL-Bootlogo (") + when + "): " + (o == FLBootLogo::Outcome::done ? "in FL eingetragen" : o == FLBootLogo::Outcome::unchanged ? "nichts zu tun"
+                                    : o == FLBootLogo::Outcome::flRunning ? "FL laeuft, spaeter" : "Theme noch nicht uebernommen"));
+    }
+
     void ensureNano (const char* when)
     {
         auto st = Nano::installState();
@@ -324,7 +340,7 @@ private:
         if (settings == nullptr) return;
         const bool running = Platform::findFL().running;
         if (flWasRunning && ! running)      // FL schreibt seine Einstellungen beim Beenden, darum kurz warten
-            juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) { ensureNano ("FL beendet"); repairThemes ("FL beendet"); } });
+            juce::Timer::callAfterDelay (4000, [this] { if (settings != nullptr && window != nullptr) { ensureNano ("FL beendet"); repairThemes ("FL beendet"); setupBootLogo ("FL beendet"); } });
         flWasRunning = running;
         if (Nano::installState() == Nano::InstallState::current && ! Nano::cfgCurrent (settings->nano))
             Nano::writeCfg (settings->nano);
@@ -358,6 +374,7 @@ private:
         }
         FLLocator::chosen() = settings->flPath;
         repairThemes ("FL-Start");
+        setupBootLogo ("FL-Start");
         // Eigenes FL-Startbild aktiv: kein Startbildschirm vom FL Tool, FL zeigt sein (eigenes) Startbild selbst
         if (settings->theme.usesOwnFLSplash() && ! FLLocator::simpleThemes())
         {
@@ -425,6 +442,7 @@ private:
     std::unique_ptr<SplashWindow> splash;
     std::unique_ptr<StartSound> bootSound;
     std::unique_ptr<OverlayController> overlay;
+    std::unique_ptr<MiniMeter::Controller> meter;
 };
 
 inline void FLToolApplication::Auditor::timerCallback()

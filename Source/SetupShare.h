@@ -24,7 +24,7 @@ namespace SetupShare
     inline bool isFileKey (const juce::String& key)
     {
         return key == "splash.image" || key == "splash.mediaFile" || key == "splash.sound"
-            || key == "theme.bgImage" || key == "theme.bgMedia";
+            || key == "theme.bgImage" || key == "theme.flSplashImage" || key == "theme.bgMedia";
     }
 
     inline juce::Result exportTo (AppSettings& settings, juce::File target)

@@ -11,6 +11,7 @@
 #include "HoloColorPack.h"
 #include "StartSound.h"
 #include "NanoWidgets.h"
+#include "FLBootLogo.h"
 
 // Farbfeld: Klick oeffnet einen Farbwaehler
 class ColourField : public juce::Component, private juce::ChangeListener
@@ -415,12 +416,13 @@ public:
         // --- FL-Start: Bootlogo
         auto& spl = section (tabBoot, "FL-Bootlogo", de ("Animiertes Startlogo direkt in FL Studio"));
         spl.add ("Eigenes FL-Bootlogo", de ("Ersetzt das FL-Studio-Logo beim Start. Der Startbildschirm vom FL Tool wird dann übersprungen, damit du dein Bootlogo siehst."), &splashOn, 44);
+        splashRow = spl.add ("Eigenes Bild", de ("PNG, JPG oder GIF. Der Hintergrund wird automatisch entfernt."), &splashFile, 300);
+        cutRow = spl.add (de ("Bildhintergrund entfernen"), de ("An: Nur das Motiv. Aus: Das ganze Bild."), &cutBtn, 44);
         bootSrcRow = spl.add ("Motiv", {}, &bootSrc, 240);
         bootTextRow = spl.add ("Text", de ("Wird in Chrom-Schrift gesetzt. Leer = Name des Themes."), &bootText, 240);
-        splashRow = spl.add ("Bild", de ("PNG, JPG oder GIF – wird automatisch auf die richtige Größe gebracht."), &splashFile, 300);
         bootStyleRow = spl.add ("Animation", {}, &bootStyle, 240);
         bootBackRow = spl.add ("Effekt dahinter", de ("Der animierte Hintergrund-Effekt läuft hinter dem Logo mit."), &bootBack, 44);
-        splashNote = spl.add ("Hinweis", de ("Nach „In FL übernehmen“ in FL einmal dieses Theme wählen (Options → Theme). Beim nächsten FL-Start erscheint dein Bootlogo."), nullptr, 0);
+        splashNote = spl.add ("Hinweis", de ("Nach „In FL übernehmen“ erscheint dein Bootlogo beim nächsten FL-Start. Das FL Tool schaltet das Startbild in FL dafür selbst ein."), nullptr, 0);
 
         // --- FL-Start: Bootsound
         auto& snd = section (tabBoot, "Bootsound", de ("Läuft beim Start von FL – auch wenn der Startbildschirm übersprungen wird"));
@@ -520,6 +522,8 @@ public:
             if (settings.theme.flSplashOn && settings.theme.bootSource == 2 && ! settings.theme.flSplashImage.existsAsFile()) pickSplash();
             refreshAll(); changed (false);
         };
+        cutBtn.onClick = [this] { settings.theme.bootCutout = cutBtn.getToggleState(); changed (false); };
+        bootPreview.onReady = [this] { showCutState(); };
         splashFile.button.onClick = [this] { pickSplash(); };
         install.onClick = [this] { installNow(); };
         templateBtn.setButtonText (de ("Hinzufügen …"));
@@ -616,7 +620,9 @@ private:
         accent->repaint(); second->repaint(); textCol->repaint();
         controls.refresh();
         splashOn.setToggleState (t.flSplashOn, juce::dontSendNotification);
-        splashRow->setVisible (t.flSplashOn && t.bootSource == 2);
+        const bool ownPicture = t.flSplashOn && t.bootSource == 2 && t.flSplashImage.existsAsFile();
+        cutRow->setVisible (ownPicture);
+        cutBtn.setToggleState (t.bootCutout, juce::dontSendNotification);
         splashNote->setVisible (t.flSplashOn);
         for (auto* r : { bootSrcRow, bootStyleRow, bootBackRow }) r->setVisible (t.flSplashOn);
         bootTextRow->setVisible (t.flSplashOn && t.bootSource == 1);
@@ -633,6 +639,13 @@ private:
         splashFile.name.setText (t.flSplashImage.existsAsFile() ? t.flSplashImage.getFileName() : juce::String ("Kein Bild"), juce::dontSendNotification);
         preview.refreshBackground();
         updateAdvancedHeight();
+    }
+
+    // Unter dem Schalter steht, was mit dem Bild passiert ist (sobald die Vorschau fertig ist)
+    void showCutState()
+    {
+        const auto& t = settings.theme;
+        if (t.usesOwnFLSplash() && t.bootSource == 2) cutRow->setDescription (CharmImage::describe (t.bootPicture().mode, Lang::english()));
     }
 
     void updateAdvancedHeight()
@@ -673,10 +686,14 @@ private:
     {
         settings.save();
         auto result = settings.theme.install (mainSize());
+        auto boot = FLBootLogo::Outcome::unchanged;
+        if (result.wasOk()) { boot = FLBootLogo::applyNow (settings.theme, settings.splashBoxByUs); settings.save(); }
         status.setColour (juce::Label::textColourId, result.wasOk() ? Theme::ok : Theme::warn);
         status.setText (result.wasOk() ? de ("✓ „") + settings.theme.name + de ("“ ist jetzt in FL verfügbar.")
                             + (FLLocator::simpleThemes() && (settings.theme.hasMovingBackground() || settings.theme.usesOwnFLSplash())
-                                   ? " " + de ("Für ältere FL-Versionen mit stehendem Bild und FL-Startbild.") : juce::String()) : result.getErrorMessage(),
+                                   ? " " + de ("Für ältere FL-Versionen mit stehendem Bild und FL-Startbild.") : juce::String())
+                            + (boot == FLBootLogo::Outcome::flRunning && settings.theme.usesOwnFLSplash()
+                                   ? " " + de ("FL läuft gerade: Beende FL und starte es danach über das FL Tool, dann kommt dein Bootlogo.") : juce::String()) : result.getErrorMessage(),
                         juce::dontSendNotification);
     }
 
@@ -704,6 +721,16 @@ private:
             });
     }
 
+public:
+    void useBootImage (const juce::File& f)
+    {
+        auto& t = settings.theme;
+        t.flSplashImage = FLBootLogo::keepCopy (f);
+        t.flSplashOn = true; t.bootSource = 2; t.bootCutout = true;
+        refreshAll();
+        changed (false);
+    }
+private:
     void pickSplash()
     {
         chooser = std::make_unique<juce::FileChooser> (de ("Startbild wählen"), juce::File::getSpecialLocation (juce::File::userPicturesDirectory),
@@ -719,8 +746,7 @@ private:
                         status.setText (de ("Dieses Bild kann nicht gelesen werden."), juce::dontSendNotification);
                         return;
                     }
-                    settings.theme.flSplashImage = fc.getResult();
-                    settings.theme.flSplashOn = true;
+                    useBootImage (fc.getResult());
                 }
                 else if (! settings.theme.flSplashImage.existsAsFile()) settings.theme.flSplashOn = false;
                 refreshAll();
@@ -819,9 +845,9 @@ private:
     std::unique_ptr<SwatchButton> accent, second, textCol;
     juce::Slider lightness, contrast;
     Ui::FilePickRow bgFile, splashFile;
-    juce::ToggleButton splashOn;
+    juce::ToggleButton splashOn, cutBtn;
     juce::Label hint, status;
-    Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr, *splashRow = nullptr, *splashNote = nullptr;
+    Ui::Row *bgFileRow = nullptr, *bgLinkRow = nullptr, *bgNoteRow = nullptr, *advancedRow = nullptr, *splashRow = nullptr, *cutRow = nullptr, *splashNote = nullptr;
     bool pendingBackground = false, presetDirty = false, pendingBoot = false;
     std::unique_ptr<juce::FileChooser> chooser;
 };

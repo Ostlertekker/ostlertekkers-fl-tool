@@ -174,3 +174,5 @@ namespace Platform
 
     void onReopen (std::function<void()>) {}
 }
+
+#include "FLAudio_win.h"

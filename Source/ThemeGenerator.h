@@ -55,6 +55,9 @@ namespace ThemeGen
         fresh.backgroundLink = target.backgroundLink;
         fresh.flSplashImage = target.flSplashImage;
         fresh.bootText = target.bootText;
+        fresh.bootCutout = target.bootCutout;
+        if (target.flSplashOn && target.bootSource == 2 && target.flSplashImage.existsAsFile())      // eigenes Bild bleibt auch mit neuem Theme das Bootlogo
+        { fresh.flSplashOn = true; fresh.bootSource = 2; fresh.bootBackdrop = target.bootBackdrop; }
         target = fresh;
     }
 
@@ -229,12 +232,13 @@ namespace ThemeGen
                 juce::MessageManager::callAsync ([safe, strip, fw, fh, id]
                 {
                     if (safe == nullptr || id != safe->generation) return;
-                    safe->strip = strip; safe->frameW = fw; safe->frameH = fh; safe->frame = 0; safe->busy = false; safe->repaint();
+                    safe->strip = strip; safe->frameW = fw; safe->frameH = fh; safe->frame = 0; safe->busy = false; safe->repaint(); if (safe->onReady) safe->onReady();
                 });
             });
             repaint();
         }
 
+        std::function<void()> onReady;
         bool isBusy() const { return busy; }
         const juce::Image& getStrip() const { return strip; }
         int getFrameW() const { return frameW; }

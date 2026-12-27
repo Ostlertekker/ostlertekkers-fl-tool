@@ -176,6 +176,12 @@ public:
         : Ui::Page (de ("Über FL"), de ("Was das FL Tool über dem FL-Fenster einblendet. Klicks gehen durch, FL bleibt normal bedienbar.")),
           settings (s), onChanged (std::move (changed))
     {
+        auto& mm = form.section ("Mini-Meter");
+        mm.add ("Mini-Meter zeigen", de ("Kleines Fenster mit Pegel, Spektrum, Stereobild und Lautheit. Reagiert auf die Musik aus FL Studio."), &meterOn, 44);
+        meterStyle.addItem ("Spektrum", 1); meterStyle.addItem ("Wellenform", 2);
+        mm.add ("Ansicht", de ("Umschalten geht auch per Doppelklick auf das Fenster. Ziehen verschiebt es, die Ecke unten rechts ändert die Größe."), &meterStyle, 180);
+        meterOn.onClick = [this] { if (onMeter) onMeter (meterOn.getToggleState()); };
+        meterStyle.onChange = [this] { settings.meterWave = meterStyle.getSelectedId() == 2; settings.save(); };
         auto& wm = form.section ("Wasserzeichen");
         Ui::caption (alwaysOn, 13.0f);
         alwaysOn.setText ("Immer an", juce::dontSendNotification);
@@ -228,6 +234,8 @@ public:
     {
         loading = true;
         auto& o = settings.overlay;
+        meterOn.setToggleState (settings.meterOn, juce::dontSendNotification);
+        meterStyle.setSelectedId (settings.meterWave ? 2 : 1, juce::dontSendNotification);
         mediaOn.setToggleState (o.mediaOn, juce::dontSendNotification);
         mediaSrc.setSelectedId (o.mediaSource == 2 ? 1 : o.mediaSource, juce::dontSendNotification);
         opacity.setValue (o.mediaOpacity * 100.0, juce::dontSendNotification);
@@ -247,7 +255,10 @@ public:
         relayout();
     }
 
+public:
+    std::function<void (bool)> onMeter;
 private:
+    juce::ToggleButton meterOn; juce::ComboBox meterStyle;
     void store()
     {
         if (loading) return;
@@ -474,6 +485,9 @@ public:
             if (auto* top = getTopLevelComponent()) { top->sendLookAndFeelChange(); if (auto* w = dynamic_cast<juce::ResizableWindow*> (top)) w->setBackgroundColour (Theme::bg); }
             repaint();
         };
+        addAndMakeVisible (meterBtn);
+        meterBtn.onClick = [this] { if (onMeter) onMeter (! settings.meterOn); };
+        overlay.onMeter = [this] (bool on) { if (onMeter) onMeter (on); };
         addAndMakeVisible (compactBtn);
         compactBtn.onClick = [this] { setCompact (! settings.compactSidebar); };
         addAndMakeVisible (discord);
@@ -536,7 +550,9 @@ public:
     void releaseMidi() { nano.releaseMidi(); nova.releaseMidi(); }
     // Fenster zu, Programm laeuft weiter: alles anhalten, was nur mit Fenster Sinn ergibt
     void goToBackground() { nova.goHome(); show (0); nano.releaseMidi(); }
-    bool wantsBackground() const { return nova.unlocked(); }
+    bool wantsBackground() const { return nova.unlocked() || settings.meterOn; }
+    std::function<void (bool)> onMeter;
+    void showMeterState() { meterBtn.setToggleState (settings.meterOn, juce::dontSendNotification); overlay.refresh(); }
     // Pruefmodus (--audit-shots <ordner>): jede Seite als Bild, dazu der ganze Inhalt jeder Seite (gescrollt)
     int numPages() const { return (int) pages.size(); }
     bool auditing = false;
@@ -676,7 +692,7 @@ public:
         auto r = getLocalBounds();
         const bool hidden = sidebarHidden();
         for (auto* b : nav) b->setVisible (! hidden);
-        for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen, (juce::Component*) &compactBtn }) c->setVisible (! hidden);
+        for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen, (juce::Component*) &compactBtn, (juce::Component*) &meterBtn }) c->setVisible (! hidden);
         if (settings.compactSidebar) glitchLogo.setVisible (false);
         menuBtn.setVisible (hidden);
         pinBtn.setVisible (currentPage != kickPage || ! hidden);          // Kick Builder oeffnet eigene Fenster (Synths), die sonst dahinter laegen
@@ -717,8 +733,8 @@ public:
         glitchLogo.setBounds (20, 30, bar - 40, 48);
         pinBtn.setBounds (small ? (bar - 26) / 2 : bar - 32, small ? 12 : 5, 26, 26); pinBtn.toFront (false);
         const int by = getHeight() - 40;
-        if (small) { compactBtn.setBounds ((bar - 28) / 2, by, 28, 28); fullscreen.setBounds ((bar - 28) / 2, by - 34, 28, 28); discord.setBounds (10, by - 72, bar - 20, 32); }
-        else { compactBtn.setBounds (bar - 42, by, 28, 28); fullscreen.setBounds (bar - 74, by, 28, 28); discord.setBounds (10, by - 42, bar - 20, 34); }
+        if (small) { compactBtn.setBounds ((bar - 28) / 2, by, 28, 28); fullscreen.setBounds ((bar - 28) / 2, by - 34, 28, 28); meterBtn.setBounds ((bar - 28) / 2, by - 68, 28, 28); discord.setBounds (10, by - 106, bar - 20, 32); }
+        else { compactBtn.setBounds (bar - 42, by, 28, 28); fullscreen.setBounds (bar - 74, by, 28, 28); meterBtn.setBounds (bar - 106, by, 28, 28); discord.setBounds (10, by - 42, bar - 20, 34); }
     }
 
     // F11 (alle Systeme) bzw. Ctrl+Cmd+F (Mac) schaltet Vollbild um
@@ -823,6 +839,19 @@ private:
         }
     };
     CompactButton compactBtn;
+    // Mini-Meter ein/aus: vier kleine Pegel, farbig = an
+    struct MeterButton : juce::Button
+    {
+        MeterButton() : juce::Button ("Mini-Meter") { setTooltip (Lang::tr ("Mini-Meter ein/aus")); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const bool on = getToggleState(); auto r = getLocalBounds().toFloat().reduced (1.0f);
+            if (on || over || down) { g.setColour (on ? Theme::red.withAlpha (down ? 1.0f : 0.9f) : juce::Colours::white.withAlpha (down ? 0.2f : 0.1f)); g.fillRoundedRectangle (r, 7.0f); }
+            auto c = r.withSizeKeepingCentre (15.0f, 14.0f); g.setColour (on ? juce::Colours::white : Theme::chrome.withAlpha (over ? 0.95f : 0.65f));
+            const float hs[] = { 0.45f, 0.8f, 1.0f, 0.6f }; for (int i = 0; i < 4; ++i) { const float h = c.getHeight() * hs[i]; g.fillRoundedRectangle (c.getX() + (float) i * 4.0f, c.getBottom() - h, 2.6f, h, 1.2f); }
+        }
+    };
+    MeterButton meterBtn;
     std::vector<std::pair<juce::String, int>> groupTitles;
     // Pinnadel: schraeg und grau = lose, gerade und farbig = Fenster bleibt ueber FL
     struct PinButton : juce::Button

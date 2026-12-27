@@ -15,3 +15,10 @@ namespace Platform
     bool regDelete (const juce::String&, const juce::String&) { return false; }
     void onReopen (std::function<void()>) {}
 }
+
+#include "FLAudio.h"
+namespace FLAudio
+{
+    struct NoListener final : Listener { State state() const override { return State::waitingForFL; } };
+    std::unique_ptr<Listener> listen (Callback, int) { return std::make_unique<NoListener>(); }
+}

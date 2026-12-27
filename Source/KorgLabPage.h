@@ -4,6 +4,7 @@
 #include "Text.h"
 #include "Ui.h"
 #include "NanoWidgets.h"
+#include "ElectribePage.h"
 #include "KorgCore.h"
 #include <optional>
 
@@ -432,7 +433,18 @@ public:
         updateTabs();
         refreshAll();
         showTab (tabIds.front());
+        // Zwei Bereiche: Geraete (wie bisher) und Electribe Manager
+        addAndMakeVisible (areas); areas.onChange = [this] (int i) { showArea (i); };
+        addChildComponent (manager); manager.photo = [] (const juce::String& id) { return KorgPhoto::thumbnail (id); }; manager.refreshMap();
     }
+    enum Area { areaDevices, areaManager };
+    void showArea (int i)
+    {
+        areas.setSelected (i, false); viewport.setVisible (i == areaDevices); manager.setVisible (i == areaManager);
+        subtitle = i == areaManager ? de ("ESX-1- und electribe-Projekte öffnen, bearbeiten, speichern und exportieren.") : de ("Wähle dein Gerät. Du siehst nur, was bei genau diesem Gerät wirklich funktioniert.");
+        if (i == areaManager && ! manager.isEditing()) manager.refreshMap(); repaint();
+    }
+    TribeUi::Manager& getManager() { return manager; }
     ~KorgLabPage() override { poll.stopTimer(); for (auto* d : downloads) d->cancel(); downloads.clear(); }
 
     enum { tabFirmware, tabInstall, tabBackup, tabAnalysis, tabBoot, tabHelp };
@@ -560,7 +572,11 @@ public:
     juce::String getLastMessage() const { return lastMessage; }
     void setDetails (bool on) { details = on; detailsBtn.setButtonText (on ? de ("Technische Details ausblenden") : de ("Technische Details zeigen")); refreshAll(); relayout(); }
 
-    void resized() override { Ui::Page::resized(); relayout(); }
+    void resized() override
+    {
+        Ui::Page::resized(); relayout(); areas.setBounds (getWidth() - 22 - 320, 24, 320, 32);
+        manager.setBounds (getLocalBounds().withTrimmedTop (84).withTrimmedLeft (36).withTrimmedRight (22).withTrimmedBottom (26));
+    }
 
 private:
     juce::Rectangle<int> contentArea() const override
@@ -1625,4 +1641,7 @@ public:
     juce::StringArray zipNames() const { juce::StringArray n; for (auto& e : Korg::zipEntries (analysedFile)) n.add (e.name); return n; }
     juce::String zipPreviewOf (int i) { zipList.select (i); return zipPreview.getText(); }
     bool detailsShown() const { return detailsCard != nullptr && detailsCard->isVisible(); }
+
+    NanoUi::SegmentBar areas { juce::StringArray { juce::String::fromUTF8 ("Geräte"), "Electribe Manager" } };
+    TribeUi::Manager manager;
 };
