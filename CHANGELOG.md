@@ -2,6 +2,28 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.83 – Neue Oberfläche und Fehlerbehebungen
+
+**Oberfläche**
+- Menü neu geordnet: Start, Controller, Design & Stage, Tools, System. Die Leiste lässt sich schmal schalten (nur Symbole).
+- Übersicht ist jetzt ein Dashboard: Systemstatus, Schnellzugriff, Setup und letzte Aktualisierungen.
+- Neuer Bereich „Einstellungen“ mit Allgemein, Erscheinungsbild, FL Studio, Setup & Backup und System.
+- Einheitliche Karten, Knöpfe, Schalter, Auswahlfelder und Menüs auf allen Seiten. Hintergrund: Anthrazit oder tiefes Schwarz.
+
+**nanoKONTROL2**
+- Zweite nano nachträglich anstecken oder eine abziehen: Die Live-Vorschau verbindet sich von selbst neu.
+- Kabel kurz raus und wieder rein: Die nano wird sofort neu eingestellt.
+- Mac: Anstecken wird auch erkannt, wenn vorher gar kein MIDI-Gerät da war. Hilfsprogramme von FL gelten nicht mehr als laufendes FL.
+- Windows: Einstellungen springen nicht mehr auf eine alte Datei zurück, wenn es mehrere Dokumente-Ordner gibt.
+- Tasten-Funktionen „Kanal stumm/solo“ gehen auch in älteren FL-Versionen.
+- Antwortet das Gerät nicht, stellt das Skript die nano trotzdem ein.
+- Lange Patterns mit vielen verknüpften Tasten bremsen FL nicht mehr.
+
+**Weitere Fehler**
+- Windows: „Jetzt neu starten“ nach dem Sprachwechsel startet das FL Tool wieder. FL Studio wird auch auf anderen Laufwerken gefunden.
+- Bei der Auswahl von FL Studio wird geprüft, ob es wirklich FL ist.
+- Der Becher verdeckt im Kick Builder und in NovaStage keine Knöpfe mehr (dort ausgeblendet) und wird im kleinen Fenster kleiner.
+
 ## 2.0.82 – Pinnadel
 
 - **Pinnadel** oben in der linken Ecke, auch in NovaStage: Klick hält das Fenster über FL Studio, noch ein Klick löst es.

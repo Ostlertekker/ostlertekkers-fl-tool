@@ -308,7 +308,7 @@ namespace Charm
             refreshImage();
             auto local = anchorFor (owner.getLocalBounds(), side);
             // angepinntes Mini-Fenster: Anhaenger entsprechend kleiner und naeher am Rand
-            const float f = juce::jlimit (0.4f, 1.0f, (float) owner.getWidth() / 885.0f);
+            const float f = juce::jlimit (0.4f, 1.0f, (float) owner.getWidth() / 1180.0f);
             if (std::abs (f - shrink) > 0.001f) { shrink = f; repaint(); }
             local.x += juce::roundToInt ((1.0f - f) * (float) (side == 1 ? -inset : inset));
             // Bewegung des Fensters auf dem Bildschirm treibt das Pendel an

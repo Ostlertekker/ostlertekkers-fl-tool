@@ -13,8 +13,11 @@ namespace FLLocator
             for (auto& f : dir.findChildFiles (juce::File::findDirectories, false, "FL Studio*.app"))
                 found.add (f);
        #elif JUCE_WINDOWS
-        for (auto base : { juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory),
-                           juce::File::getSpecialLocation (juce::File::globalApplicationsDirectoryX86) })
+        juce::Array<juce::File> bases { juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory),
+                                        juce::File::getSpecialLocation (juce::File::globalApplicationsDirectoryX86) };
+        static const auto drives = [] { juce::Array<juce::File> d, all; juce::File::findFileSystemRoots (all); for (auto& r : all) if (r.isOnHardDisk()) d.add (r); return d; }();
+        for (auto& r : drives) { bases.addIfNotAlreadyThere (r.getChildFile ("Program Files")); bases.addIfNotAlreadyThere (r); }       // FL auf D:, E: ...
+        for (auto& base : bases)
             for (auto& dir : base.getChildFile ("Image-Line").findChildFiles (juce::File::findDirectories, false, "FL Studio*"))
                 for (auto name : { "FL64.exe", "FL.exe" })
                     if (dir.getChildFile (name).existsAsFile()) { found.add (dir.getChildFile (name)); break; }
@@ -44,6 +47,16 @@ namespace FLLocator
         return f.isDirectory() && f.hasFileExtension ("app");
        #else
         return f.existsAsFile();
+       #endif
+    }
+
+    // Hat der Nutzer beim Auswaehlen wirklich FL Studio getroffen?
+    inline bool looksLikeFL (const juce::File& f)
+    {
+       #if JUCE_MAC
+        return isValid (f) && f.getFileName().containsIgnoreCase ("FL Studio");
+       #else
+        return isValid (f) && f.getFileName().startsWithIgnoreCase ("FL");
        #endif
     }
 

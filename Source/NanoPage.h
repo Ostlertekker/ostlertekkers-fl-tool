@@ -201,7 +201,7 @@ public:
 
         chase.onChange = [this]
         {
-            int connected = 0; for (auto& d : juce::MidiOutput::getAvailableDevices()) connected += d.name.containsIgnoreCase ("nanoKONTROL2") ? 1 : 0;
+            int connected = 0; for (auto& d : juce::MidiOutput::getAvailableDevices()) connected += FLMidiSetup::isNano (d.name) ? 1 : 0;
             if (! loading && Nano::dropHidingShows (Nano::Samples::store().shows, samplePortList, connected)) refreshOwnShow();
             store(); device.showChase();
         };
@@ -772,7 +772,7 @@ public:
         settings.nano.chase = ownInUse() ? "GAMING" : "STUDIO";
         if (ownInUse())
         {
-            int connected = 0; for (auto& d : juce::MidiOutput::getAvailableDevices()) connected += d.name.containsIgnoreCase ("nanoKONTROL2") ? 1 : 0;
+            int connected = 0; for (auto& d : juce::MidiOutput::getAvailableDevices()) connected += FLMidiSetup::isNano (d.name) ? 1 : 0;
             if (Nano::dropHidingShows (Nano::Samples::store().shows, samplePortList, connected)) refreshOwnShow();
         }
         ownChanged();

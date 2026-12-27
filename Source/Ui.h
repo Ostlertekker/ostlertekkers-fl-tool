@@ -128,15 +128,16 @@ namespace Ui
 
         void paint (juce::Graphics& g) override
         {
-            // Gruppe wie in den macOS-Einstellungen / iOS "inset grouped"
-            // flach auf dem schwarzen Hintergrund: keine Flaeche, kein Rahmen - nur feine Trennlinien
+            // Gruppe wie in den macOS-Einstellungen: ruhige Flaeche mit feiner Kontur, Zeilen durch Haarlinien getrennt
             auto r = getLocalBounds().toFloat();
-            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            if (r.getHeight() < 2.0f) return;
+            if (! plain) Theme::paintCard (g, r);
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
             bool first = true;
             for (auto* row : rows)
             {
                 if (! row->isVisible()) continue;
-                if (! first) g.fillRect (16.0f, (float) row->getY() - 0.5f, r.getWidth() - 16.0f, 0.75f);   // eingerueckte Haarlinie
+                if (! first) g.fillRect (16.0f, (float) row->getY() - 0.5f, r.getWidth() - 32.0f, 0.75f);   // eingerueckte Haarlinie
                 first = false;
             }
         }
@@ -150,11 +151,12 @@ namespace Ui
                 int h = r->idealHeight (getWidth());
                 r->setBounds (0, y, getWidth(), h);
                 if (auto it = customs.find (r); it != customs.end())
-                    it->second->setBounds (r->getLocalBounds().reduced (16, 10));
+                    it->second->setBounds (r->getLocalBounds().reduced (plain ? 0 : 16, plain ? 0 : 10));
                 y += h;
             }
         }
 
+        bool plain = false;                                 // ohne Flaeche (eigene Kacheln darin)
     private:
         juce::OwnedArray<Row> rows;
         std::map<Row*, juce::Component*> customs;
@@ -188,10 +190,10 @@ namespace Ui
             {
                 if (! s->card->isVisible()) continue;
                 s->titleY = y;
-                y += s->hint.isNotEmpty() ? 40 : 24;
+                y += s->title.isEmpty() ? 0 : s->hint.isNotEmpty() ? 42 : 26;
                 int h = s->card->idealHeight (w);
                 s->card->setBounds (0, y, w, h);
-                y += h + 20;
+                y += h + 24;
             }
             if (footer != nullptr) { footer->setBounds (0, y, w, footerHeight); y += footerHeight + 10; }
             setSize (w, y + 10);
@@ -202,7 +204,7 @@ namespace Ui
         {
             for (auto* s : sections)
             {
-                if (! s->card->isVisible()) continue;
+                if (! s->card->isVisible() || s->title.isEmpty()) continue;
                 g.setColour (Theme::chrome.withAlpha (0.92f));
                 g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
                 g.drawText (Lang::tr (s->title), 6, s->titleY, getWidth() - 12, 18, juce::Justification::centredLeft);
@@ -210,7 +212,7 @@ namespace Ui
                 {
                     g.setColour (Theme::dim);
                     g.setFont (juce::FontOptions (12.0f));
-                    g.drawText (Lang::tr (s->hint), 6, s->titleY + 17, getWidth() - 12, 17, juce::Justification::centredLeft, true);
+                    g.drawText (Lang::tr (s->hint), 6, s->titleY + 18, getWidth() - 12, 17, juce::Justification::centredLeft, true);
                 }
             }
         }
@@ -248,7 +250,7 @@ namespace Ui
             g.fillAll (Theme::bg);
             auto r = getLocalBounds().reduced (36, 0);
             g.setColour (Theme::chrome);
-            g.setFont (juce::FontOptions (28.0f).withStyle ("Heavy"));
+            g.setFont (juce::FontOptions (24.0f).withStyle ("Heavy"));
             g.drawText (Lang::tr (title), r.getX(), 20, r.getWidth(), 36, juce::Justification::centredLeft);
             g.setColour (Theme::dim);
             g.setFont (juce::FontOptions (13.0f));

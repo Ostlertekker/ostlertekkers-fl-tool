@@ -109,29 +109,30 @@ private:
     }
 
     // ---------- Verbindung
-    static juce::String findDevice (const juce::Array<juce::MidiDeviceInfo>& list)
+    // Alle nanos in der Liste (Windows nennt zweite Anschluesse anderer Geraete "MIDIOUT2 (...)", die zaehlen nicht)
+    static juce::StringArray findDevices (const juce::Array<juce::MidiDeviceInfo>& list)
     {
-        for (auto& d : list)
-            if (d.name.containsIgnoreCase ("nanoKONTROL2")) return d.identifier;
-        return {};
+        juce::StringArray ids;
+        for (auto& d : list) if (FLMidiSetup::isNano (d.name)) ids.addIfNotAlreadyThere (d.identifier);
+        return ids;
     }
 
     void connect()
     {
-        auto outId = findDevice (juce::MidiOutput::getAvailableDevices());
-        if (outId.isEmpty()) { setStatus (Status::notFound); return; }
-        output = juce::MidiOutput::openDevice (outId);
-        if (output == nullptr) { setStatus (Status::notFound); return; }
-        extras.clear();
-        for (auto& d : juce::MidiOutput::getAvailableDevices())
-            if (d.identifier != outId && d.name.containsIgnoreCase ("nanoKONTROL2"))
-                if (auto o = juce::MidiOutput::openDevice (d.identifier)) extras.push_back (std::move (o));
-
-        auto inId = findDevice (juce::MidiInput::getAvailableDevices());
-        if (inId.isNotEmpty())
+        extras.clear(); openOuts.clear();
+        for (auto& id : findDevices (juce::MidiOutput::getAvailableDevices()))
         {
-            input = juce::MidiInput::openDevice (inId, this);
-            selfRef = juce::WeakReference<NanoLive> (this);   // im Haupt-Thread anlegen, nicht im MIDI-Thread
+            auto o = juce::MidiOutput::openDevice (id); if (o == nullptr) continue;          // belegt (z. B. KORG KONTROL Editor)
+            openOuts.add (id);
+            if (output == nullptr) output = std::move (o); else extras.push_back (std::move (o));
+        }
+        if (output == nullptr) { setStatus (Status::notFound); return; }
+
+        const auto inIds = findDevices (juce::MidiInput::getAvailableDevices());
+        if (! inIds.isEmpty())
+        {
+            selfRef = juce::WeakReference<NanoLive> (this);   // im Haupt-Thread anlegen, vor dem Oeffnen (Antwort kommt im MIDI-Thread)
+            input = juce::MidiInput::openDevice (inIds[0], this);
             if (input != nullptr) input->start();
         }
         setStatus (Status::searching);
@@ -159,6 +160,7 @@ private:
         input.reset();
         extras.clear();
         output.reset();
+        openOuts.clear();
         configured = false;
     }
 
@@ -202,8 +204,14 @@ private:
                 if (status != Status::paused) { disconnect(); setStatus (Status::paused); }
                 return;
             }
-            bool present = findDevice (juce::MidiOutput::getAvailableDevices()).isNotEmpty();
-            if (! present && output != nullptr) disconnect();
+            const auto there = findDevices (juce::MidiOutput::getAvailableDevices());
+            const bool present = ! there.isEmpty();
+            // Eine offene nano ist weg, oder eine weitere wurde angesteckt: neu verbinden, sonst bleibt sie dunkel
+            bool changed = there != known;
+            for (auto& id : openOuts) changed = changed || ! there.contains (id);
+            changed = changed || replugged; replugged = false;
+            known = there;
+            if (output != nullptr && changed) { disconnect(); setStatus (Status::searching); }
             if (output == nullptr)
             {
                 if (present || status != Status::notFound) connect();
@@ -282,6 +290,9 @@ private:
     Status status = Status::off;
     std::unique_ptr<juce::MidiOutput> output;
     std::vector<std::unique_ptr<juce::MidiOutput>> extras;     // zweite, dritte ... nano bekommen dieselben LEDs
+    bool replugged = false;                                     // Kabel kurz raus und wieder rein: gleiche Kennung, aber das Geraet hat alles vergessen
+    juce::MidiDeviceListConnection plugs { juce::MidiDeviceListConnection::make ([this] { replugged = true; flCheckAt = juce::jmin (flCheckAt, juce::Time::getMillisecondCounterHiRes() + 300.0); }) };
+    juce::StringArray openOuts, known;                          // geoeffnete / zuletzt gesehene nanos
     std::unique_ptr<juce::MidiInput> input;
     std::array<int, 30> sent {};
     std::array<int, 30> pwmSent {};

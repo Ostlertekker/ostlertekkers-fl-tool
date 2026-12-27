@@ -25,10 +25,118 @@ class NanoKonfigTests(unittest.TestCase):
             sys.modules.pop(name, None)
         m = importlib.import_module("device_OstlerTekkers_NanoKonfig")
         sys.path.remove(self.dir)
+        self.loaded = getattr(self, "loaded", []) + [m]
         return m
 
     def tearDown(self):
+        for m in getattr(self, "loaded", []):
+            if not getattr(self, "errors_expected", False):
+                self.assertEqual(m.render_errors, 0, "Fehler beim Zeichnen der LEDs")
         shutil.rmtree(getattr(self, "dir", ""), ignore_errors=True)
+
+    def test_key_functions_on_old_fl(self):
+        """Aeltere FL-Versionen: channelCount() und muteChannel() ohne die neuen Parameter"""
+        m = self.load([("FN_SOLO", "CHMUTE:2," + ",".join(["LINK"] * 7))])
+        muted = []
+        old = m.channels.channelCount, m.channels.muteChannel
+        def count(): return 4
+        def mute(index): muted.append(index)
+        try:
+            m.channels.channelCount, m.channels.muteChannel = count, mute
+            m.run_function("CHMUTE:2"); m.run_function("CHMUTE:9")
+            self.assertEqual(muted, [1])
+        finally:
+            m.channels.channelCount, m.channels.muteChannel = old
+
+    def test_reload_stays_in_its_folder(self):
+        """Datei kurz gesperrt (Windows, FL Tool schreibt): nicht auf eine alte Datei in Dokumente ausweichen"""
+        m = self.load([("TEXT", "NEU")])
+        other = os.path.join(os.environ["HOME"], "Documents", "Image-Line", "FL Studio", "Settings", "Hardware", "OstlerTekkers NanoKonfig")
+        os.makedirs(other, exist_ok=True)
+        write_cfg.write(os.path.join(other, "OstlerTekkers_NanoKonfig.cfg"), [("TEXT", "ALT")])
+        try:
+            cfg = os.path.join(self.dir, "OstlerTekkers_NanoKonfig.cfg")
+            os.rename(cfg, cfg + ".weg")
+            self.assertFalse(m.reload_if_changed()); self.assertEqual(m.TEXT, "NEU")
+            os.rename(cfg + ".weg", cfg)
+            write_cfg.write(cfg, [("TEXT", "DANACH")])
+            self.assertTrue(m.reload_if_changed()); self.assertEqual(m.TEXT, "DANACH")
+        finally:
+            shutil.rmtree(other)
+
+    def test_device_without_answer_is_set_up_anyway(self):
+        """Eingang liefert keine Antwort (Treiber verschluckt SysEx): Einstellungen auf allen 16 Kanaelen senden"""
+        m = self.load(None)
+        sent, old = [], m.device.midiOutSysex
+        m.device.midiOutSysex = sent.append
+        try:
+            m.setup.start(); now = 100.0
+            for _ in range(8): m.setup.ask(now); now += 0.6
+            blind = [x for x in sent if x[:2] == b"\xf0\x42"]
+            self.assertEqual([x[2] for x in blind], [0x40 | c for c in range(16)])
+            self.assertTrue(all(len(x) == len(blind[0]) and x[-1] == 0xF7 for x in blind))
+            self.assertEqual(m.setup.step, ""); self.assertIn("keine Antwort", m.setup.result)
+        finally:
+            m.device.midiOutSysex = old
+
+    def test_long_pattern_does_not_flood_fl(self):
+        """64 Takte, alle Tasten verknuepft: FL wird nicht zweimal je Sekunde nach jedem Step gefragt"""
+        m = self.load([("INTRO", "false")])
+        asked = [0]
+        def bit(channel, step, *rest):
+            asked[0] += 1
+            return step % 4 == 0
+        old = m.grid_bit
+        m.grid_bit = bit
+        try:
+            for _ in range(20): steps = m.read_steps(3, 1024)
+            self.assertEqual(asked[0], 1024); self.assertEqual(len(steps), 256)
+            asked[0] = 0
+            for _ in range(3): m.read_steps(3, 64)
+            self.assertEqual(asked[0], 192, "kurze Patterns sofort")
+        finally:
+            m.grid_bit = old
+
+    def test_stress_with_random_input(self):
+        """Zufaellige Tasten, Einstellungen, Zustaende und Fehler von FL: das Skript faengt sich immer wieder"""
+        import random
+        self.errors_expected = True
+        rnd = random.Random(666)
+        codes = ["LINK", "CHMUTE:1", "CHSOLO:3", "MXMUTE:0", "MXSOLO:5", "PLAY", "STOP", "REC", "LOOPMODE", "METRO", "PAT+", "PAT-", "TOSTART", "UNDO"]
+        for run in range(12):
+            pick = lambda n: ",".join(rnd.choice(codes) for _ in range(n))
+            m = self.load([("FN_SOLO", pick(8)), ("FN_MUTE", pick(8)), ("FN_REC", pick(8)), ("CHASE", rnd.choice(["GAMING", "TEXT", "LICHT", "STUDIO", "MIX", "KOMET", "ABRISS"])),
+                           ("SOLO", ",".join(rnd.choice(["S", "A", "B:1/8", "C", "D", "E", "F", "W", "L", "Q"]) for _ in range(8))), ("PORTS", rnd.choice(["1", "1,2", "1,2,3"])),
+                           ("SAMPLE_SHOW", rnd.choice(["true", "false"])), ("INTRO", rnd.choice(["true", "false"]))])
+            playing, broken = [False], [False]
+            def flaky(fn):
+                def inner(*a, **k):
+                    if broken[0] and rnd.random() < 0.3: raise RuntimeError("Operation unsafe at current time")
+                    return fn(*a, **k)
+                return inner
+            keep = []
+            for mod, names in ((m.channels, ("channelCount", "isChannelMuted", "getChannelName")), (m.mixer, ("getCurrentTempo",)), (m.transport, ("getSongPos", "getLoopMode"))):
+                for n in names:
+                    if hasattr(mod, n): keep.append((mod, n, getattr(mod, n))); setattr(mod, n, flaky(getattr(mod, n)))
+            keep.append((m.transport, "isPlaying", m.transport.isPlaying)); m.transport.isPlaying = lambda: playing[0]
+            try:
+                m.OnInit()
+                for step in range(400):
+                    broken[0] = 100 < step < 200
+                    if rnd.random() < 0.05: playing[0] = not playing[0]
+                    r = rnd.random()
+                    if r < 0.4: m.OnIdle()
+                    elif r < 0.5: m.OnUpdateBeatIndicator(rnd.randrange(3))
+                    elif r < 0.6: m.OnMidiIn(types.SimpleNamespace(status=0xF0, handled=False, sysex=rnd.choice([None, b"", bytes(rnd.randrange(128) for _ in range(rnd.randrange(400))), b"\xf0\x7e\x00\x06\x02\x42\x13\x01\x00\xf7", b"\xf0\x42\x40\x00\x01\x13\x00\x7f\x7f\x02\x03\x05\x40\x00\xf7"])))
+                    else:
+                        try: m.OnMidiMsg(E(rnd.choice([0xB0, 0xB1, 0xBF, 0x90]), rnd.randrange(128), rnd.choice([0, 64, 127])))
+                        except RuntimeError: self.assertTrue(broken[0])
+                before = m.render_errors
+                for _ in range(50): m.OnIdle()
+                self.assertEqual(m.render_errors, before, "nach den Fehlern laeuft alles wieder")
+                self.assertTrue(m.engine.lock.acquire(False)); m.engine.lock.release()
+            finally:
+                for mod, n, f in keep: setattr(mod, n, f)
 
     def test_two_nanos_same_show(self):
         """Zwei nanoKONTROL2 = zwei Skript-Instanzen: gleiche Effekt-Reihenfolge der Lichtshow (Gaming)"""

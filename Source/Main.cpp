@@ -30,6 +30,7 @@ public:
         FLMidiSetup::wantedDevices() = settings->nanoDevices;
         FLLocator::chosen() = settings->flPath;
         repairThemes ("Start");
+        Theme::setTone (settings->blackTone); lnf.applyColours();
         Lang::english() = settings->wantsEnglish();       // Sprache vor dem Aufbau der Oberflaeche festlegen
         // Setup per Kommandozeile (z. B. Doppelklick auf .otfl): --import-setup <datei> / --export-setup <datei>
         {
@@ -252,7 +253,7 @@ private:
             else systemRequestedQuit();
         };
         // Fenster-Anhaenger (Cartoon-Doublecup), Seite aus den Einstellungen - wird laufend gelesen
-        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr ? settings->charmSide : 0; },
+        charm = std::make_unique<Charm::Window> (*window, [this] { return settings != nullptr && content != nullptr && ! content->sidebarHidden() ? settings->charmSide : 0; }    /* Kick Builder und NovaStage: dort verdeckt er Knoepfe */,
                                                  [this] { return settings != nullptr ? settings->charmImageFile() : juce::File(); });
     }
 
@@ -302,14 +303,14 @@ private:
     struct MidiWatch : juce::Timer
     {
         std::function<void()> onChange, onTick;
-        juce::String last;
+        juce::String last; bool seen = false;
         void timerCallback() override
         {
             juce::String now;
             for (auto& d : juce::MidiInput::getAvailableDevices()) now << d.name << "|";
             for (auto& d : juce::MidiOutput::getAvailableDevices()) now << d.name << "|";
-            if (last.isNotEmpty() && now != last && onChange) onChange();
-            last = now;
+            if (seen && now != last && onChange) onChange();
+            last = now; seen = true;
             if (onTick) onTick();
         }
     };

@@ -61,6 +61,8 @@ struct AppSettings
     bool keepScriptUpdated = true;
     juce::String midiPorts;          // eigene virtuelle MIDI-Ports (MidiPorts::Manager::toString)
     int nanoDevices = 0;             // wie viele nanoKONTROL2: 0 automatisch, 1 bis 3
+    bool blackTone = false;          // Oberflaeche: Anthrazit oder tiefes Schwarz
+    bool compactSidebar = false;     // Seitenleiste nur mit Symbolen
     bool pinned = false;             // Pinnadel: Hauptfenster bleibt ueber FL
     bool nanoLive = true;            // Vorschau live auf dem echten nanoKONTROL2 (wenn FL nicht laeuft)
     int charmSide = 2;               // Fenster-Anhaenger: 0 aus, 1 links, 2 rechts
@@ -149,6 +151,8 @@ struct AppSettings
         keepScriptUpdated = p.getBoolValue ("nano.keepUpdated", keepScriptUpdated);
         nanoLive = p.getBoolValue ("nano.live", nanoLive);
         pinned = p.getBoolValue ("window.pinned", pinned);
+        blackTone = p.getBoolValue ("ui.black", blackTone);
+        compactSidebar = p.getBoolValue ("ui.compact", compactSidebar);
         Nano::Samples::store() = Nano::Samples::parse (juce::StringArray::fromLines (p.getValue ("nano.samples")));
         nanoDevices = juce::jlimit (0, 3, p.getIntValue ("nano.devices", nanoDevices));
         midiPorts = p.getValue ("midi.ports");
@@ -226,6 +230,8 @@ struct AppSettings
         p.setValue ("nano.keepUpdated", keepScriptUpdated);
         p.setValue ("nano.live", nanoLive);
         p.setValue ("window.pinned", pinned);
+        p.setValue ("ui.black", blackTone);
+        p.setValue ("ui.compact", compactSidebar);
         p.setValue ("nano.devices", nanoDevices);
         p.setValue ("midi.ports", midiPorts);
         p.setValue ("nano.samples", Nano::Samples::lines (Nano::Samples::store()).joinIntoString ("\n"));

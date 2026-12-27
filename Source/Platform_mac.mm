@@ -9,8 +9,12 @@ Platform::FLWindow Platform::findFL()
         pid_t flPid = 0;
         for (NSRunningApplication* app in [[NSWorkspace sharedWorkspace] runningApplications])
         {
-            NSString* name = app.localizedName;
-            if (name != nil && [name rangeOfString: @"FL Studio"].location != NSNotFound)
+            // Nur FL selbst, keine Helfer (Plugin-Pruefung, Lader), die nach dem Beenden noch weiterlaufen koennen
+            if (app.isTerminated) continue;
+            NSString* name = app.localizedName; NSString* bundle = app.bundleIdentifier;
+            const bool byId = bundle != nil && [bundle caseInsensitiveCompare: @"com.image-line.flstudio"] == NSOrderedSame;
+            const bool byName = name != nil && [name hasPrefix: @"FL Studio"] && app.activationPolicy == NSApplicationActivationPolicyRegular;
+            if (byId || byName)
             {
                 result.running = true;
                 flPid = app.processIdentifier;

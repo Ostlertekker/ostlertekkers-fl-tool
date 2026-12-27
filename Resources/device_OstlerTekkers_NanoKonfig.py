@@ -359,7 +359,9 @@ config_dir = None       # Ordner der gefundenen Einstellungsdatei
 def read_config():
     """Inhalt der ersten vorhandenen Einstellungsdatei (oder None)"""
     global config_dir
-    for path in config_paths():
+    # Steht der Ordner einmal fest, bleibt es dabei: Schreibt das FL Tool gerade, ist die Datei unter Windows kurz
+    # gesperrt - dann nicht auf eine alte Datei in einem anderen Dokumente-Ordner ausweichen
+    for path in config_paths() if config_dir is None else [config_dir + "/" + CONFIG_NAME]:
         try:
             with open(path, "rb") as handle:
                 text = handle.read().decode("utf-8", "replace")
@@ -2103,6 +2105,8 @@ class Setup:
             if self.step == "read" and not self.sends:
                 self.go("send", now)            # Auslesen klappt nicht: direkt senden
                 return
+            if self.step == "id":
+                self.send_blind()               # Eingang stumm oder verschluckt SysEx: trotzdem einstellen
             self.finish("keine Antwort vom Geraet (Schritt %s)" % self.step)
             return
         self.tries += 1
@@ -2115,6 +2119,12 @@ class Setup:
             self.sends += 1
             device.midiOutSysex(self.header + bytes([0x7F, 0x7F, 0x02, 0x03, 0x05, 0x40])
                                 + pack(self.scene) + bytes([0xF7]))
+
+    def send_blind(self):
+        """Ohne Antwort ist der Kanal des Geraets unbekannt: auf allen 16 senden (wie das FL Tool)"""
+        for channel in range(16):
+            self.set_channel(channel)
+            device.midiOutSysex(self.header + bytes([0x7F, 0x7F, 0x02, 0x03, 0x05, 0x40]) + pack(self.scene) + bytes([0xF7]))
 
     def go(self, step, now):
         self.step, self.tries, self.wait_until = step, 0, 0.0
@@ -2366,6 +2376,23 @@ def grid_bit(channel, step):
                        lambda: channels.getGridBitWithLoop(channel, step),
                        lambda: channels.getGridBit(channel, step, True),
                        lambda: channels.getGridBit(channel, step)))
+
+
+STEP_CACHE = {}         # Kanal -> (Pattern, Laenge, gueltig bis, Steps)
+
+
+def read_steps(channel, length):
+    """Gesetzte Steps eines Kanals. Lange Patterns werden seltener gelesen: Jeder Step ist eine eigene Frage an FL,
+    bei 64 Takten und vielen verknuepften Tasten kaeme FL sonst zweimal je Sekunde ins Stocken."""
+    now = time.perf_counter()
+    pattern = patterns.patternNumber()
+    old = STEP_CACHE.get(channel)
+    if old is not None and old[0] == pattern and old[1] == length and now < old[2]:
+        return old[3]
+    steps = [i for i in range(length) if grid_bit(channel, i)]
+    wait = 0.0 if length <= 128 else min(6.0, length / 256.0) + (channel % 8) * 0.12
+    STEP_CACHE[channel] = (pattern, length, now + wait, steps)
+    return steps
 
 
 def channel_muted(channel):
@@ -2720,7 +2747,7 @@ class Button:
         if (self.mode != "S" and not self.manual) or transport.getLoopMode() != 0:
             return
         self.length = patterns.getPatternLength(patterns.patternNumber())
-        hits = [i for i in range(self.length) if grid_bit(self.channel, i)]
+        hits = read_steps(self.channel, self.length)
         if len(hits) * 16 >= self.length:
             self.hits = hits
 
@@ -2857,11 +2884,22 @@ def pick_scene(position):
 def render():
     if not device.isAssigned():
         return
+    global render_errors, render_error_at
     if engine.lock.acquire(True, 0.02):
         try:
             update_buttons()
+        except Exception as error:              # z. B. waehrend FL ein Projekt laedt: naechstes Mal, statt das Protokoll zu fluten
+            render_errors += 1
+            now = time.perf_counter()
+            if now >= render_error_at:
+                render_error_at = now + 10.0
+                print("OstlerTekkers NanoKonfig: LEDs zeichnen ging nicht (%s: %s)" % (type(error).__name__, error))
         finally:
             engine.lock.release()
+
+
+render_errors = 0
+render_error_at = 0.0
 
 
 def update_buttons():
@@ -3069,9 +3107,9 @@ def jump_pattern(step):
 def run_function(code):
     kind, _, number = code.partition(":")
     n = int(number) if number.isdigit() else None
-    if kind == "CHMUTE" and n and n - 1 < channels.channelCount(True):
+    if kind == "CHMUTE" and n and n - 1 < channel_count():
         call(channels.muteChannel, n - 1)
-    elif kind == "CHSOLO" and n and n - 1 < channels.channelCount(True):
+    elif kind == "CHSOLO" and n and n - 1 < channel_count():
         call(channels.soloChannel, n - 1)
     elif kind == "MXMUTE" and n is not None:
         mixer.muteTrack(n)
@@ -3113,9 +3151,9 @@ def run_cc_function(code, value):
         fl_try(lambda: mixer.setTrackVolume(n, v * 1.0))
     elif kind == "MXPAN":
         fl_try(lambda: mixer.setTrackPan(n, v * 2.0 - 1.0))
-    elif kind == "CHVOL" and n - 1 < channels.channelCount(True):
+    elif kind == "CHVOL" and n - 1 < channel_count():
         fl_try(lambda: channels.setChannelVolume(n - 1, v, True), lambda: channels.setChannelVolume(n - 1, v))
-    elif kind == "CHPAN" and n - 1 < channels.channelCount(True):
+    elif kind == "CHPAN" and n - 1 < channel_count():
         fl_try(lambda: channels.setChannelPan(n - 1, v * 2.0 - 1.0, True), lambda: channels.setChannelPan(n - 1, v * 2.0 - 1.0))
     else:
         return False

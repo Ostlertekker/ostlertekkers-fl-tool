@@ -18,13 +18,9 @@
 #include "KickHost.h"
 #include "KorgLabPage.h"
 #include "NovaStagePage.h"
-
-inline juce::Point<int> mainScreenSize()
-{
-    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        return { juce::roundToInt (d->totalArea.getWidth() * d->scale), juce::roundToInt (d->totalArea.getHeight() * d->scale) };
-    return { 1920, 1080 };
-}
+#include "AppActions.h"
+#include "Dashboard.h"
+#include "SettingsPage.h"
 
 // Video/GIF-Datei oder Bild auswaehlen
 inline void chooseFile (std::unique_ptr<juce::FileChooser>& chooser, const juce::String& title, const juce::String& pattern,
@@ -34,409 +30,6 @@ inline void chooseFile (std::unique_ptr<juce::FileChooser>& chooser, const juce:
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [done] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) done (fc.getResult()); });
 }
-
-// ================================================================ UEBERSICHT
-// Vorschau des Fenster-Anhaengers (Original-Becher oder eigenes Motiv), schwingt sanft
-class CharmPreview : public juce::Component, private juce::Timer
-{
-public:
-    explicit CharmPreview (AppSettings& s) : settings (s) { setInterceptsMouseClicks (false, false); }
-    void refresh()
-    {
-        auto f = settings.charmImageFile();
-        pendant = f.existsAsFile() ? CharmImage::loadPendant (f) : CharmImage::Pendant {};
-        status = pendant.isValid() ? CharmImage::describe (CharmImage::storedMode (f), settings.wantsEnglish()) : de ("Original-Becher");
-        repaint();
-    }
-    void setTime (double t) { time = t; repaint(); }                     // fuer Tests / Standbilder
-    const CharmImage::Pendant& currentPendant() const { return pendant; }
-    juce::String getStatus() const { return status; }
-    void paint (juce::Graphics& g) override
-    {
-        auto r = getLocalBounds().toFloat().reduced (16.0f, 6.0f);
-        juce::Path clip; clip.addRoundedRectangle (r, 14.0f);
-        g.setGradientFill ({ juce::Colour (0xff1b1b20), r.getX(), r.getY(), juce::Colour (0xff101013), r.getX(), r.getBottom(), false });
-        g.fillPath (clip);
-        const auto at = juce::Point<float> (r.getRight() - 74.0f, r.getY());
-        {
-            juce::Graphics::ScopedSaveState keep (g);
-            g.reduceClipRegion (clip);
-            juce::ColourGradient glow (juce::Colours::white.withAlpha (0.07f), at.x, r.getCentreY() + 8.0f, juce::Colours::transparentWhite, at.x + 90.0f, r.getCentreY() + 8.0f, true);
-            g.setGradientFill (glow); g.fillRect (r);
-            const float s = (r.getHeight() - 10.0f) / 158.0f;              // Kette + Anhaenger passen immer ganz hinein
-            const float theta = 0.16f * (float) std::sin (time * 2.1), phi = 0.22f * (float) std::sin (time * 2.1 - 0.5);
-            Charm::draw (g, { at.x, at.y }, theta, phi, s, pendant.isValid() ? &pendant : nullptr);
-        }
-        g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
-        auto text = r.reduced (18.0f, 0).withTrimmedRight (140.0f).withSizeKeepingCentre (r.getWidth() - 176.0f, 40.0f);
-        text.setX (r.getX() + 18.0f);
-        g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-        g.drawText (de ("Vorschau"), text.removeFromTop (20.0f), juce::Justification::centredLeft);
-        g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f));
-        g.drawText (status, text, juce::Justification::centredLeft);
-    }
-    void visibilityChanged() override { if (isShowing()) { refresh(); startTimerHz (30); } else stopTimer(); }
-    void parentHierarchyChanged() override { visibilityChanged(); }
-private:
-    void timerCallback() override { if (! isShowing()) { stopTimer(); return; } time += 1.0 / 30.0; repaint(); }
-    AppSettings& settings;
-    CharmImage::Pendant pendant;
-    juce::String status;
-    double time = 0.4;
-};
-
-class StartPage : public Ui::Page
-{
-public:
-    StartPage (AppSettings& s, Updater& u, std::function<void()> launch, std::function<void()> testSplash,
-               std::function<void()> updateNow)
-        : Ui::Page (de ("Übersicht"), de ("Alles bereit? Dann FL Studio starten.")), settings (s), updater (u)
-    {
-        // Dezenter Update-Hinweis (nur wenn es eins gibt)
-        auto& upd = form.section ("Update");
-        updateCard = &upd;
-        updateRow = upd.add (de ("Ein neues Update ist verfügbar"), {}, &updateButtons, 320);
-        later.setButtonText (de ("Später erinnern"));
-        now.setButtonText ("Jetzt aktualisieren");
-        now.getProperties().set ("hot", true);
-        updateButtons.addAndMakeVisible (later);
-        updateButtons.addAndMakeVisible (now);
-        updateButtons.setSize (320, 34);
-        updateButtons.onResize = [this]
-        {
-            auto r = updateButtons.getLocalBounds();
-            now.setBounds (r.removeFromRight (170));
-            r.removeFromRight (8);
-            later.setBounds (r);
-        };
-        later.onClick = [this]
-        {
-            settings.updateSnoozeUntil = juce::Time::currentTimeMillis() + 24LL * 3600 * 1000;    // morgen wieder
-            settings.save();
-            refresh();
-        };
-        now.onClick = std::move (updateNow);
-
-        auto& status = form.section ("Status");
-        flRow = status.add ("FL Studio", {}, &flButton, 130);
-        nanoRow = status.add ("NanoKonfig", {}, &nanoButton, 130);
-        themeRow = status.add ("FL-Design", {}, &themeButton, 130);
-
-        auto& share = form.section ("Setup teilen");
-        share.add ("Dein Setup als Datei", de ("Theme, Startbildschirm, Effekte und nano-Belegung in einer .otfl-Datei – z. B. für den BWK-Discord."),
-                   &shareButtons, 300);
-        exportBtn.setButtonText (de ("Exportieren …"));
-        importBtn.setButtonText (de ("Importieren …"));
-        shareButtons.addAndMakeVisible (exportBtn);
-        shareButtons.addAndMakeVisible (importBtn);
-        shareButtons.setSize (300, 34);
-        shareButtons.onResize = [this]
-        {
-            auto r = shareButtons.getLocalBounds();
-            exportBtn.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4));
-            r.removeFromLeft (8);
-            importBtn.setBounds (r);
-        };
-        exportBtn.onClick = [this] { exportSetup(); };
-        importBtn.onClick = [this] { importSetup(); };
-
-        auto& lang = form.section ("Allgemein");
-        langBox.addItem (de ("Automatisch"), 1);
-        langBox.addItem ("Deutsch", 2);
-        langBox.addItem ("English", 3);
-        langBox.setSelectedId (settings.language == "de" ? 2 : settings.language == "en" ? 3 : 1, juce::dontSendNotification);
-        lang.add ("Sprache / Language", {}, &langBox, 240);
-        langBox.onChange = [this]
-        {
-            const char* codes[] = { "auto", "de", "en" };
-            settings.language = codes[juce::jlimit (0, 2, langBox.getSelectedId() - 1)];
-            settings.save();
-            bool en = settings.wantsEnglish();
-            auto* w = new juce::AlertWindow (en ? "Language" : "Sprache",
-                                             en ? juce::String ("Applies after restarting the FL Tool.") : juce::String::fromUTF8 ("Wird nach einem Neustart des FL Tools übernommen."),
-                                             juce::MessageBoxIconType::NoIcon, this);
-            w->addButton (en ? "Restart now" : juce::String::fromUTF8 ("Jetzt neu starten"), 1);
-            w->addButton (en ? juce::String ("Later") : juce::String::fromUTF8 ("Später"), 0);
-            w->enterModalState (true, juce::ModalCallbackFunction::create ([] (int r) { if (r == 1) restartApp(); }), true);
-        };
-
-        charmBox.addItem (de ("Rechts"), 3);
-        charmBox.addItem (de ("Links"), 2);
-        charmBox.addItem (de ("Aus"), 1);
-        charmBox.setSelectedId (settings.charmSide + 1, juce::dontSendNotification);
-        lang.add (de ("Fenster-Anhänger"), de ("Cartoon-Becher, der oben im Programm hängt und beim Verschieben des Fensters mitschwingt."), &charmBox, 240);
-        charmBox.onChange = [this]
-        {
-            settings.charmSide = juce::jlimit (0, 2, charmBox.getSelectedId() - 1);
-            settings.save();
-        };
-
-        // Motiv: Original-Becher oder eigenes Bild (wird lokal freigestellt und an dieselbe Kette gehaengt)
-        motifBox.addItem (de ("Becher (Original)"), 1);
-        motifBox.addItem (de ("Eigenes Bild"), 2);
-        motifBox.setSelectedId (settings.charmMotif + 1, juce::dontSendNotification);
-        pickImage.setButtonText (de ("Bild wählen …"));
-        motifButtons.addAndMakeVisible (motifBox);
-        motifButtons.addAndMakeVisible (pickImage);
-        motifButtons.setSize (300, 34);
-        motifButtons.onResize = [this]
-        {
-            auto r = motifButtons.getLocalBounds();
-            motifBox.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4));
-            r.removeFromLeft (8);
-            pickImage.setBounds (r);
-        };
-        lang.add (de ("Anhänger-Motiv"), de ("Eigenes JPG oder PNG, hängt an derselben Kette."),
-                  &motifButtons, 300);
-        motifBox.onChange = [this]
-        {
-            const int m = juce::jlimit (0, 1, motifBox.getSelectedId() - 1);
-            if (m == 1 && ! juce::File (settings.charmImage).existsAsFile()) { chooseCharmImage(); return; }   // noch kein Bild: gleich auswaehlen
-            settings.charmMotif = m;
-            settings.save();
-            showCharmRows();
-            charmPreview.refresh();
-        };
-        pickImage.onClick = [this] { chooseCharmImage(); };
-        charmBgRow = lang.add (de ("Bildhintergrund entfernen"), de ("An: Nur das Motiv hängt an der Kette. Aus: Das ganze Bild mit Hintergrund."), &charmBg, 44);
-        charmBg.setToggleState (settings.charmRemoveBg, juce::dontSendNotification);
-        charmBg.onClick = [this]
-        {
-            settings.charmRemoveBg = charmBg.getToggleState();
-            settings.save();
-            if (CharmImage::originalFile().existsAsFile()) useCharmImage (CharmImage::originalFile());
-            else chooseCharmImage();                                        // Bild aus einer aelteren Version: Original fehlt
-        };
-        lang.addCustom (&charmPreview, 128);
-        showCharmRows();
-
-        lang.add ("Beim Start automatisch aktualisieren", de ("NanoKonfig und FL-Design werden vor jedem FL-Start auf den neuesten Stand gebracht."),
-                  &autoUpdate, 44);
-
-        flButton.setButtonText (de ("Ändern …"));
-        flButton.onClick = [this] { chooseFL(); };
-        nanoButton.onClick = [this]
-        {
-            if (! Nano::install() || ! Nano::writeCfg (settings.nano))
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "NanoKonfig",
-                    de ("Konnte nicht in ") + Nano::scriptFolder().getFullPathName() + de (" schreiben."));
-            refresh();
-        };
-        themeButton.setButtonText (de ("Übernehmen"));
-        themeButton.setButtonText (de ("Übernehmen"));
-        themeButton.onClick = [this]
-        {
-            auto r = settings.theme.install (mainScreenSize());
-            themeInstalled = r.wasOk();
-            refresh();
-        };
-        autoUpdate.onClick = [this]
-        {
-            settings.keepScriptUpdated = settings.themeAutoInstall = autoUpdate.getToggleState();
-            settings.save();
-        };
-
-        go.setButtonText ("FL Studio starten");
-        go.getProperties().set ("hot", true);
-        go.onClick = std::move (launch);
-        test.setButtonText ("Startbildschirm testen");
-        test.onClick = std::move (testSplash);
-        Ui::caption (note, 12.5f);
-        note.setText (de ("Nach dem Start bleibt das FL Tool unsichtbar im Hintergrund (für das Wasserzeichen in FL) "
-                          "und kommt automatisch zurück, sobald du FL beendest."), juce::dontSendNotification);
-        footer.addAndMakeVisible (go);
-        footer.addAndMakeVisible (test);
-        footer.addAndMakeVisible (note);
-        footer.onResize = [this]
-        {
-            auto r = footer.getLocalBounds();
-            auto buttons = r.removeFromTop (40);
-            go.setBounds (buttons.removeFromRight (220));
-            buttons.removeFromRight (10);
-            test.setBounds (buttons.removeFromRight (190).reduced (0, 4));
-            r.removeFromTop (8);
-            note.setBounds (r);
-        };
-        form.addFooter (&footer, 84);
-        refresh();
-    }
-
-    void refresh()
-    {
-        bool showUpdate = updater.getState() == Updater::State::available
-                       && juce::Time::currentTimeMillis() > settings.updateSnoozeUntil;
-        updateCard->setVisible (showUpdate);
-        if (showUpdate)
-        {
-            auto& r = updater.getRelease();
-            auto firstLine = r.notes.upToFirstOccurrenceOf ("\n", false, false).trimCharactersAtStart ("#*- ").trim();
-            updateRow->setDescription (de ("Installiert: ") + UpdateConfig::installedVersion() + de ("  ·  Neu: ") + r.version
-                                       + (firstLine.isNotEmpty() ? de ("  ·  ") + firstLine : juce::String()));
-        }
-
-        bool flOk = FLLocator::isValid (settings.flPath);
-        flRow->setDescription (flOk ? settings.flPath.getFullPathName() : de ("Nicht gefunden – bitte auswählen."));
-        flRow->descLabel.setColour (juce::Label::textColourId, flOk ? Theme::dim : Theme::warn);
-        go.setEnabled (flOk);
-
-        auto st = Nano::installState();
-        nanoRow->setDescription (st == Nano::InstallState::current ? de ("Installiert und aktuell.")
-                                 : st == Nano::InstallState::outdated ? de ("Neue Version verfügbar.")
-                                                                       : "Noch nicht installiert.");
-        nanoButton.setButtonText (st == Nano::InstallState::current ? "Neu installieren"
-                                  : st == Nano::InstallState::outdated ? "Aktualisieren" : "Installieren");
-
-        bool themeExists = FLTheme::themeFolder().getChildFile (settings.theme.fileStem() + ".flstheme").existsAsFile();
-        themeRow->setDescription (themeExists ? de ("„") + settings.theme.name + de ("“ ist in FL verfügbar (Options → Theme settings).")
-                                              : de ("„") + settings.theme.name + de ("“ ist noch nicht in FL."));
-        autoUpdate.setToggleState (settings.keepScriptUpdated && settings.themeAutoInstall, juce::dontSendNotification);
-        relayout();
-    }
-
-    std::function<void()> onSetupImported;
-
-    void chooseCharmImage()
-    {
-        charmChooser = std::make_unique<juce::FileChooser> (de ("Bild für den Anhänger"), juce::File::getSpecialLocation (juce::File::userPicturesDirectory), "*.png;*.jpg;*.jpeg");
-        juce::Component::SafePointer<StartPage> safe (this);
-        charmChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
-        {
-            if (safe == nullptr) return;
-            auto f = fc.getResult();
-            if (f == juce::File())
-            {
-                safe->motifBox.setSelectedId (safe->settings.charmMotif + 1, juce::dontSendNotification);
-                if (! CharmImage::originalFile().existsAsFile())            // ohne Original bleibt es beim freigestellten Bild
-                {
-                    safe->settings.charmRemoveBg = true; safe->settings.save();
-                    safe->charmBg.setToggleState (true, juce::dontSendNotification);
-                }
-                return;
-            }
-            safe->useCharmImage (f);
-        });
-    }
-public:
-    // Bild freistellen, ablegen und als Motiv setzen (auch fuer Tests)
-    bool useCharmImage (const juce::File& f)
-    {
-        CharmImage::Mode mode; juce::String err;
-        auto stored = CharmImage::importImage (f, mode, err, settings.charmRemoveBg);
-        if (stored == juce::File())
-        {
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Fenster-Anhänger"), err);
-            motifBox.setSelectedId (settings.charmMotif + 1, juce::dontSendNotification);
-            return false;
-        }
-        settings.charmImage = stored.getFullPathName();
-        settings.charmMotif = 1;
-        settings.save();
-        motifBox.setSelectedId (2, juce::dontSendNotification);
-        showCharmRows();
-        charmPreview.refresh();
-        return true;
-    }
-    CharmPreview& getCharmPreview() { return charmPreview; }
-    juce::ToggleButton& getCharmBackgroundSwitch() { return charmBg; }
-    void showCharmRows() { if (charmBgRow != nullptr) { charmBgRow->setVisible (settings.charmMotif == 1); relayout(); } }
-    void exportSetup()
-    {
-        auto suggested = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
-                             .getChildFile (juce::File::createLegalFileName (settings.theme.name.isNotEmpty() ? settings.theme.name : juce::String ("Mein Setup")) + SetupShare::extension);
-        shareChooser = std::make_unique<juce::FileChooser> (de ("Setup speichern"), suggested, "*.otfl");
-        shareChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
-            [this] (const juce::FileChooser& fc)
-            {
-                auto f = fc.getResult();
-                if (f == juce::File()) return;
-                auto r = SetupShare::exportTo (settings, f);
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Setup teilen"),
-                    r.wasOk() ? de ("Gespeichert: ") + f.withFileExtension (SetupShare::extension).getFileName()
-                                + de ("\nDie Datei kannst du z. B. im BWK-Discord teilen.")
-                              : r.getErrorMessage());
-                if (r.wasOk()) f.withFileExtension (SetupShare::extension).revealToUser();
-            });
-    }
-
-    void importSetup()
-    {
-        shareChooser = std::make_unique<juce::FileChooser> (de ("Setup laden"), juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.otfl");
-        shareChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this] (const juce::FileChooser& fc) { importFile (fc.getResult()); });
-    }
-
-    void importFile (const juce::File& f)
-    {
-                if (! f.existsAsFile()) return;
-                auto r = SetupShare::importFrom (settings, f);
-                if (r.wasOk())
-                {
-                    // gleich anwenden: NanoKonfig-Datei und Theme in FL schreiben
-                    if (Nano::installState() != Nano::InstallState::missing) Nano::writeCfg (settings.nano);
-                    themeInstalled = settings.theme.install (mainScreenSize()).wasOk();
-                    if (onSetupImported) onSetupImported();
-                }
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, de ("Setup laden"),
-                    r.wasOk() ? de ("„") + f.getFileNameWithoutExtension() + de ("“ ist geladen.\nIn FL: Options → Theme settings → Theme anklicken → Accept.")
-                              : r.getErrorMessage());
-    }
-
-    // FL Tool neu starten (fuer den Sprachwechsel)
-    static void restartApp()
-    {
-        auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile).getFullPathName();
-       #if JUCE_MAC
-        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; open \"" + app + "\"" };
-       #elif JUCE_WINDOWS
-        juce::StringArray cmd { "cmd.exe", "/c", "ping -n 2 127.0.0.1 >nul & start \"\" \"" + app + "\"" };
-       #else
-        juce::StringArray cmd { "/bin/sh", "-c", "sleep 1; \"" + app + "\" &" };
-       #endif
-        static juce::ChildProcess launcher;
-        launcher.start (cmd, 0);
-        juce::JUCEApplication::getInstance()->systemRequestedQuit();
-    }
-
-private:
-    void chooseFL()
-    {
-        auto startDir = FLLocator::isValid (settings.flPath) ? settings.flPath.getParentDirectory()
-                                                             : juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
-        chooser = std::make_unique<juce::FileChooser> (de ("FL Studio auswählen"), startDir, FLLocator::wildcard());
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                                  | juce::FileBrowserComponent::canSelectDirectories,
-                              [this] (const juce::FileChooser& fc)
-                              {
-                                  if (FLLocator::isValid (fc.getResult())) { settings.flPath = fc.getResult(); FLLocator::chosen() = settings.flPath; settings.save(); }
-                                  refresh();
-                              });
-    }
-
-    struct Footer : juce::Component
-    {
-        std::function<void()> onResize;
-        void resized() override { if (onResize) onResize(); }
-    };
-
-    AppSettings& settings;
-    Updater& updater;
-    Ui::Card* updateCard = nullptr;
-    Ui::Row* updateRow = nullptr;
-    juce::TextButton later, now;
-    Ui::Row *flRow = nullptr, *nanoRow = nullptr, *themeRow = nullptr, *charmBgRow = nullptr;
-    juce::TextButton flButton, nanoButton, themeButton, go, test;
-    juce::ToggleButton autoUpdate, charmBg;
-    juce::Label note;
-    Footer footer, updateButtons, shareButtons;
-    juce::TextButton exportBtn, importBtn;
-    juce::ComboBox langBox, charmBox, motifBox;
-    Footer motifButtons;
-    juce::TextButton pickImage;
-    CharmPreview charmPreview { settings };
-    std::unique_ptr<juce::FileChooser> charmChooser;
-    bool themeInstalled = false;
-    std::unique_ptr<juce::FileChooser> chooser, shareChooser;
-};
 
 // ================================================================ STARTBILDSCHIRM
 class SplashPage : public Ui::Page
@@ -842,15 +435,20 @@ public:
     MainComponent (AppSettings& s, std::function<void()> launch, std::function<void()> testSplash,
                    std::function<void()> overlayChanged, std::function<void()> overlayPreview)
         : settings (s),
-          start (s, updater, launch, testSplash, [this] { updateNow(); }), splash (s, testSplash),
+          start (s, updater, actions, launch, testSplash, [this] { updateNow(); }, [this] (StartPage::Target t)
+          {
+              using T = StartPage::Target;
+              show (t == T::splash ? splashPage : t == T::look ? lookPage : t == T::controller ? nanoPage : t == T::kick ? kickPage : t == T::nova ? novaPage : updatesPage);
+          }), splash (s, testSplash),
           overlay (s, std::move (overlayChanged), std::move (overlayPreview)),
-          look (s), nano (s), nova (s, midiPorts, licenses), updates (s, updater, [this] { updateNow(); })
+          look (s), nano (s), nova (s, midiPorts, licenses), updates (s, updater, [this] { updateNow(); }),
+          options (s, updater, actions, [this] (SettingsPage::Target t) { show (t == SettingsPage::Target::look ? lookPage : t == SettingsPage::Target::overlay ? overlayPage : updatesPage); })
     {
-        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "APC Mini MK2", "Über FL", "KORG Custom Lab", "NovaStage", "Kick Builder", "Updates" };
-        pages = { &start, &splash, &look, &nano, &nova.apcPage, &overlay, &korgLab, &nova, &kickHost, &updates };
+        const char* names[] = { "Übersicht", "Startbildschirm", "FL-Design", "nanoKONTROL2", "APC Mini MK2", "Über FL", "KORG Custom Lab", "NovaStage", "Kick Builder", "Updates", "Einstellungen" };
+        pages = { &start, &splash, &look, &nano, &nova.apcPage, &overlay, &korgLab, &nova, &kickHost, &updates, &options };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
-                                          Theme::Symbol::sliders, Theme::Symbol::pads, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::sliders, Theme::Symbol::kick, Theme::Symbol::update };
-        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff5e5ce6, 0xff32ade6, 0xffff6b00, 0xff00d8ff, 0xffff375f, 0xff8e8e93 };
+                                          Theme::Symbol::sliders, Theme::Symbol::pads, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::bars, Theme::Symbol::kick, Theme::Symbol::update, Theme::Symbol::gear };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff5e5ce6, 0xff32ade6, 0xffff6b00, 0xff00c7e6, 0xffff375f, 0xff9a9aa2, 0xff9a9aa2 };
         for (int i = 0; i < (int) pages.size(); ++i)
         {
             auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
@@ -858,7 +456,26 @@ public:
             addAndMakeVisible (b);
             addChildComponent (pages[(size_t) i]);
         }
-        start.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); start.refresh(); };
+        actions.parent = this;
+        actions.onSetupImported = [this] { splash.refresh(); overlay.refresh(); look.reload(); nano.reload(); };
+        actions.onChanged = [this] { start.refresh(); options.refresh(); };
+        options.onPin = [this] (bool on) { setPinned (on); };
+        options.onCompact = [this] (bool on) { setCompact (on); };
+       #if OTFL_KICKPRO
+        KickPro::Col::bg = Theme::bg;
+       #endif
+        options.onTone = [this]
+        {
+            Theme::setTone (settings.blackTone);
+           #if OTFL_KICKPRO
+            KickPro::Col::bg = Theme::bg;
+           #endif
+            if (auto* l = dynamic_cast<Theme::LookAndFeel*> (&juce::LookAndFeel::getDefaultLookAndFeel())) l->applyColours();
+            if (auto* top = getTopLevelComponent()) { top->sendLookAndFeelChange(); if (auto* w = dynamic_cast<juce::ResizableWindow*> (top)) w->setBackgroundColour (Theme::bg); }
+            repaint();
+        };
+        addAndMakeVisible (compactBtn);
+        compactBtn.onClick = [this] { setCompact (! settings.compactSidebar); };
         addAndMakeVisible (discord);
         addAndMakeVisible (fullscreen);
         fullscreen.onClick = [this] { toggleFullscreen(); };
@@ -874,11 +491,11 @@ public:
         };
         kick.onStateChanged();
         kickHost.onLayoutChanged = [this] { if (currentPage == kickPage) { resized(); repaint(); } };
-        nav[korgPage]->setTag ("BETA", true);              // KORG Custom Lab: Beta, leuchtet sanft auf und ab
+        nav[korgPage]->setTag ("BETA");
         nova.onLayoutChanged = [this] { if (currentPage == novaPage) show (novaPage); };
         nova.onWantVisible = [this] { if (onBringBack) onBringBack(); show (novaPage); };
-        show (0);
         setSize (1180, 780);
+        show (0);
         disableWheel (*this);
 
         // Beim Start leise nach Updates suchen
@@ -915,15 +532,17 @@ public:
     }
 
     std::function<void()> onBringBack;                     // Fenster wieder zeigen (auch aus dem Hintergrund)
-    void refresh() { start.refresh(); }
+    void refresh() { start.refresh(); if (options.isVisible()) options.refresh(); }
     void releaseMidi() { nano.releaseMidi(); nova.releaseMidi(); }
     // Fenster zu, Programm laeuft weiter: alles anhalten, was nur mit Fenster Sinn ergibt
     void goToBackground() { nova.goHome(); show (0); nano.releaseMidi(); }
     bool wantsBackground() const { return nova.unlocked(); }
     // Pruefmodus (--audit-shots <ordner>): jede Seite als Bild, dazu der ganze Inhalt jeder Seite (gescrollt)
     int numPages() const { return (int) pages.size(); }
+    bool auditing = false;
     void auditShot (int index, const juce::File& dir)
     {
+        auditing = NanoUi::noMotion() = true;
         show (index);
         auto save = [&dir] (const juce::Image& img, const juce::String& name)
         {
@@ -942,6 +561,11 @@ public:
             }
             return nullptr;
         };
+        if (index == settingsPage)                                           // alle Reiter der Einstellungen
+        {
+            for (int t = 1; t < options.numTabs(); ++t) { options.showTab (t); save (createComponentSnapshot (getLocalBounds()), num + "_reiter" + juce::String (t) + ".png"); }
+            options.showTab (0);
+        }
         if (auto* v = findViewport (*pages[(size_t) index]))
         {
             auto* inner = v->getViewedComponent();
@@ -949,10 +573,11 @@ public:
                 save (inner->createComponentSnapshot (inner->getLocalBounds()), num + "_inhalt.png");
         }
     }
-    void importSetupFile (const juce::File& f) { show (0); start.importFile (f); }
+    void importSetupFile (const juce::File& f) { show (0); actions.importFile (f); }
 
     void show (int index)
     {
+        const bool changed = index != currentPage;
         for (int i = 0; i < (int) pages.size(); ++i)
         {
             pages[(size_t) i]->setVisible (i == index);
@@ -963,12 +588,26 @@ public:
         if (index == overlayPage) overlay.refresh();
         if (index == novaPage || index == apcPage) nova.refresh();
         if (index == updatesPage) updates.refresh();
+        if (index == settingsPage) options.refresh();
         if (index == kickPage) kickHost.refresh();
         currentPage = index;
         // Kick Builder (freigeschaltet): linke Leiste weg, Fenster bleibt so gross wie es ist – zurueck ueber den Menue-Knopf
         sidebarCollapsed = (index == kickPage && licenses.unlocked ("kickbuilder")) || (index == novaPage && nova.fullPage());
         applyPin();
         resized(); repaint();
+        // Seitenwechsel: neue Seite blendet kurz ein (nicht bei den grossen Arbeitsflaechen, nicht im Pruefmodus)
+        auto& fader = juce::Desktop::getInstance().getAnimator();
+        for (auto* p : pages) { fader.cancelAnimation (p, false); p->setAlpha (1.0f); }
+        if (changed && ! auditing && isShowing() && index != kickPage && index != novaPage)
+        {
+            auto* p = pages[(size_t) index]; p->setAlpha (0.0f); fader.animateComponent (p, p->getBounds(), 1.0f, 130, false, 1.0, 0.6);
+        }
+    }
+
+    // Seitenleiste nur mit Symbolen
+    void setCompact (bool on)
+    {
+        settings.compactSidebar = on; settings.save(); options.refresh(); resized(); repaint();
     }
 
     // Pinnadel oben in der Ecke: Fenster bleibt ueber FL
@@ -980,7 +619,7 @@ public:
         pinBtn.setTooltip (settings.pinned ? Lang::tr ("Fenster ist angepinnt: Klick löst es") : Lang::tr ("Fenster über FL halten"));
         if (onPin) onPin (wantsPin());
     }
-    void setPinned (bool on) { settings.pinned = on; settings.save(); applyPin(); }
+    void setPinned (bool on) { settings.pinned = on; settings.save(); applyPin(); options.refresh(); }
     void toggleFullscreen()
     {
         if (settings.pinned && ! FullscreenButton::isOn (*this)) setPinned (false);          // Vollbild geht nur ohne Pinnadel
@@ -990,7 +629,8 @@ public:
     bool sidebarHidden() const { return sidebarCollapsed && (currentPage == kickPage || currentPage == novaPage); }
     // im Kick Builder ersetzt die Bibliothek das Menue in der linken Leiste
     juce::Component* browserForSidebar() { return sidebarHidden() && currentPage == kickPage ? kickHost.sideBrowser() : nullptr; }
-    int sideW() { return sidebarHidden() ? (currentPage == kickPage && kickHost.sideBrowser() != nullptr ? browserWidth : railWidth) : sidebarWidth; }
+    int sideW() { return sidebarHidden() ? (currentPage == kickPage && kickHost.sideBrowser() != nullptr ? browserWidth : railWidth) : barWidth(); }
+    int barWidth() const { return settings.compactSidebar ? compactWidth : sidebarWidth; }
 
     void paint (juce::Graphics& g) override
     {
@@ -1001,18 +641,18 @@ public:
             g.fillRect (sideW() - 1, 0, 1, getHeight());
             return;
         }
-        auto side = getLocalBounds().removeFromLeft (sidebarWidth);
-        juce::ColourGradient grad (Theme::sidebar.brighter (0.03f), 0.0f, 0.0f, Theme::sidebar.darker (0.06f), 0.0f, (float) getHeight(), false);
-        g.setGradientFill (grad);
-        g.fillRect (side);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));          // feine Trennlinie auf Schwarz
-        g.fillRect (side.getRight() - 1, 0, 1, getHeight());
-        g.setColour (Theme::dim);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText ("FL TOOL", side.getX() + 24, 86, side.getWidth() - 40, 16, juce::Justification::centredLeft);
-        g.setFont (juce::FontOptions (11.5f));
-        g.drawText (Lang::tr ("Version ") + juce::JUCEApplication::getInstance()->getApplicationVersion(),
-                    side.getX() + 24, getHeight() - 34, side.getWidth() - 40, 16, juce::Justification::centredLeft);
+        auto side = getLocalBounds().removeFromLeft (barWidth());
+        g.setColour (Theme::sidebar); g.fillRect (side);
+        g.setColour (juce::Colours::white.withAlpha (0.07f)); g.fillRect (side.getRight() - 1, 0, 1, getHeight());
+        const bool small = settings.compactSidebar;
+        for (auto& [title, y] : groupTitles)
+        {
+            if (small) { g.setColour (juce::Colours::white.withAlpha (0.08f)); if (y > 60) g.fillRect (side.getX() + 18, y + 4, side.getWidth() - 36, 1); continue; }
+            g.setColour (Theme::dim.withAlpha (0.8f)); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); g.drawText (Lang::tr (title), side.getX() + 20, y, side.getWidth() - 40, 16, juce::Justification::centredLeft);
+        }
+        if (small) return;
+        g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.0f));
+        g.drawText (Lang::tr ("Version ") + UpdateConfig::installedVersion(), side.getX() + 20, getHeight() - 36, 110, 20, juce::Justification::centredLeft);
     }
 
     // festes Wasserzeichen auch im Launcher
@@ -1029,7 +669,8 @@ public:
         auto r = getLocalBounds();
         const bool hidden = sidebarHidden();
         for (auto* b : nav) b->setVisible (! hidden);
-        for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen }) c->setVisible (! hidden);
+        for (juce::Component* c : { (juce::Component*) &discord, (juce::Component*) &glitchLogo, (juce::Component*) &fullscreen, (juce::Component*) &compactBtn }) c->setVisible (! hidden);
+        if (settings.compactSidebar) glitchLogo.setVisible (false);
         menuBtn.setVisible (hidden);
         pinBtn.setVisible (currentPage != kickPage || ! hidden);          // Kick Builder oeffnet eigene Fenster (Synths), die sonst dahinter laegen
         auto* browser = kickHost.sideBrowser();
@@ -1052,20 +693,25 @@ public:
             for (auto* p : pages) p->setBounds (r);
             return;
         }
-        auto side = r.removeFromLeft (sidebarWidth);
-        side.removeFromTop (120);
-        for (int i = 0; i < nav.size(); ++i)
-        {
-            if (i == kickPage) side.removeFromTop (12);          // bezahlter Bereich etwas abgesetzt
-            if (i == updatesPage) side.removeFromTop (4);
-            nav[i]->setBounds (side.removeFromTop (34).reduced (10, 2));
-        }
+        const bool small = settings.compactSidebar; const int bar = barWidth();
+        auto side = r.removeFromLeft (bar);
         for (auto* p : pages) p->setBounds (r);
-        auto sideAll = getLocalBounds().removeFromLeft (sidebarWidth);
-        glitchLogo.setBounds (sideAll.reduced (22, 0).withHeight (60).withY (24));
-        pinBtn.setBounds (sideAll.getRight() - 32, 4, 26, 26); pinBtn.toFront (false);
-        fullscreen.setBounds (sideAll.getRight() - 46, getHeight() - 40, 28, 28);
-        discord.setBounds (sideAll.removeFromBottom (92).removeFromTop (44).reduced (14, 4));
+        // Gruppen: Reihenfolge im Menue, unabhaengig von der Nummer der Seite
+        struct Group { const char* title; std::vector<int> items; };
+        static const std::vector<Group> groups { { "START", { startPage, splashPage } }, { "CONTROLLER", { nanoPage, apcPage } }, { "DESIGN & STAGE", { lookPage, novaPage, overlayPage } },
+                                                 { "TOOLS", { kickPage, korgPage } }, { "SYSTEM", { updatesPage, settingsPage } } };
+        groupTitles.clear(); int y = small ? 50 : 92;
+        for (auto& gr : groups)
+        {
+            groupTitles.push_back ({ gr.title, y }); y += small ? 10 : 21;
+            for (int i : gr.items) { nav[i]->compact = small; nav[i]->setTooltip (small ? Lang::tr (nav[i]->getButtonText()) : juce::String()); nav[i]->setBounds (side.getX() + 10, y, bar - 20, small ? 34 : 31); y += small ? 36 : 32; }
+            y += small ? 4 : 12;
+        }
+        glitchLogo.setBounds (20, 30, bar - 40, 48);
+        pinBtn.setBounds (small ? (bar - 26) / 2 : bar - 32, small ? 12 : 5, 26, 26); pinBtn.toFront (false);
+        const int by = getHeight() - 40;
+        if (small) { compactBtn.setBounds ((bar - 28) / 2, by, 28, 28); fullscreen.setBounds ((bar - 28) / 2, by - 34, 28, 28); discord.setBounds (10, by - 72, bar - 20, 32); }
+        else { compactBtn.setBounds (bar - 42, by, 28, 28); fullscreen.setBounds (bar - 74, by, 28, 28); discord.setBounds (10, by - 42, bar - 20, 34); }
     }
 
     // F11 (alle Systeme) bzw. Ctrl+Cmd+F (Mac) schaltet Vollbild um
@@ -1094,21 +740,23 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            auto blurple = juce::Colour (0xff5865f2);
-            auto fill = down ? blurple.darker (0.2f) : over ? blurple.brighter (0.12f) : blurple;
-            g.setColour (fill);
-            g.fillRoundedRectangle (r, 10.0f);
+            const auto blurple = juce::Colour (0xff5865f2); const bool small = r.getWidth() < 80.0f;
+            const auto fill = blurple.withAlpha (down ? 0.42f : over ? 0.34f : 0.22f);
+            g.setColour (fill); g.fillRoundedRectangle (r, 8.0f);
+            if (small) r = r.withSizeKeepingCentre (r.getHeight(), r.getHeight());
             auto ic = r.removeFromLeft (r.getHeight()).reduced (r.getHeight() * 0.26f);
             juce::Path face;
             face.addRoundedRectangle (ic.getX(), ic.getY() + ic.getHeight() * 0.12f, ic.getWidth(), ic.getHeight() * 0.76f, ic.getHeight() * 0.32f);
-            g.setColour (juce::Colours::white);
+            const auto ink = blurple.interpolatedWith (juce::Colours::white, 0.45f);
+            g.setColour (ink);
             g.fillPath (face);
-            g.setColour (fill);
+            g.setColour (Theme::sidebar.overlaidWith (fill));
             float e = ic.getWidth() * 0.16f;
             g.fillEllipse (ic.getX() + ic.getWidth() * 0.24f, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
             g.fillEllipse (ic.getRight() - ic.getWidth() * 0.24f - e, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
-            g.setColour (juce::Colours::white);
-            g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+            if (small) return;
+            g.setColour (Theme::chrome);
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
             g.drawText ("BWK Discord", r.withTrimmedRight (10), juce::Justification::centredLeft, false);
         }
     };
@@ -1135,8 +783,7 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat().reduced (1.0f);
-            g.setColour (juce::Colours::white.withAlpha (down ? 0.5f : over ? 0.38f : 0.22f));
-            g.drawRoundedRectangle (r, 6.0f, 1.0f);
+            if (over || down) { g.setColour (juce::Colours::white.withAlpha (down ? 0.2f : 0.1f)); g.fillRoundedRectangle (r, 7.0f); }
             // Pfeile nach aussen (Vollbild an) bzw. nach innen (Vollbild aus)
             bool on = isOn (*this);
             auto ic = r.reduced (r.getWidth() * 0.28f);
@@ -1156,6 +803,20 @@ private:
         }
     };
     FullscreenButton fullscreen;
+    // Seitenleiste schmal / breit
+    struct CompactButton : juce::Button
+    {
+        CompactButton() : juce::Button ("Seitenleiste") { setTooltip (Lang::tr ("Seitenleiste schmal/breit")); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            if (over || down) { g.setColour (juce::Colours::white.withAlpha (down ? 0.2f : 0.1f)); g.fillRoundedRectangle (r, 7.0f); }
+            auto c = r.withSizeKeepingCentre (16.0f, 13.0f); g.setColour (Theme::chrome.withAlpha (over ? 0.95f : 0.65f));
+            g.drawRoundedRectangle (c, 3.0f, 1.4f); g.fillRect (c.getX() + 5.2f, c.getY(), 1.3f, c.getHeight());
+        }
+    };
+    CompactButton compactBtn;
+    std::vector<std::pair<juce::String, int>> groupTitles;
     // Pinnadel: schraeg und grau = lose, gerade und farbig = Fenster bleibt ueber FL
     struct PinButton : juce::Button
     {
@@ -1181,71 +842,46 @@ private:
 
     // Eintrag der Seitenleiste wie in den macOS-Systemeinstellungen: farbiges Symbol + Text,
     // Auswahl als gefuellte, abgerundete Zeile in der Akzentfarbe
-    struct NavButton : juce::Button, private juce::Timer
+    struct NavButton : juce::Button
     {
         NavButton (const juce::String& t, Theme::Symbol s, juce::Colour c) : juce::Button (t), symbol (s), tile (c) {}
-        ~NavButton() override { stopTimer(); }
-        // Abzeichen wie das PRO-Logo von KICK PRO (kleines hochgestelltes Schild, Verlauf Lila -> Weiss).
-        // pulse = sanft auf- und ableuchten (z. B. BETA)
-        void setTag (const juce::String& t, bool pulse = false)
-        {
-            tag = t; pulsing = pulse && t.isNotEmpty();
-            if (pulsing) startTimerHz (30); else stopTimer();
-            repaint();
-        }
-        float glow() const { return pulsing ? 0.5f + 0.5f * std::sin (phase) : 0.0f; }
+        void setTag (const juce::String& t) { tag = t; repaint(); }              // z. B. "PAID" oder "BETA"
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (selected)                                           // kein Balken: nur kleine pinke Markierung links
+            if (selected || over || down) { g.setColour (juce::Colours::white.withAlpha (selected ? 0.11f : down ? 0.08f : 0.05f)); g.fillRoundedRectangle (r, 8.0f); }
+            if (selected) { g.setColour (Theme::red); g.fillRoundedRectangle (r.getX() + 1.0f, r.getCentreY() - 7.0f, 3.0f, 14.0f, 1.5f); }
+            if (compact)
             {
-                g.setColour (Theme::red);
-                g.fillRoundedRectangle (r.getX(), r.getCentreY() - 8.0f, 3.0f, 16.0f, 1.5f);
+                Theme::drawSymbol (g, symbol, r.withSizeKeepingCentre (24.0f, 24.0f), tile);
+                if (badge) { g.setColour (Theme::red); g.fillEllipse (r.getRight() - 9.0f, r.getY() + 3.0f, 7.0f, 7.0f); }
+                return;
             }
-            auto icon = r.withTrimmedLeft (8.0f).removeFromLeft (20.0f).withSizeKeepingCentre (20.0f, 20.0f);
-            Theme::drawSymbol (g, symbol, icon, tile);
-            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (over || down ? 0.9f : 0.62f));
-            juce::Font font (juce::FontOptions (13.5f, selected ? juce::Font::bold : juce::Font::plain));
+            Theme::drawSymbol (g, symbol, r.withTrimmedLeft (10.0f).removeFromLeft (21.0f).withSizeKeepingCentre (21.0f, 21.0f), tile);
+            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (over || down ? 0.95f : 0.76f));
+            juce::Font font (juce::FontOptions (13.0f, selected ? juce::Font::bold : juce::Font::plain));
             g.setFont (font);
             auto text = Lang::tr (getButtonText());
-            g.drawText (text, r.withTrimmedLeft (37), juce::Justification::centredLeft);
+            g.drawText (text, r.withTrimmedLeft (40), juce::Justification::centredLeft);
             if (tag.isNotEmpty())                               // z. B. "PAID" oder "BETA"
             {
-                float x = r.getX() + 37.0f + juce::GlyphArrangement::getStringWidth (font, text) + 7.0f;
-                // runde Kapsel neben dem Text, gut lesbar (wie die iPhone-Abzeichen)
-                juce::Font bf (juce::FontOptions (9.0f, juce::Font::bold).withStyle ("Black"));
-                bf.setExtraKerningFactor (0.08f);
-                float h = 14.0f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 11.0f;
-                auto badgeR = juce::Rectangle<float> (x, r.getCentreY() - h * 0.5f + 0.5f, w, h);
-                if (badgeR.getRight() > r.getRight() - 4.0f) badgeR.setX (r.getRight() - 4.0f - w);
-                const juce::Colour glowCol = juce::Colours::white;      // weiss wie bei Apple
-                if (pulsing)                                    // weicher Schein, der auf- und abschwillt
-                {
-                    float a = glow();
-                    for (int i = 4; i >= 1; --i)
-                    {
-                        g.setColour (glowCol.withAlpha (0.09f * a * (5 - i) / 4.0f + 0.02f * a));
-                        g.fillRoundedRectangle (badgeR.expanded ((float) i * 1.3f), h * 0.5f + (float) i);
-                    }
-                }
-                g.setColour (juce::Colours::white.withAlpha (pulsing ? 0.82f + 0.18f * glow() : 0.95f));
-                g.fillRoundedRectangle (badgeR, h * 0.5f);
-                g.setColour (juce::Colour (0xff0b0d10));
-                g.setFont (bf);
-                g.drawText (tag, badgeR.translated (0.0f, 0.5f), juce::Justification::centred);
+                // dezentes Abzeichen rechts am Rand: nur Kontur und Schrift
+                juce::Font bf (juce::FontOptions (8.5f, juce::Font::bold)); bf.setExtraKerningFactor (0.06f);
+                const float h = 14.0f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 11.0f;
+                auto badgeR = juce::Rectangle<float> (r.getRight() - 9.0f - w, r.getCentreY() - h * 0.5f, w, h);
+                g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRoundedRectangle (badgeR, h * 0.5f);
+                g.setColour (Theme::chrome.withAlpha (0.72f)); g.setFont (bf); g.drawText (tag, badgeR, juce::Justification::centred);
             }
             if (badge)
             {
-                auto dot = juce::Rectangle<float> (r.getRight() - 22, r.getCentreY() - 5, 10, 10);
+                auto dot = juce::Rectangle<float> (r.getRight() - 18, r.getCentreY() - 4, 8, 8);
                 g.setColour (Theme::red);
                 g.fillEllipse (dot);
             }
         }
-        void timerCallback() override { phase += 0.11f; if (phase > juce::MathConstants<float>::twoPi) phase -= juce::MathConstants<float>::twoPi; repaint(); }
         Theme::Symbol symbol;
         juce::Colour tile;
-        bool selected = false, badge = false, pulsing = false;
-        float phase = 0.0f;
+        bool selected = false, badge = false, compact = false;
         juce::String tag;
     };
 
@@ -1256,6 +892,7 @@ private:
         nav[updatesPage]->badge = updater.updateAvailable();
         nav[updatesPage]->repaint();
         if (start.isVisible()) start.refresh();
+        if (options.isVisible()) options.refresh();
 
         if (installWhenReady && updater.getState() == Updater::State::ready)
         {
@@ -1276,7 +913,7 @@ private:
             installWhenReady = false;
     }
 
-    static constexpr int sidebarWidth = 210, railWidth = 44, browserWidth = 250;
+    static constexpr int sidebarWidth = 216, compactWidth = 62, railWidth = 44, browserWidth = 250;
     int currentPage = 0;
     bool sidebarCollapsed = false;
     // Menue-Knopf in der schmalen Leiste (Kick Builder im Vollbild): Vollbild aus, linke Leiste wieder da
@@ -1294,10 +931,12 @@ private:
         }
     };
     MenuButton menuBtn;
+    static constexpr int startPage = 0, splashPage = 1, lookPage = 2, nanoPage = 3, settingsPage = 10;
     static constexpr int apcPage = 4, overlayPage = 5, korgPage = 6, novaPage = 7, kickPage = 8, updatesPage = 9;
     AppSettings& settings;
     Updater updater;
     bool installWhenReady = false;
+    AppActions actions { settings };
     StartPage start;
     SplashPage splash;
     OverlayPage overlay;
@@ -1307,6 +946,7 @@ private:
     License::Manager licenses;
     NovaStage::Host nova;
     UpdatesPage updates;
+    SettingsPage options;
     KickBuilderPage kick { licenses };
     KickHost kickHost { licenses, kick };
     KorgLabPage korgLab;

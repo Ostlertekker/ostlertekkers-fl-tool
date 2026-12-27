@@ -116,7 +116,7 @@ namespace Nano::Midi
         static juce::Array<juce::MidiDeviceInfo> inputs() { return juce::MidiInput::getAvailableDevices(); }
         static int nanoIndex (const juce::Array<juce::MidiDeviceInfo>& list)
         {
-            for (int i = 0; i < list.size(); ++i) if (list[i].name.containsIgnoreCase ("nanoKONTROL2")) return i;
+            for (int i = 0; i < list.size(); ++i) if (FLMidiSetup::isNano (list[i].name)) return i;
             return -1;
         }
         juce::String open (const juce::MidiDeviceInfo& dev)
@@ -169,7 +169,7 @@ namespace Nano::Midi
         auto ins = juce::MidiInput::getAvailableDevices();
         auto outs = juce::MidiOutput::getAvailableDevices();
         bool inOk = Monitor::nanoIndex (ins) >= 0, outOk = false;
-        for (auto& o : outs) outOk |= o.name.containsIgnoreCase ("nanoKONTROL2");
+        for (auto& o : outs) outOk |= FLMidiSetup::isNano (o.name);
         r.push_back ({ "nanoKONTROL2 angeschlossen", inOk && outOk ? juce::String::fromUTF8 ("Eingang und Ausgang gefunden.")
                                                                : inOk || outOk ? juce::String::fromUTF8 ("Nur teilweise gefunden – Kabel neu einstecken.")
                                                                                : juce::String::fromUTF8 ("Nicht gefunden. Per USB anstecken; KORG KONTROL Editor schließen."),
@@ -220,7 +220,7 @@ namespace Nano::Midi
         {
             int busy = 0, total = 0;
             for (auto& o : outs)
-                if (o.name.containsIgnoreCase ("nanoKONTROL2")) { ++total; if (juce::MidiOutput::openDevice (o.identifier) == nullptr) ++busy; }
+                if (FLMidiSetup::isNano (o.name)) { ++total; if (juce::MidiOutput::openDevice (o.identifier) == nullptr) ++busy; }
             if (busy > 0)
                 r.push_back ({ "MIDI-Anschluss", juce::String::fromUTF8 ("Belegt – ein anderes Programm (z. B. KORG KONTROL Editor) benutzt die nano. Schließen, sonst kann FL sie nicht ansprechen."), 2 });
             else

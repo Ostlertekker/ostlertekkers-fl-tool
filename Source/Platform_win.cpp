@@ -24,7 +24,7 @@ namespace
             if (QueryFullProcessImageNameW (h, 0, path, &size))
             {
                 auto name = juce::File (juce::String (path)).getFileName().toLowerCase();
-                isFL = (name == "fl64.exe" || name == "fl.exe" || name == "fl64 (scaled).exe");
+                isFL = (name == "fl.exe" || (name.startsWith ("fl64") && name.endsWith (".exe")))      /* auch "FL64 (scaled).exe", Beta */;
             }
             CloseHandle (h);
         }
