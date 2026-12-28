@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.92 – EMX-1 und neuer ESX-1-Klang
+
+- Kick Builder: neue Seite „EMX-1“ direkt neben „ESX-1“. Kicks aus Drum-Klängen und 15 Synth-Oszillatoren, Filter mit DRIVE, alle 16 Effekte und 10 Vorlagen.
+- ESX-1: Der Klang folgt jetzt enger dem Original. PITCH stimmt mit der Tabelle im Handbuch überein, Signalweg und Auflösung (44,1 kHz, 16 Bit) entsprechen dem Gerät, und LEVEL bestimmt, wie stark die Röhre zerrt. Werte, die Korg nicht veröffentlicht, sind angenähert.
+- Gespeicherte ESX-1-Kicks behalten ihre Tonhöhe (höchstens ¼ Halbton Abweichung), klingen aber etwas anders als bisher.
+- FX EDIT 1 und 2 zeigen beim Darüberfahren, was sie beim gewählten Effekt einstellen.
+
 ## 2.0.91 – Neues Aussehen
 
 - Neue, schlichte Oberfläche im Stil von macOS, weiterhin dunkel: schwebende Seitenleiste mit farbigen Symbolen, ruhige Karten ohne Rahmen, runde Knöpfe, neue Schalter und Regler.
