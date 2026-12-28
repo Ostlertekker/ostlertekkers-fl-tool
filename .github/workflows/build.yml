@@ -50,6 +50,8 @@ jobs:
           persist-credentials: false
       - name: KICK PRO Kern-Tests
         run: g++ -std=c++17 -O2 -ffp-contract=off -o kp_core KickPro/Tests/CoreTests.cpp KickPro/Engine/Core/*.cpp -lpthread && ./kp_core | tail -3
+      - name: NovaStage-Skript gegen ein nachgebautes FL testen
+        run: python3 KickPro/NovaStage/Tests/runtime_test.py
       - name: Pakete
         run: |
           sudo apt-get update -q

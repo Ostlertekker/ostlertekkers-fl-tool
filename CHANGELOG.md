@@ -2,6 +2,15 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.89 – NovaStage ohne Controller
+
+- Neues Runtime-Skript: erkennt mehrere Melos gleichzeitig, und „Keine Playlist verwenden“ nimmt die Playlist-Farben in FL zurück. Bitte einmal unter NovaStage → Einrichten auf „Ersetzen …“ drücken und FL neu starten. Das alte Skript wird gesichert.
+- Wird eine Melo stumm geschaltet, gilt sie sofort als gespielt.
+- Neuer Knopf „Originalfarben“ im Performance Monitor: setzt die Farben im Channel Rack auf den Stand beim Laden des Projekts.
+- Der MIDI-Port „Nova Stage Runtime“ wird von selbst angelegt, ohne loopMIDI. Gibt es ihn schon, wird er mitbenutzt statt doppelt angelegt. Windows: ab Windows 11 25H2 und mit Microsofts MIDI-Werkzeugen (zurzeit eine Vorschau).
+- Einrichten zeigt jetzt den Status von Port, Skript und Verbindung zu FL und sagt, was zu tun ist.
+- Fehler behoben: Die Protokolldatei des Skripts wuchs ohne Grenze. Die Anzeige „Verbunden“ konnte kurz flackern.
+
 ## 2.0.88 – Sicherheits-Update
 
 - Bitte alle aktualisieren: Manipulierte Bilder, Audiodateien, Setups und ESX-Dateien aus fremder Hand können das FL Tool nicht mehr zum Absturz bringen oder Schlimmeres anrichten.

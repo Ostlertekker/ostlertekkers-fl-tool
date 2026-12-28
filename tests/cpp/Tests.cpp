@@ -3214,8 +3214,51 @@ struct NovaStageTests : juce::UnitTest
         bool available() const override { return true; }
         juce::StringArray existingNames() const override { return {}; }
     };
+    // System mit sichtbarer Port-Liste. slowMode: wie Windows, das Anlegen macht ein Werkzeug auf einem eigenen Thread
+    struct System : MidiPorts::Backend
+    {
+        juce::StringArray names; bool slowMode = false, tools = true, works = true; int late = 0; std::atomic<int> provisions { 0 }; mutable int asked = 0;
+        std::unique_ptr<MidiPorts::Endpoint> create (const juce::String& n, const juce::String& id, juce::String& e) override
+        {
+            auto p = std::make_unique<FakeEndpoint>(); p->systemId = id;
+            if (visible (n)) { p->external = ! slowMode || id.isEmpty(); return p; }
+            if (slowMode) { e = "nicht sichtbar"; return {}; }
+            names.add (n); return p;
+        }
+        bool available() const override { return tools; }
+        bool slow() const override { return slowMode; }
+        bool provision (const juce::String&, juce::String& id, juce::String& e) override { ++provisions; if (! works) { e = "Werkzeug kaputt"; return false; } id = "basic-loopback|{1}"; return true; }
+        juce::StringArray existingNames() const override { return names; }
+    };
+    static void wait (std::function<bool()> ready) { for (int i = 0; i < 200 && ! ready(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10); }
     void runTest() override
     {
+        beginTest ("MIDI-Port: von selbst, nie doppelt, springt ein");
+        {
+            const juce::String n ("Nova Stage Runtime"); juce::String e;
+            { auto* s = new System(); MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (s) }; m.ensure (n); m.ensure (n); expect (m.list().size() == 1 && s->names.size() == 1 && ! m.find (n)->external(), "einmal angelegt"); }
+            {
+                auto* s = new System(); s->names.add (n); MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (s) }; m.ensure (n);
+                expect (m.find (n) != nullptr && m.find (n)->external() && s->names.size() == 1, "fremder Port wird mitbenutzt");
+                s->names.clear(); for (int i = 0; i < 3; ++i) m.tick(); expect (m.find (n)->active() && ! m.find (n)->external() && s->names.size() == 1, "fremder weg: eigener springt ein");
+            }
+            {
+                auto* s = new System(); s->slowMode = true; MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (s) }; m.ensure (n); expect (m.busy(), "legt an"); m.ensure (n);
+                wait ([&] { return s->provisions == 1; }); juce::MessageManager::getInstance()->runDispatchLoopUntil (60); expect (m.busy() && m.list().isEmpty(), "noch nicht sichtbar");
+                s->names.add (n); m.tick(); expect (! m.busy() && m.find (n) != nullptr && m.find (n)->systemId == "basic-loopback|{1}" && ! m.find (n)->external() && s->provisions == 1, "da, Werkzeug nur einmal gerufen");
+                const auto saved = m.toString(); auto* s2 = new System(); s2->slowMode = true; MidiPorts::Manager k { std::unique_ptr<MidiPorts::Backend> (s2) }; k.restore (saved); expect (! k.find (n)->active(), "nach dem Neustart noch nicht da");
+                k.ensure (n); expect (s2->provisions == 0, "kein zweiter Port"); s2->names.add (n); for (int i = 0; i < 3; ++i) k.tick(); expect (k.find (n)->active() && ! k.find (n)->external(), "wieder erkannt");
+                s2->names.clear(); for (int i = 0; i < 3; ++i) k.tick(); expect (! k.find (n)->active() && k.find (n)->error.isNotEmpty() && s2->provisions == 0, "verschwunden: melden, nicht heimlich neu anlegen");
+            }
+            for (bool works : { true, false })
+            {
+                auto* s = new System(); s->slowMode = true; s->works = works; MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (s) }; juce::String msg; int calls = 0; m.addAsync (n, [&] (bool ok, const juce::String& t) { ++calls; msg = ok ? "ok" : t; });
+                wait ([&] { return s->provisions == 1; }); juce::MessageManager::getInstance()->runDispatchLoopUntil (60); for (int i = 0; i < 8; ++i) m.tick(); expect (calls == 1 && msg.isNotEmpty() && msg != "ok" && ! m.busy() && m.list().isEmpty(), msg);
+            }
+            { auto* s = new System(); s->slowMode = true; s->tools = false; MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (s) }; m.ensure (n); expect (! m.busy() && m.list().isEmpty(), "aelteres Windows: nichts tun"); }
+            { auto* s = new System(); s->slowMode = true; auto m = std::make_unique<MidiPorts::Manager> (std::unique_ptr<MidiPorts::Backend> (s)); m->ensure (n); m.reset(); juce::MessageManager::getInstance()->runDispatchLoopUntil (150); }     // beendet waehrend des Anlegens
+            System s; s.names = { n + " (A)", n + " (B)" }; expect (s.visible (n) && s.copies (n) == 0); s.names = { n, n + " (2)" }; expectEquals (s.copies (n), 2); s.names = { n + " 2" }; expect (! s.visible (n));
+        }
         beginTest ("MIDI-Port: anlegen, weiterleiten, stumm, loeschen, wieder laden");
         {
             auto* fb = new FakeBackend(); MidiPorts::Manager m { std::unique_ptr<MidiPorts::Backend> (fb) };

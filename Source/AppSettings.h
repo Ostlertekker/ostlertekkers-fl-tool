@@ -59,6 +59,7 @@ struct AppSettings
     bool glitch = true;
     bool closeAfterLaunch = true;    // ohne Overlay: Tool nach dem FL-Start schliessen
     bool keepScriptUpdated = true;
+    bool novaPort = true;            // NovaStage legt seinen MIDI-Port selbst an (aus, wenn man ihn loescht)
     juce::String midiPorts;          // eigene virtuelle MIDI-Ports (MidiPorts::Manager::toString)
     int nanoDevices = 0;             // wie viele nanoKONTROL2: 0 automatisch, 1 bis 3
     bool blackTone = false;          // Oberflaeche: Anthrazit oder tiefes Schwarz
@@ -159,6 +160,7 @@ struct AppSettings
         Nano::Samples::store() = Nano::Samples::parse (juce::StringArray::fromLines (p.getValue ("nano.samples")));
         nanoDevices = juce::jlimit (0, 3, p.getIntValue ("nano.devices", nanoDevices));
         midiPorts = p.getValue ("midi.ports");
+        novaPort = p.getBoolValue ("midi.novaPort", novaPort);
         charmSide = juce::jlimit (0, 2, p.getIntValue ("charm.side", charmSide));
         charmMotif = juce::jlimit (0, 1, p.getIntValue ("charm.motif", charmMotif));
         charmImage = p.getValue ("charm.image", charmImage);
@@ -241,6 +243,7 @@ struct AppSettings
         p.setValue ("ui.compact", compactSidebar);
         p.setValue ("nano.devices", nanoDevices);
         p.setValue ("midi.ports", midiPorts);
+        p.setValue ("midi.novaPort", novaPort);
         p.setValue ("nano.samples", Nano::Samples::lines (Nano::Samples::store()).joinIntoString ("\n"));
         p.setValue ("charm.side", charmSide);
         p.setValue ("charm.motif", charmMotif);
