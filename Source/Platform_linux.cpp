@@ -5,6 +5,7 @@ Platform::FLWindow Platform::findFL() { return {}; }
 bool Platform::makeOverlayWindow (juce::Component&) { return true; }
 void Platform::attachChildWindow (juce::Component&, juce::Component&) {}
 void Platform::setPinned (juce::Component&, bool) {}
+void Platform::matchTitleBar (juce::Component&, juce::Colour) {}
 bool Platform::isOnTop (juce::Component& w) { return w.isAlwaysOnTop(); }
 
 namespace Platform

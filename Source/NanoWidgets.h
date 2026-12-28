@@ -33,7 +33,7 @@ namespace NanoUi
         {
             // Schiene mit gleitender Auswahl wie bei macOS
             auto all = getLocalBounds().toFloat();
-            g.setColour (juce::Colours::white.withAlpha (0.055f)); g.fillRoundedRectangle (all, 8.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (all, all.getHeight() * 0.5f);
             const float want = (float) selected;
             if (noMotion() || ! isShowing() || slide < 0.0f || std::abs (want - slide) < 0.02f) slide = want;
             else
@@ -42,13 +42,12 @@ namespace NanoUi
                 juce::Timer::callAfterDelay (14, [safe = juce::Component::SafePointer<SegmentBar> (this)] { if (safe != nullptr) safe->repaint(); });
             }
             auto knob = segment (0).translated (segment (0).getWidth() * slide, 0.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.15f)); g.fillRoundedRectangle (knob, 6.5f);
-            g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (knob.reduced (0.5f), 6.5f, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.19f)); g.fillRoundedRectangle (knob, knob.getHeight() * 0.5f);
             for (int i = 0; i < items.size(); ++i)
             {
                 auto sr = segment (i);
                 g.setColour (i == selected ? juce::Colours::white : i == hover ? Theme::chrome.withAlpha (0.9f) : Theme::dim);
-                g.setFont (juce::FontOptions (12.5f, i == selected ? juce::Font::bold : juce::Font::plain));
+                g.setFont (juce::FontOptions (13.5f, i == selected ? juce::Font::bold : juce::Font::plain));
                 g.drawFittedText (Lang::tr (items[i]), sr.toNearestInt().reduced (6, 0), juce::Justification::centred, 1, 0.85f);
             }
         }

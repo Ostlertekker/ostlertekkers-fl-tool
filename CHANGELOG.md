@@ -2,6 +2,13 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.91 – Neues Aussehen
+
+- Neue, schlichte Oberfläche im Stil von macOS, weiterhin dunkel: schwebende Seitenleiste mit farbigen Symbolen, ruhige Karten ohne Rahmen, runde Knöpfe, neue Schalter und Regler.
+- Schrift: auf dem Mac die Systemschrift von Apple, unter Windows weiter Inter. Texte sind etwas größer und besser lesbar.
+- Die Titelleiste des Fensters ist jetzt immer dunkel, passend zum Programm.
+- „Tiefes Schwarz“ gibt es weiter unter Einstellungen → Erscheinungsbild.
+
 ## 2.0.90 – Fehler behoben
 
 - Electribe Manager: „Ältere Stände“ holt jetzt immer den gewählten Stand zurück. Bei fünf Ständen konnte der älteste verloren gehen. Nicht gespeicherte Änderungen werden vorher gesichert.

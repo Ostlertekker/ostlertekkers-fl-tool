@@ -729,6 +729,7 @@ private:
             std::vector<juce::Component*> vis;
             for (auto* c : { (juce::Component*) &view, (juce::Component*) &reveal, (juce::Component*) &dl }) if (c->isVisible()) vis.push_back (c);
             int w = vis.empty() ? 0 : (right.getWidth() - 8 * ((int) vis.size() - 1)) / (int) vis.size();
+            w = juce::jmin (w, 132); right = right.removeFromRight (w * (int) vis.size() + 8 * juce::jmax (0, (int) vis.size() - 1));      // nicht breiter als noetig
             for (auto* c : vis) { c->setBounds (right.removeFromLeft (w)); right.removeFromLeft (8); }
         }
         void update()

@@ -158,6 +158,7 @@ private:
             setResizable (true, false);
             setResizeLimits (900, 600, 8000, 5000);         // die Oberflaeche skaliert mit, siehe ScaledHost
             setBounds (ScaledHost::initialBounds());
+            Platform::matchTitleBar (*this, Theme::bg);
             setVisible (show);
             startTimer (1000);                              // passt sich an Bildschirmwechsel / neue Aufloesung an
         }

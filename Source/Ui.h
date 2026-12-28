@@ -7,7 +7,7 @@
 // Bedienelement rechts", scrollbare Seiten. Damit sieht jede Seite gleich und aufgeraeumt aus.
 namespace Ui
 {
-    inline juce::Label& caption (juce::Label& l, float size = 12.5f, juce::Colour c = Theme::dim)
+    inline juce::Label& caption (juce::Label& l, float size = 13.0f, juce::Colour c = Theme::dim)
     {
         l.setFont (juce::FontOptions (size));
         l.setColour (juce::Label::textColourId, c);
@@ -26,13 +26,13 @@ namespace Ui
             : control (c), width (controlWidth), height (customHeight)
         {
             titleLabel.setText (title, juce::dontSendNotification);
-            titleLabel.setFont (juce::FontOptions (13.5f));
+            titleLabel.setFont (juce::FontOptions (14.0f));
             titleLabel.setColour (juce::Label::textColourId, Theme::chrome);
             titleLabel.setInterceptsMouseClicks (false, false);
             titleLabel.setBorderSize ({});
             descLabel.setBorderSize ({});
             descLabel.setText (description, juce::dontSendNotification);
-            caption (descLabel, 11.5f);
+            caption (descLabel, 12.5f);
             descLabel.setInterceptsMouseClicks (false, false);
             addAndMakeVisible (titleLabel);
             addChildComponent (descLabel);
@@ -49,8 +49,8 @@ namespace Ui
         int idealHeight (int totalWidth) const
         {
             if (height > 0) return height;
-            if (width == 0) return 9 + 18 + descLines (totalWidth - 32) * 15 + (control != nullptr ? control->getHeight() + 7 : 0) + 10;
-            return juce::jmax (44, 18 + descLines (totalWidth - controlWidthFor (totalWidth - 32) - 48) * 15 + 16);   // 44 = Apple-Zeilenhoehe
+            if (width == 0) return 9 + 18 + descLines (totalWidth - 32) * 16 + (control != nullptr ? control->getHeight() + 7 : 0) + 10;
+            return juce::jmax (44, 18 + descLines (totalWidth - controlWidthFor (totalWidth - 32) - 48) * 16 + 16);   // 44 = Apple-Zeilenhoehe
         }
 
         // Bedienelement nimmt hoechstens 55 % der Zeile, damit die Beschriftung lesbar bleibt
@@ -72,7 +72,7 @@ namespace Ui
                 r.removeFromTop (9);
                 titleLabel.setBounds (r.removeFromTop (18));
                 int lines = descLines (r.getWidth());
-                if (lines > 0) descLabel.setBounds (r.removeFromTop (lines * 15));
+                if (lines > 0) descLabel.setBounds (r.removeFromTop (lines * 16));
                 r.removeFromTop (7);
                 if (control != nullptr) control->setBounds (r.removeFromTop (control->getHeight()));
                 return;
@@ -80,7 +80,7 @@ namespace Ui
             auto right = r.removeFromRight (controlWidthFor (r.getWidth()));
             r.removeFromRight (16);
             int lines = descLines (r.getWidth());
-            auto text = r.withSizeKeepingCentre (r.getWidth(), 18 + lines * 15);
+            auto text = r.withSizeKeepingCentre (r.getWidth(), 18 + lines * 16);
             titleLabel.setBounds (text.removeFromTop (18));
             if (lines > 0) descLabel.setBounds (text);
             if (control != nullptr)
@@ -128,11 +128,11 @@ namespace Ui
 
         void paint (juce::Graphics& g) override
         {
-            // Gruppe wie in den macOS-Einstellungen: ruhige Flaeche mit feiner Kontur, Zeilen durch Haarlinien getrennt
+            // Gruppe wie in den macOS-Einstellungen: ruhige Flaeche, Zeilen durch Haarlinien getrennt
             auto r = getLocalBounds().toFloat();
             if (r.getHeight() < 2.0f) return;
             if (! plain) Theme::paintCard (g, r);
-            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.setColour (juce::Colours::white.withAlpha (0.08f));
             bool first = true;
             for (auto* row : rows)
             {
@@ -206,12 +206,12 @@ namespace Ui
             {
                 if (! s->card->isVisible() || s->title.isEmpty()) continue;
                 g.setColour (Theme::chrome.withAlpha (0.92f));
-                g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+                g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
                 g.drawText (Lang::tr (s->title), 6, s->titleY, getWidth() - 12, 18, juce::Justification::centredLeft);
                 if (s->hint.isNotEmpty())
                 {
                     g.setColour (Theme::dim);
-                    g.setFont (juce::FontOptions (12.0f));
+                    g.setFont (juce::FontOptions (13.0f));
                     g.drawText (Lang::tr (s->hint), 6, s->titleY + 18, getWidth() - 12, 17, juce::Justification::centredLeft, true);
                 }
             }
@@ -250,10 +250,10 @@ namespace Ui
             g.fillAll (Theme::bg);
             auto r = getLocalBounds().reduced (36, 0);
             g.setColour (Theme::chrome);
-            g.setFont (juce::FontOptions (24.0f).withStyle ("Heavy"));
+            g.setFont (juce::FontOptions (26.0f).withStyle ("Heavy"));
             g.drawText (Lang::tr (title), r.getX(), 20, r.getWidth(), 36, juce::Justification::centredLeft);
             g.setColour (Theme::dim);
-            g.setFont (juce::FontOptions (13.0f));
+            g.setFont (juce::FontOptions (14.0f));
             g.drawText (Lang::tr (subtitle), r.getX(), 55, r.getWidth(), 18, juce::Justification::centredLeft, true);
         }
 
@@ -283,7 +283,7 @@ namespace Ui
     public:
         FilePickRow()
         {
-            caption (name, 12.5f);
+            caption (name, 13.0f);
             name.setJustificationType (juce::Justification::centredRight);
             button.setButtonText (de ("Auswählen …"));
             addAndMakeVisible (name);

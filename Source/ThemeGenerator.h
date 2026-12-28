@@ -133,7 +133,7 @@ namespace ThemeGen
                 auto label = names[i].replace (juce::String::fromUTF8 ("★ "), "").replace (juce::String::fromUTF8 ("◆ "), "");
                 g.drawFittedText (label, r.removeFromBottom (26).reduced (10, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
                 auto outline = cardRect (i).toFloat();
-                if (i == selected) { g.setColour (juce::Colour (0xff0a84ff)); g.drawRoundedRectangle (outline.reduced (1), 12.0f, 2.5f); }
+                if (i == selected) { g.setColour (Theme::red); g.drawRoundedRectangle (outline.reduced (1), 12.0f, 2.5f); }
                 else if (i == hover) { g.setColour (juce::Colours::white.withAlpha (0.35f)); g.drawRoundedRectangle (outline.reduced (0.5f), 12.0f, 1.0f); }
             }
         }

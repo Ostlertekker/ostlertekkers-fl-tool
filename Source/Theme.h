@@ -7,24 +7,25 @@ namespace Theme
 {
     // Dunkles macOS-Farbschema mit einer Akzentfarbe (Pink aus dem Logo). Vier Ebenen: Seitenleiste, Inhalt, Karte, Bedienelement.
     // Die Flaechen sind umschaltbar (Einstellungen -> Erscheinungsbild): Anthrazit oder tiefes Schwarz
-    inline juce::Colour bg      { 0xff0e0e10 };     // Inhalt
-    inline juce::Colour sidebar { 0xff161618 };     // Seitenleiste
-    inline juce::Colour card    { 0xff19191c };     // Karten
-    inline juce::Colour panel   { 0xff19191c };     // Listen und Flaechen in Karten
-    inline juce::Colour raised  { 0xff232327 };     // Dialoge, Menues
+    inline juce::Colour bg      { 0xff1c1c1e };     // Inhalt
+    inline juce::Colour sidebar { 0xff28282b };     // Seitenleiste
+    inline juce::Colour card    { 0xff272729 };     // Karten
+    inline juce::Colour panel   { 0xff272729 };     // Listen und Flaechen in Karten
+    inline juce::Colour raised  { 0xff313134 };     // Dialoge, Menues
     const juce::Colour control { 0xff3a3a3c };     // Buttons, Felder (tertiaryFill)
     const juce::Colour line    { 0xff3d3d40 };     // Trennlinien (separator)
-    constexpr float cardRadius = 12.0f, controlRadius = 7.0f;
+    constexpr float cardRadius = 14.0f, controlRadius = 8.0f, barRadius = 16.0f;
+    // Knoepfe und Auswahlfelder: rund wie im aktuellen macOS, sehr kleine Tasten nur leicht gerundet
+    inline float pill (juce::Rectangle<float> r) { return r.getWidth() < r.getHeight() * 1.5f ? juce::jmin (7.0f, r.getHeight() * 0.3f) : juce::jmin (20.0f, r.getHeight() * 0.5f); }
     inline void setTone (bool black)
     {
-        bg = juce::Colour (black ? 0xff000000 : 0xff0e0e10); sidebar = juce::Colour (black ? 0xff0a0a0b : 0xff161618);
-        card = panel = juce::Colour (black ? 0xff111113 : 0xff19191c); raised = juce::Colour (black ? 0xff1a1a1d : 0xff232327);
+        bg = juce::Colour (black ? 0xff000000 : 0xff1c1c1e); sidebar = juce::Colour (black ? 0xff151517 : 0xff28282b);
+        card = panel = juce::Colour (black ? 0xff161618 : 0xff272729); raised = juce::Colour (black ? 0xff232326 : 0xff313134);
     }
-    // Karte: eine Flaeche mit feiner Kontur, ueberall gleich
+    // Karte: eine ruhige Flaeche ohne Rahmen, ueberall gleich
     inline void paintCard (juce::Graphics& g, juce::Rectangle<float> r, bool hover = false, float radius = cardRadius)
     {
         g.setColour (hover ? card.brighter (0.06f) : card); g.fillRoundedRectangle (r, radius);
-        g.setColour (juce::Colours::white.withAlpha (hover ? 0.14f : 0.07f)); g.drawRoundedRectangle (r.reduced (0.5f), radius - 0.5f, 1.0f);
     }
     const juce::Colour chrome  { 0xfff5f5f7 };     // Haupttext (label)
     const juce::Colour dim     { 0xff98989f };     // Nebentext (secondaryLabel)
@@ -34,13 +35,13 @@ namespace Theme
     const juce::Colour warn    { 0xffff9f0a };
 
     // Kleine Symbole fuer die Seitenleiste (wie in den macOS-Systemeinstellungen):
-    // farbiges Zeichen auf derselben Farbe, stark abgedunkelt: ruhig, aber jedes Werkzeug bleibt erkennbar
+    // weisses Zeichen auf farbiger Kachel mit leichtem Verlauf
     enum class Symbol { home, display, palette, sliders, layers, update, kick, chip, pads, gear, bars, folder };
 
     inline void drawSymbol (juce::Graphics& g, Symbol s, juce::Rectangle<float> r, juce::Colour tile)
     {
-        const auto ground = card.overlaidWith (tile.withAlpha (0.20f)); const auto ink = tile.interpolatedWith (juce::Colours::white, 0.22f);
-        g.setColour (ground);
+        const auto ground = tile.darker (0.12f); const auto ink = juce::Colours::white;
+        g.setGradientFill (juce::ColourGradient (tile.brighter (0.10f), r.getX(), r.getY(), tile.darker (0.22f), r.getX(), r.getBottom(), false));
         g.fillRoundedRectangle (r, r.getWidth() * 0.27f);
         auto c = r.reduced (r.getWidth() * 0.23f);
         float u = c.getWidth();
@@ -173,14 +174,22 @@ namespace Theme
         }
     }
 
-    // Schrift wie bei Apple: Inter (frei, SIL Open Font License) ist dem San Francisco von Apple
-    // nachempfunden und sieht auf Mac und Windows gleich aus. Fett = Semibold, Stil Heavy = Bold (Titel).
+    // Schrift: auf dem Mac die Systemschrift (San Francisco), die jeder Mac mitbringt. Unter Windows Inter (frei, SIL Open
+    // Font License), die ihr nachempfunden ist. Fett = Semibold, Stil Heavy = Bold (Titel).
     inline juce::Typeface::Ptr appleFont (int weight)          // 0 = normal, 1 = semibold, 2 = bold
     {
-        static juce::Typeface::Ptr faces[3] = {
-            juce::Typeface::createSystemTypefaceFor (BinaryData::InterRegular_ttf,  (size_t) BinaryData::InterRegular_ttfSize),
-            juce::Typeface::createSystemTypefaceFor (BinaryData::InterSemiBold_ttf, (size_t) BinaryData::InterSemiBold_ttfSize),
-            juce::Typeface::createSystemTypefaceFor (BinaryData::InterBold_ttf,     (size_t) BinaryData::InterBold_ttfSize) };
+        auto load = [] (const char* style, const void* data, int size)
+        {
+           #if JUCE_MAC
+            if (auto t = juce::Typeface::createSystemTypefaceFor (juce::Font (juce::FontOptions (".AppleSystemUIFont", style, 13.0f))); t != nullptr) return t;
+           #else
+            juce::ignoreUnused (style);
+           #endif
+            return juce::Typeface::createSystemTypefaceFor (data, (size_t) size);
+        };
+        static juce::Typeface::Ptr faces[3] = { load ("Regular",  BinaryData::InterRegular_ttf,  BinaryData::InterRegular_ttfSize),
+                                                load ("Semibold", BinaryData::InterSemiBold_ttf, BinaryData::InterSemiBold_ttfSize),
+                                                load ("Bold",     BinaryData::InterBold_ttf,     BinaryData::InterBold_ttfSize) };
         return faces[juce::jlimit (0, 2, weight)];
     }
 
@@ -234,22 +243,21 @@ namespace Theme
 
         juce::Font getTextButtonFont (juce::TextButton&, int h) override
         {
-            return juce::FontOptions (juce::jmin (14.0f, h * 0.45f), juce::Font::plain);
+            return juce::FontOptions (juce::jmin (14.0f, h * 0.5f), juce::Font::plain);
         }
-        juce::Font getComboBoxFont (juce::ComboBox&) override  { return juce::FontOptions (13.0f); }
-        juce::Font getPopupMenuFont() override                  { return juce::FontOptions (13.5f); }
+        juce::Font getComboBoxFont (juce::ComboBox&) override  { return juce::FontOptions (14.0f); }
+        juce::Font getPopupMenuFont() override                  { return juce::FontOptions (14.5f); }
         juce::Font getLabelFont (juce::Label& l) override       { return l.getFont(); }
 
         void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
         {
             auto r = b.getLocalBounds().toFloat().reduced (0.5f);
             bool primary = b.getProperties()["hot"];
-            const float radius = primary ? juce::jmin (10.0f, r.getHeight() * 0.28f) : controlRadius;
+            const float radius = pill (r);
             if (! primary)                                  // ruhige Flaeche, wird beim Zeigen etwas heller
             {
-                const float a = ! b.isEnabled() ? 0.035f : down ? 0.20f : over ? 0.145f : 0.09f;
+                const float a = ! b.isEnabled() ? 0.035f : down ? 0.24f : over ? 0.17f : 0.12f;
                 g.setColour (juce::Colours::white.withAlpha (a)); g.fillRoundedRectangle (r, radius);
-                g.setColour (juce::Colours::white.withAlpha (b.isEnabled() ? 0.07f : 0.03f)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
                 if (b.hasKeyboardFocus (false)) { g.setColour (red.withAlpha (0.8f)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.5f); }
                 return;
             }
@@ -258,14 +266,14 @@ namespace Theme
             if (down) fill = fill.darker (0.15f);
             if (! b.isEnabled()) fill = fill.withMultipliedAlpha (0.4f);
             g.setColour (fill); g.fillRoundedRectangle (r, radius);
-            g.setColour (juce::Colours::white.withAlpha (b.isEnabled() ? 0.12f : 0.04f)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+            if (b.hasKeyboardFocus (false)) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.drawRoundedRectangle (r.reduced (1.0f), radius - 1.0f, 1.5f); }
         }
 
         void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
         {
             g.setColour (b.isEnabled() ? juce::Colours::white.withAlpha (0.95f) : dim.withAlpha (0.6f));
             bool primary = b.getProperties()["hot"];
-            g.setFont (juce::FontOptions (primary ? 14.5f : 13.0f, primary ? juce::Font::bold : juce::Font::plain));
+            g.setFont (juce::FontOptions (primary && b.getHeight() > 34 ? 15.0f : 14.0f, primary ? juce::Font::bold : juce::Font::plain));
             if (primary && b.isEnabled()) g.setColour (juce::Colours::white);
             g.drawText (Lang::tr (b.getButtonText()), b.getLocalBounds().reduced (10, 0), juce::Justification::centred, true);
         }
@@ -291,7 +299,7 @@ namespace Theme
         {
             if (isHighlighted && isActive && ! isSeparator)
             {
-                g.setColour (red); g.fillRoundedRectangle (area.toFloat().reduced (5.0f, 1.0f), 5.0f);
+                g.setColour (red); g.fillRoundedRectangle (area.toFloat().reduced (5.0f, 1.0f), 7.0f);
                 isHighlighted = false; static const juce::Colour white = juce::Colours::white; textColour = &white;
             }
             juce::LookAndFeel_V4::drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu,
@@ -302,10 +310,9 @@ namespace Theme
         {
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
             const bool over = box.isMouseOver (true) && box.isEnabled();
-            g.setColour (juce::Colours::white.withAlpha (! box.isEnabled() ? 0.035f : over ? 0.145f : 0.09f)); g.fillRoundedRectangle (r, controlRadius);
-            const bool focus = box.hasKeyboardFocus (true);
-            g.setColour (focus ? red.withAlpha (0.8f) : juce::Colours::white.withAlpha (box.isEnabled() ? 0.07f : 0.03f));
-            g.drawRoundedRectangle (r.reduced (0.5f), controlRadius, focus ? 1.5f : 1.0f);
+            const float radius = pill (r);
+            g.setColour (juce::Colours::white.withAlpha (! box.isEnabled() ? 0.035f : over ? 0.17f : 0.12f)); g.fillRoundedRectangle (r, radius);
+            if (box.hasKeyboardFocus (true)) { g.setColour (red.withAlpha (0.8f)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.5f); }
             auto tile = juce::Rectangle<float> (r.getRight() - (float) h + 2.0f, r.getY(), (float) h - 4.0f, r.getHeight());   // Doppelpfeil rechts, wie bei macOS
             juce::Path p;
             float cx = tile.getCentreX(), cy = tile.getCentreY();
@@ -317,8 +324,14 @@ namespace Theme
 
         void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override
         {
-            label.setBounds (8, 0, box.getWidth() - box.getHeight() - 10, box.getHeight());
+            label.setBounds (10, 0, box.getWidth() - box.getHeight() - 12, box.getHeight());
             label.setFont (getComboBoxFont (box));
+        }
+
+        void drawComboBoxTextWhenNothingSelected (juce::Graphics& g, juce::ComboBox& box, juce::Label& label) override
+        {
+            g.setColour (dim); g.setFont (getComboBoxFont (box));          // an derselben Stelle wie ein gewaehlter Eintrag
+            g.drawText (Lang::tr (box.getTextWhenNothingSelected()), getLabelBorderSize (label).subtractedFrom (label.getBounds()), juce::Justification::centredLeft, true);
         }
 
         void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
@@ -326,17 +339,17 @@ namespace Theme
         {
             float cy = y + h * 0.5f;
             auto track = juce::Rectangle<float> ((float) x, cy - 2.0f, (float) w, 4.0f);
-            g.setColour (line.brighter (0.15f));
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
             g.fillRoundedRectangle (track, 2.0f);
             g.setColour (s.isEnabled() ? red : dim);
             g.fillRoundedRectangle (track.withRight (pos), 2.0f);
             for (int i = 3; i > 0; --i)
             {
                 g.setColour (juce::Colours::black.withAlpha (0.08f * (float) i));
-                g.fillEllipse (pos - 8.0f - (float) i * 0.5f, cy - 7.0f - (float) i * 0.5f + 1.0f, 16.0f + (float) i, 16.0f + (float) i);
+                g.fillRoundedRectangle (pos - 11.0f - (float) i * 0.5f, cy - 7.5f - (float) i * 0.5f + 1.0f, 22.0f + (float) i, 15.0f + (float) i, 7.5f + (float) i * 0.5f);
             }
             g.setColour (juce::Colours::white);
-            g.fillEllipse (pos - 8.5f, cy - 8.5f, 17.0f, 17.0f);
+            g.fillRoundedRectangle (pos - 11.0f, cy - 7.5f, 22.0f, 15.0f, 7.5f);       // laengliche Kappe wie im aktuellen macOS
         }
 
         juce::Slider::SliderLayout getSliderLayout (juce::Slider& s) override
@@ -345,7 +358,7 @@ namespace Theme
             auto r = s.getLocalBounds();
             if (s.getTextBoxPosition() == juce::Slider::TextBoxRight)
                 l.textBoxBounds = r.removeFromRight (52);
-            l.sliderBounds = r.reduced (9, 0);
+            l.sliderBounds = r.reduced (11, 0);
             return l;
         }
 
@@ -353,7 +366,7 @@ namespace Theme
         void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
         {
             auto r = b.getLocalBounds().toFloat();
-            auto sw = juce::Rectangle<float> (0, r.getCentreY() - 12, 40, 24);
+            auto sw = juce::Rectangle<float> (b.getButtonText().isEmpty() && r.getWidth() < 60.0f ? r.getRight() - 42.0f : 0.0f, r.getCentreY() - 11.5f, 42, 23);     // allein in der Zeile: buendig rechts
             const bool on = b.getToggleState(); const float want = on ? 1.0f : 0.0f;
             float at = (float) (double) b.getProperties().getWithDefault ("pos", want);
             if (! b.isShowing()) at = want;                  // Standbild / unsichtbar: gleich am Ziel
@@ -364,17 +377,17 @@ namespace Theme
                 juce::Timer::callAfterDelay (14, [safe = juce::Component::SafePointer<juce::ToggleButton> (&b)] { if (safe != nullptr) safe->repaint(); });
             }
             b.getProperties().set ("pos", at);
-            g.setColour (juce::Colour (0xff47474c).interpolatedWith (red, at).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
-            g.fillRoundedRectangle (sw, 12.0f);
-            auto knob = juce::Rectangle<float> (sw.getX() + 2.0f + 16.0f * at, sw.getY() + 2, 20, 20);
-            g.setColour (juce::Colours::black.withAlpha (0.25f));
-            g.fillEllipse (knob.translated (0.0f, 1.0f).expanded (0.5f));
+            g.setColour (juce::Colour (0xff545458).interpolatedWith (red, at).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
+            g.fillRoundedRectangle (sw, 11.5f);
+            auto knob = juce::Rectangle<float> (sw.getX() + 2.0f + 13.0f * at, sw.getY() + 2, 25, 19);
+            g.setColour (juce::Colours::black.withAlpha (0.18f));
+            g.fillRoundedRectangle (knob.translated (0.0f, 0.8f).expanded (0.4f), 9.9f);
             g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.97f));
-            g.fillEllipse (knob);
+            g.fillRoundedRectangle (knob, 9.5f);
             if (b.getButtonText().isNotEmpty())
             {
                 g.setColour (b.isEnabled() ? chrome : dim);
-                g.setFont (juce::FontOptions (13.0f));
+                g.setFont (juce::FontOptions (14.0f));
                 g.drawText (Lang::tr (b.getButtonText()), r.withTrimmedLeft (50), juce::Justification::centredLeft, true);
             }
         }
@@ -392,15 +405,15 @@ namespace Theme
         {
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
             if (! juce::Desktop::canUseSemiTransparentWindows()) g.fillAll (raised);
-            g.setColour (raised); g.fillRoundedRectangle (r, 9.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.13f)); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
+            g.setColour (raised); g.fillRoundedRectangle (r, 11.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.5f, 1.0f);
         }
 
         // Eingabefelder: abgerundet, Fokus-Ring in Akzentfarbe (wie macOS)
         void fillTextEditorBackground (juce::Graphics& g, int w, int h, juce::TextEditor& e) override
         {
-            g.setColour (juce::Colours::black.withAlpha (0.28f).overlaidWith (e.findColour (juce::TextEditor::backgroundColourId)));
-            g.fillRoundedRectangle (juce::Rectangle<float> (0, 0, (float) w, (float) h), 7.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.07f).overlaidWith (e.findColour (juce::TextEditor::backgroundColourId)));
+            g.fillRoundedRectangle (juce::Rectangle<float> (0, 0, (float) w, (float) h), controlRadius);
         }
 
         void drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::TextEditor& e) override
@@ -409,12 +422,12 @@ namespace Theme
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.75f);
             bool focus = e.hasKeyboardFocus (true) && ! e.isReadOnly();
             auto outline = e.findColour (focus ? juce::TextEditor::focusedOutlineColourId : juce::TextEditor::outlineColourId);
-            g.setColour (focus ? outline.withAlpha (0.9f) : juce::Colours::white.withAlpha (0.13f));
-            g.drawRoundedRectangle (r, 7.0f, focus ? 2.0f : 1.0f);
+            g.setColour (focus ? outline.withAlpha (0.9f) : juce::Colours::white.withAlpha (0.09f));
+            g.drawRoundedRectangle (r, controlRadius - 0.5f, focus ? 2.0f : 1.0f);
             if (! focus && outline != line && outline.getRed() > 200)     // roter Rahmen (ungueltiger Link)
             {
                 g.setColour (outline);
-                g.drawRoundedRectangle (r, 7.0f, 1.2f);
+                g.drawRoundedRectangle (r, controlRadius - 0.5f, 1.2f);
             }
         }
 
@@ -429,10 +442,10 @@ namespace Theme
             layout.draw (g, textArea.toFloat().withTrimmedTop (6.0f));
         }
 
-        int getAlertWindowButtonHeight() override { return 34; }
+        int getAlertWindowButtonHeight() override { return 30; }
         juce::Font getAlertWindowTitleFont() override   { return juce::FontOptions (15.0f, juce::Font::bold); }
-        juce::Font getAlertWindowMessageFont() override { return juce::FontOptions (13.0f); }
-        juce::Font getAlertWindowFont() override        { return juce::FontOptions (13.0f); }
+        juce::Font getAlertWindowMessageFont() override { return juce::FontOptions (14.0f); }
+        juce::Font getAlertWindowFont() override        { return juce::FontOptions (14.0f); }
 
         void drawCallOutBoxBackground (juce::CallOutBox&, juce::Graphics& g, const juce::Path& path, juce::Image&) override
         {

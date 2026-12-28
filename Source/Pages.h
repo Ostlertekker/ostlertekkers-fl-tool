@@ -459,7 +459,7 @@ public:
         pages = { &start, &splash, &look, &nano, &nova.apcPage, &overlay, &korgLab, &nova, &kickHost, &updates, &options };
         const Theme::Symbol symbols[] = { Theme::Symbol::home, Theme::Symbol::display, Theme::Symbol::palette,
                                           Theme::Symbol::sliders, Theme::Symbol::pads, Theme::Symbol::layers, Theme::Symbol::chip, Theme::Symbol::bars, Theme::Symbol::kick, Theme::Symbol::update, Theme::Symbol::gear };
-        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff5e5ce6, 0xff32ade6, 0xffff6b00, 0xff00c7e6, 0xffff375f, 0xff9a9aa2, 0xff9a9aa2 };
+        const juce::uint32 tiles[] = { 0xff0a84ff, 0xffbf5af2, 0xffff9f0a, 0xff30d158, 0xff5e5ce6, 0xff32ade6, 0xffff6b00, 0xff00c7e6, 0xffff375f, 0xff7c7c84, 0xff7c7c84 };
         for (int i = 0; i < (int) pages.size(); ++i)
         {
             auto* b = nav.add (new NavButton (de (names[i]), symbols[i], juce::Colour (tiles[i])));
@@ -482,7 +482,7 @@ public:
             KickPro::Col::bg = Theme::bg;
            #endif
             if (auto* l = dynamic_cast<Theme::LookAndFeel*> (&juce::LookAndFeel::getDefaultLookAndFeel())) l->applyColours();
-            if (auto* top = getTopLevelComponent()) { top->sendLookAndFeelChange(); if (auto* w = dynamic_cast<juce::ResizableWindow*> (top)) w->setBackgroundColour (Theme::bg); }
+            if (auto* top = getTopLevelComponent()) { top->sendLookAndFeelChange(); if (auto* w = dynamic_cast<juce::ResizableWindow*> (top)) w->setBackgroundColour (Theme::bg); Platform::matchTitleBar (*top, Theme::bg); }
             repaint();
         };
         addAndMakeVisible (meterBtn);
@@ -540,7 +540,7 @@ public:
             if (auto* s = dynamic_cast<juce::Slider*> (child)) s->setScrollWheelEnabled (false);
             if (auto* b = dynamic_cast<juce::ComboBox*> (child)) b->setScrollWheelEnabled (false);
             if (auto* e = dynamic_cast<juce::TextEditor*> (child); e != nullptr && ! e->isMultiLine())
-                e->setJustification (juce::Justification::centredLeft);       // Text mittig wie bei macOS-Feldern
+                { e->setJustification (juce::Justification::centredLeft); e->setIndents (8, 0); }       // Text mittig wie bei macOS-Feldern
             disableWheel (*child);
         }
     }
@@ -665,17 +665,20 @@ public:
             return;
         }
         auto side = getLocalBounds().removeFromLeft (barWidth());
-        g.setColour (Theme::sidebar); g.fillRect (side);
-        g.setColour (juce::Colours::white.withAlpha (0.07f)); g.fillRect (side.getRight() - 1, 0, 1, getHeight());
+        {   // schwebende Leiste mit runden Ecken wie im aktuellen macOS
+            auto bar = side.toFloat().reduced ((float) barGap).withTrimmedRight (-(float) barGap * 0.5f);
+            g.setColour (Theme::sidebar); g.fillRoundedRectangle (bar, Theme::barRadius);
+            g.setColour (juce::Colours::white.withAlpha (0.05f)); g.drawRoundedRectangle (bar.reduced (0.5f), Theme::barRadius - 0.5f, 1.0f);
+        }
         const bool small = settings.compactSidebar;
         for (auto& [title, y] : groupTitles)
         {
             if (small) { g.setColour (juce::Colours::white.withAlpha (0.08f)); if (y > 60) g.fillRect (side.getX() + 18, y + 4, side.getWidth() - 36, 1); continue; }
-            g.setColour (Theme::dim.withAlpha (0.8f)); g.setFont (juce::FontOptions (10.5f, juce::Font::bold)); g.drawText (Lang::tr (title), side.getX() + 20, y, side.getWidth() - 40, 16, juce::Justification::centredLeft);
+            g.setColour (Theme::dim.withAlpha (0.8f)); g.setFont (juce::FontOptions (12.0f, juce::Font::bold)); g.drawText (Lang::tr (title), side.getX() + 24, y, side.getWidth() - 40, 16, juce::Justification::centredLeft);
         }
         if (small) return;
         g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.0f));
-        g.drawText (Lang::tr ("Version ") + UpdateConfig::installedVersion(), side.getX() + 20, getHeight() - 36, 110, 20, juce::Justification::centredLeft);
+        g.drawText (Lang::tr ("Version ") + UpdateConfig::installedVersion(), side.getX() + 24, getHeight() - 42, 90, 20, juce::Justification::centredLeft);
     }
 
     // festes Wasserzeichen auch im Launcher
@@ -721,20 +724,20 @@ public:
         for (auto* p : pages) p->setBounds (r);
         // Gruppen: Reihenfolge im Menue, unabhaengig von der Nummer der Seite
         struct Group { const char* title; std::vector<int> items; };
-        static const std::vector<Group> groups { { "START", { startPage, splashPage } }, { "CONTROLLER", { nanoPage, apcPage } }, { "DESIGN & STAGE", { lookPage, novaPage, overlayPage } },
-                                                 { "TOOLS", { kickPage, korgPage } }, { "SYSTEM", { updatesPage, settingsPage } } };
+        static const std::vector<Group> groups { { "Start", { startPage, splashPage } }, { "Controller", { nanoPage, apcPage } }, { "Design & Stage", { lookPage, novaPage, overlayPage } },
+                                                 { "Tools", { kickPage, korgPage } }, { "System", { updatesPage, settingsPage } } };
         groupTitles.clear(); int y = small ? 50 : 92;
         for (auto& gr : groups)
         {
             groupTitles.push_back ({ gr.title, y }); y += small ? 10 : 21;
-            for (int i : gr.items) { nav[i]->compact = small; nav[i]->setTooltip (small ? Lang::tr (nav[i]->getButtonText()) : juce::String()); nav[i]->setBounds (side.getX() + 10, y, bar - 20, small ? 34 : 31); y += small ? 36 : 32; }
+            for (int i : gr.items) { nav[i]->compact = small; nav[i]->setTooltip (small ? Lang::tr (nav[i]->getButtonText()) : juce::String()); nav[i]->setBounds (side.getX() + (small ? 14 : 16), y, bar - (small ? 24 : 28), small ? 34 : 31); y += small ? 36 : 32; }
             y += small ? 4 : 12;
         }
-        glitchLogo.setBounds (20, 30, bar - 40, 48);
-        pinBtn.setBounds (small ? (bar - 26) / 2 : bar - 32, small ? 12 : 5, 26, 26); pinBtn.toFront (false);
-        const int by = getHeight() - 40;
-        if (small) { compactBtn.setBounds ((bar - 28) / 2, by, 28, 28); fullscreen.setBounds ((bar - 28) / 2, by - 34, 28, 28); meterBtn.setBounds ((bar - 28) / 2, by - 68, 28, 28); discord.setBounds (10, by - 106, bar - 20, 32); }
-        else { compactBtn.setBounds (bar - 42, by, 28, 28); fullscreen.setBounds (bar - 74, by, 28, 28); meterBtn.setBounds (bar - 106, by, 28, 28); discord.setBounds (10, by - 42, bar - 20, 34); }
+        glitchLogo.setBounds (28, 34, bar - 52, 44);
+        pinBtn.setBounds (small ? (bar - 26) / 2 + 2 : bar - 34, small ? 16 : 12, 26, 26); pinBtn.toFront (false);
+        const int by = getHeight() - 46;
+        if (small) { const int mx = (bar - 28) / 2 + 2; compactBtn.setBounds (mx, by, 28, 28); fullscreen.setBounds (mx, by - 34, 28, 28); meterBtn.setBounds (mx, by - 68, 28, 28); discord.setBounds (14, by - 106, bar - 24, 32); }
+        else { compactBtn.setBounds (bar - 44, by, 28, 28); fullscreen.setBounds (bar - 74, by, 28, 28); meterBtn.setBounds (bar - 104, by, 28, 28); discord.setBounds (16, by - 40, bar - 28, 32); }
     }
 
     // F11 (alle Systeme) bzw. Ctrl+Cmd+F (Mac) schaltet Vollbild um
@@ -764,13 +767,13 @@ private:
         {
             auto r = getLocalBounds().toFloat();
             const auto blurple = juce::Colour (0xff5865f2); const bool small = r.getWidth() < 80.0f;
-            const auto fill = blurple.withAlpha (down ? 0.42f : over ? 0.34f : 0.22f);
-            g.setColour (fill); g.fillRoundedRectangle (r, 8.0f);
+            const auto fill = juce::Colours::white.withAlpha (down ? 0.20f : over ? 0.14f : 0.08f);
+            g.setColour (fill); g.fillRoundedRectangle (r, small ? 9.0f : r.getHeight() * 0.5f);
             if (small) r = r.withSizeKeepingCentre (r.getHeight(), r.getHeight());
             auto ic = r.removeFromLeft (r.getHeight()).reduced (r.getHeight() * 0.26f);
             juce::Path face;
             face.addRoundedRectangle (ic.getX(), ic.getY() + ic.getHeight() * 0.12f, ic.getWidth(), ic.getHeight() * 0.76f, ic.getHeight() * 0.32f);
-            const auto ink = blurple.interpolatedWith (juce::Colours::white, 0.45f);
+            const auto ink = blurple.interpolatedWith (juce::Colours::white, 0.25f);
             g.setColour (ink);
             g.fillPath (face);
             g.setColour (Theme::sidebar.overlaidWith (fill));
@@ -779,7 +782,7 @@ private:
             g.fillEllipse (ic.getRight() - ic.getWidth() * 0.24f - e, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
             if (small) return;
             g.setColour (Theme::chrome);
-            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.setFont (juce::FontOptions (14.0f));
             g.drawText ("BWK Discord", r.withTrimmedRight (10), juce::Justification::centredLeft, false);
         }
     };
@@ -885,33 +888,32 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (selected || over || down) { g.setColour (juce::Colours::white.withAlpha (selected ? 0.11f : down ? 0.08f : 0.05f)); g.fillRoundedRectangle (r, 8.0f); }
-            if (selected) { g.setColour (Theme::red); g.fillRoundedRectangle (r.getX() + 1.0f, r.getCentreY() - 7.0f, 3.0f, 14.0f, 1.5f); }
+            if (selected || over || down) { g.setColour (selected ? Theme::red : juce::Colours::white.withAlpha (down ? 0.10f : 0.06f)); g.fillRoundedRectangle (r, 9.0f); }
             if (compact)
             {
                 Theme::drawSymbol (g, symbol, r.withSizeKeepingCentre (24.0f, 24.0f), tile);
                 if (badge) { g.setColour (Theme::red); g.fillEllipse (r.getRight() - 9.0f, r.getY() + 3.0f, 7.0f, 7.0f); }
                 return;
             }
-            Theme::drawSymbol (g, symbol, r.withTrimmedLeft (10.0f).removeFromLeft (21.0f).withSizeKeepingCentre (21.0f, 21.0f), tile);
-            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (over || down ? 0.95f : 0.76f));
-            juce::Font font (juce::FontOptions (13.0f, selected ? juce::Font::bold : juce::Font::plain));
+            Theme::drawSymbol (g, symbol, r.withTrimmedLeft (8.0f).removeFromLeft (21.0f).withSizeKeepingCentre (21.0f, 21.0f), tile);
+            g.setColour (selected ? juce::Colours::white : Theme::chrome.withAlpha (over || down ? 1.0f : 0.9f));
+            juce::Font font (juce::FontOptions (14.0f));
             g.setFont (font);
             auto text = Lang::tr (getButtonText());
-            g.drawText (text, r.withTrimmedLeft (40), juce::Justification::centredLeft);
+            g.drawText (text, r.withTrimmedLeft (37), juce::Justification::centredLeft);
             if (tag.isNotEmpty())                               // z. B. "PAID" oder "BETA"
             {
                 // dezentes Abzeichen rechts am Rand: nur Kontur und Schrift
                 juce::Font bf (juce::FontOptions (8.5f, juce::Font::bold)); bf.setExtraKerningFactor (0.06f);
                 const float h = 14.0f, w = juce::GlyphArrangement::getStringWidth (bf, tag) + 11.0f;
                 auto badgeR = juce::Rectangle<float> (r.getRight() - 9.0f - w, r.getCentreY() - h * 0.5f, w, h);
-                g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRoundedRectangle (badgeR, h * 0.5f);
-                g.setColour (Theme::chrome.withAlpha (0.72f)); g.setFont (bf); g.drawText (tag, badgeR, juce::Justification::centred);
+                g.setColour (juce::Colours::white.withAlpha (selected ? 0.24f : 0.10f)); g.fillRoundedRectangle (badgeR, h * 0.5f);
+                g.setColour (Theme::chrome.withAlpha (selected ? 1.0f : 0.72f)); g.setFont (bf); g.drawText (tag, badgeR, juce::Justification::centred);
             }
             if (badge)
             {
                 auto dot = juce::Rectangle<float> (r.getRight() - 18, r.getCentreY() - 4, 8, 8);
-                g.setColour (Theme::red);
+                g.setColour (selected ? juce::Colours::white : Theme::red);
                 g.fillEllipse (dot);
             }
         }
@@ -949,7 +951,7 @@ private:
             installWhenReady = false;
     }
 
-    static constexpr int sidebarWidth = 216, compactWidth = 62, railWidth = 44, browserWidth = 250;
+    static constexpr int barGap = 8, sidebarWidth = 220, compactWidth = 66, railWidth = 44, browserWidth = 250;
     int currentPage = 0;
     bool sidebarCollapsed = false;
     // Menue-Knopf in der schmalen Leiste (Kick Builder im Vollbild): Vollbild aus, linke Leiste wieder da

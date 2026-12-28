@@ -88,6 +88,18 @@ bool Platform::makeOverlayWindow (juce::Component&)
 }
 
 void Platform::setPinned (juce::Component&, bool) {}
+void Platform::matchTitleBar (juce::Component& w, juce::Colour c)
+{
+    auto h = (HWND) w.getWindowHandle();
+    if (h == nullptr) return;
+    static const HMODULE dwm = LoadLibraryExW (L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    using Set = HRESULT (WINAPI*) (HWND, DWORD, LPCVOID, DWORD);
+    static const auto set = dwm != nullptr ? reinterpret_cast<Set> (reinterpret_cast<void*> (GetProcAddress (dwm, "DwmSetWindowAttribute"))) : nullptr;
+    if (set == nullptr) return;
+    const BOOL dark = TRUE; const COLORREF col = RGB (c.getRed(), c.getGreen(), c.getBlue());
+    set (h, 20, &dark, sizeof (dark));          // DWMWA_USE_IMMERSIVE_DARK_MODE, aeltere Windows-Versionen lehnen es einfach ab
+    set (h, 35, &col, sizeof (col));            // DWMWA_CAPTION_COLOR (Windows 11)
+}
 bool Platform::isOnTop (juce::Component& w)
 {
     auto h = (HWND) w.getWindowHandle();

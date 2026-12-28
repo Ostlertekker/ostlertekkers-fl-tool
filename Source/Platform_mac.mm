@@ -117,6 +117,15 @@ void Platform::setPinned (juce::Component& w, bool on)
     [window setCollectionBehavior: on ? (NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary)
                                       : NSWindowCollectionBehaviorFullScreenPrimary];
 }
+void Platform::matchTitleBar (juce::Component& w, juce::Colour c)
+{
+    NSView* view = (NSView*) w.getWindowHandle();
+    NSWindow* window = view != nil ? [view window] : nil;
+    if (window == nil) return;
+    [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua]];
+    [window setTitlebarAppearsTransparent: YES];
+    [window setBackgroundColor: [NSColor colorWithSRGBRed: c.getFloatRed() green: c.getFloatGreen() blue: c.getFloatBlue() alpha: 1.0]];
+}
 bool Platform::isOnTop (juce::Component& w)
 {
     NSView* view = (NSView*) w.getWindowHandle();

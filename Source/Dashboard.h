@@ -75,18 +75,18 @@ private:
         explicit StatusTile (const juce::String& t) : title (t) { addAndMakeVisible (button); }
         void set (const AppActions::Status& s) { state = s; neutral = false; button.setButtonText (s.action); setTooltipText(); repaint(); }
         void setTooltipText() { button.setTooltip (state.detail); }
-        void resized() override { button.setBounds (getLocalBounds().reduced (14, 0).removeFromRight (128).withSizeKeepingCentre (128, 28)); }
+        void resized() override { button.setBounds (getLocalBounds().reduced (14, 0).removeFromRight (116).withSizeKeepingCentre (116, 28)); }
         void paint (juce::Graphics& g) override
         {
             Theme::paintCard (g, getLocalBounds().toFloat());
-            auto r = getLocalBounds().withTrimmedLeft (18).withTrimmedRight (156);
+            auto r = getLocalBounds().withTrimmedLeft (14).withTrimmedRight (138);
             const auto c = state.ok ? Theme::ok : neutral ? Theme::dim : Theme::warn;
             g.setColour (c.withAlpha (0.18f)); g.fillEllipse (juce::Rectangle<float> (18, 18).withCentre ({ (float) r.getX() + 9.0f, (float) getHeight() * 0.5f }));
             g.setColour (c); g.fillEllipse (juce::Rectangle<float> (8, 8).withCentre ({ (float) r.getX() + 9.0f, (float) getHeight() * 0.5f }));
-            r.removeFromLeft (32); const bool more = state.detail.isNotEmpty(); r = r.withSizeKeepingCentre (r.getWidth(), more ? 52 : 36);
-            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f, juce::Font::bold)); g.drawText (Lang::tr (title), r.removeFromTop (19), juce::Justification::centredLeft, true);
-            g.setColour (state.ok || neutral ? Theme::chrome.withAlpha (0.75f) : Theme::warn); g.setFont (juce::FontOptions (12.0f)); g.drawText (Lang::tr (state.text), r.removeFromTop (17), juce::Justification::centredLeft, true);
-            if (more) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.0f)); g.drawText (state.detail, r.removeFromTop (16), juce::Justification::centredLeft, true); }
+            r.removeFromLeft (28); const bool more = state.detail.isNotEmpty(); r = r.withSizeKeepingCentre (r.getWidth(), more ? 52 : 36);
+            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.5f, juce::Font::bold)); g.drawText (Lang::tr (title), r.removeFromTop (19), juce::Justification::centredLeft, true);
+            g.setColour (state.ok || neutral ? Theme::chrome.withAlpha (0.75f) : Theme::warn); g.setFont (juce::FontOptions (13.0f)); g.drawText (Lang::tr (state.text), r.removeFromTop (17), juce::Justification::centredLeft, true);
+            if (more) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f)); g.drawText (state.detail, r.removeFromTop (16), juce::Justification::centredLeft, true); }
         }
         juce::String title; AppActions::Status state; bool neutral = false; juce::TextButton button;
     };
@@ -97,8 +97,8 @@ private:
         {
             auto r = getLocalBounds().toFloat().reduced (down ? 1.5f : 0.0f); Theme::paintCard (g, r, over);
             auto in = r.reduced (14.0f, 13.0f); Theme::drawSymbol (g, symbol, in.removeFromTop (28.0f).removeFromLeft (28.0f), colour); in.removeFromTop (9.0f);
-            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText (Lang::tr (getName()), in.removeFromTop (17.0f), juce::Justification::centredLeft, true);
-            g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.5f)); g.drawText (Lang::tr (text), in.removeFromTop (16.0f), juce::Justification::centredLeft, true);
+            g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.0f, juce::Font::bold)); g.drawText (Lang::tr (getName()), in.removeFromTop (17.0f), juce::Justification::centredLeft, true);
+            g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f)); g.drawText (Lang::tr (text), in.removeFromTop (16.0f), juce::Justification::centredLeft, true);
         }
         juce::String text; Theme::Symbol symbol; juce::Colour colour;
     };
@@ -135,12 +135,12 @@ private:
         void paint (juce::Graphics& g) override
         {
             if (page == nullptr) return;
-            auto title = [&g, this] (const juce::String& t, int y) { g.setColour (Theme::chrome.withAlpha (0.92f)); g.setFont (juce::FontOptions (13.0f, juce::Font::bold)); g.drawText (t, 4, y, getWidth() - 8, 18, juce::Justification::centredLeft); };
+            auto title = [&g, this] (const juce::String& t, int y) { g.setColour (Theme::chrome.withAlpha (0.92f)); g.setFont (juce::FontOptions (14.0f, juce::Font::bold)); g.drawText (t, 4, y, getWidth() - 8, 18, juce::Justification::centredLeft); };
             if (page->showUpdate)
             {
                 Theme::paintCard (g, banner.toFloat()); g.setColour (Theme::red.withAlpha (0.55f)); g.drawRoundedRectangle (banner.toFloat().reduced (0.5f), Theme::cardRadius - 0.5f, 1.0f);
-                auto r = banner.reduced (18, 14).withTrimmedRight (300); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f, juce::Font::bold)); g.drawText (de ("Ein neues Update ist verfügbar"), r.removeFromTop (19), juce::Justification::centredLeft, true);
-                g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f)); g.drawText (page->updateText, r.removeFromTop (18), juce::Justification::centredLeft, true);
+                auto r = banner.reduced (18, 14).withTrimmedRight (300); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.5f, juce::Font::bold)); g.drawText (de ("Ein neues Update ist verfügbar"), r.removeFromTop (19), juce::Justification::centredLeft, true);
+                g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawText (page->updateText, r.removeFromTop (18), juce::Justification::centredLeft, true);
             }
             Theme::paintCard (g, hero.toFloat());
             {
@@ -149,19 +149,19 @@ private:
                 if (mark.isValid()) g.drawImage (mark, top, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid, true);
                 r.removeFromTop (9); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
                 g.drawText (page->todo == 0 ? de ("Alles bereit.") : page->todo == 1 ? de ("Noch ein Schritt offen.") : juce::String (page->todo) + de (" Schritte sind noch offen."), r.removeFromTop (22), juce::Justification::centredLeft, true);
-                g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.5f));
+                g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f));
                 g.drawFittedText (page->todo == 0 ? de ("Nach dem Start läuft das FL Tool im Hintergrund weiter und kommt zurück, sobald du FL beendest.") : de ("Unten siehst du, was noch fehlt. Ein Klick auf den Knopf daneben erledigt es."),
                                   r.withHeight (32), juce::Justification::topLeft, 2, 1.0f);
             }
             title (de ("Systemstatus"), statusY); title (de ("Schnellzugriff"), quickY); title (de ("Setup verwalten"), setupY);
             Theme::paintCard (g, setup.toFloat()); Theme::paintCard (g, recent.toFloat());
-            auto s = setup.reduced (16, 14); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f)); g.drawText (de ("Dein Setup als Datei"), s.removeFromTop (19), juce::Justification::centredLeft, true);
-            g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.5f)); g.drawFittedText (de ("Theme, Startbildschirm, Effekte und nano-Belegung – zum Sichern oder Teilen."), s.removeFromTop (32), juce::Justification::topLeft, 2, 1.0f);
-            auto l = recent.reduced (16, 12); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f)); g.drawText (de ("Letzte Aktualisierungen"), l.removeFromTop (22), juce::Justification::centredLeft, true);
+            auto s = setup.reduced (16, 14); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.5f)); g.drawText (de ("Dein Setup als Datei"), s.removeFromTop (19), juce::Justification::centredLeft, true);
+            g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f)); g.drawFittedText (de ("Theme, Startbildschirm, Effekte und nano-Belegung – zum Sichern oder Teilen."), s.removeFromTop (32), juce::Justification::topLeft, 2, 1.0f);
+            auto l = recent.reduced (16, 12); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.5f)); g.drawText (de ("Letzte Aktualisierungen"), l.removeFromTop (22), juce::Justification::centredLeft, true);
             for (auto& [n, v] : page->history)
             {
-                auto row = l.removeFromTop (24); g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillRect (row.getX(), row.getY(), row.getWidth(), 1);
-                g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.0f)); g.drawText (Lang::tr (n), row.removeFromLeft (82), juce::Justification::centredLeft, true);
+                auto row = l.removeFromTop (24); g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRect (row.getX(), row.getY(), row.getWidth(), 1);
+                g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawText (Lang::tr (n), row.removeFromLeft (82), juce::Justification::centredLeft, true);
                 g.setColour (Theme::chrome.withAlpha (0.85f)); g.drawText (v, row, juce::Justification::centredRight, true);
             }
         }
