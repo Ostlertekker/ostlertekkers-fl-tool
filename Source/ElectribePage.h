@@ -41,12 +41,26 @@ namespace TribeUi
         }
         // Vor jedem Speichern die bisherigen Dateien zur Seite legen (die letzten fuenf Staende)
         static juce::File versions (const Korg::Project& p) { return Korg::dir ("ElectribeVersions").getChildFile (p.folder.getFileName()); }
-        static void keepVersion (const Korg::Project& p)
+        static bool keepVersion (const Korg::Project& p)
         {
-            auto v = versions (p).getChildFile (juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S")); if (! hasData (p) || v.exists()) return;
-            if (! v.createDirectory()) return;
-            for (auto& f : dir (p).findChildFiles (juce::File::findFiles, false)) f.copyFileTo (v.getChildFile (f.getFileName()));
+            if (! hasData (p)) return true;
+            const auto name = juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S"); auto v = versions (p).getChildFile (name);
+            auto same = versions (p).findChildFiles (juce::File::findDirectories, false, name + "*"); same.sort();      // zweimal in derselben Sekunde: hinten anhaengen, nie einen frei gewordenen Namen nehmen
+            if (! same.isEmpty()) v = versions (p).getChildFile (name + "_" + juce::String (juce::jmax (1, same.getLast().getFileName().substring (name.length() + 1).getIntValue()) + 1).paddedLeft ('0', 3));
+            if (! v.createDirectory()) return false;
+            for (auto& f : dir (p).findChildFiles (juce::File::findFiles, false)) if (! f.copyFileTo (v.getChildFile (f.getFileName()))) { v.deleteRecursively(); return false; }
             auto all = versions (p).findChildFiles (juce::File::findDirectories, false); all.sort(); while (all.size() > 5) { all.getFirst().deleteRecursively(); all.remove (0); }
+            return true;
+        }
+        // Aelteren Stand zurueckholen. Zuerst in Sicherheit bringen: keepVersion raeumt den aeltesten weg, und das kann genau dieser sein
+        static bool restoreVersion (const Korg::Project& p, const juce::File& version)
+        {
+            const auto safe = juce::File::createTempFile ("stand"); auto done = [&] (bool ok) { safe.deleteRecursively(); return ok; };
+            if (! version.isDirectory() || ! version.copyDirectoryTo (safe) || ! keepVersion (p)) return done (false);
+            const auto files = safe.findChildFiles (juce::File::findFiles, false); if (files.isEmpty()) return done (false);
+            for (auto& f : files) { juce::MemoryBlock m; if (! f.loadFileAsData (m) || ! writeBinary (dir (p).getChildFile (f.getFileName()), m)) return done (false); }
+            for (auto& f : dir (p).findChildFiles (juce::File::findFiles, false)) if (! safe.getChildFile (f.getFileName()).existsAsFile()) f.deleteFile();       // gab es damals noch nicht, liegt im gerade gesicherten Stand
+            return done (true);
         }
         static juce::String save (Korg::Project& p, Tribe::Document& d)
         {
@@ -573,7 +587,11 @@ namespace TribeUi
     public:
         void restore (const juce::File& version)
         {
-            Store::keepVersion (project); for (auto& f : version.findChildFiles (juce::File::findFiles, false)) f.copyFileTo (Store::dir (project).getChildFile (f.getFileName())); auto p = project; openProject (p); if (doc) { Store::writeInfo (project, *doc); say (de ("Älterer Stand geladen. Der vorige liegt ebenfalls unter „Ältere Stände“."), false); }
+            if (doc == nullptr) return; commitName(); commitTempo();
+            const auto safe = juce::File::createTempFile ("stand"); if (! version.copyDirectoryTo (safe)) { say (de ("Der ältere Stand konnte nicht geladen werden. Es wurde nichts geändert."), true); return; }
+            if (doc->isChanged() && ! save()) { safe.deleteRecursively(); return; }             // Ungespeichertes zuerst speichern, dann liegt es auch unter „Aeltere Staende“
+            const bool ok = Store::restoreVersion (project, safe); safe.deleteRecursively(); if (! ok) { say (de ("Der ältere Stand konnte nicht geladen werden. Der bisherige liegt unter „Ältere Stände“."), true); return; }
+            player.stop(); auto p = project; openProject (p); if (doc) { Store::writeInfo (project, *doc); say (de ("Älterer Stand geladen. Der vorige liegt ebenfalls unter „Ältere Stände“."), false); }
         }
         void patternAction (int id)
         {

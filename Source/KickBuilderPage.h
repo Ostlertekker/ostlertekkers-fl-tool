@@ -497,6 +497,7 @@ public:
                        : de ("Server gerade nicht erreichbar. Bitte Internet prüfen und erneut prüfen.");
         else if (on) state = de ("Offline nutzbar bis ") + juce::Time (p.expires * 1000).formatted ("%d.%m.%Y") + de (", danach einmal kurz online gehen.");
         else if (in && p.reason == "expired") state = de ("Der Offline-Nachweis ist abgelaufen – bitte einmal online prüfen.");
+        else if (in && p.reason == "clock") state = de ("Datum oder Uhrzeit deines Rechners stimmen nicht. Bitte richtig einstellen und dann erneut prüfen.");
         else if (in) state = de ("Für dieses Konto ist noch keine Lizenz aktiv.");
         checkRow->setVisible (in);
         recoveryRow->setVisible (in);

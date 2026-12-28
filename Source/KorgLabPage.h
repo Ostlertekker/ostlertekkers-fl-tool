@@ -537,7 +537,8 @@ public:
         if (! analysedFile.existsAsFile()) return;
         auto c = Korg::compareFiles (analysedFile, other);
         diffMap.map = c.map; diffMap.repaint();
-        compareInfo = c.identical() ? de ("Identisch mit ") + other.getFileName()
+        compareInfo = ! c.readable ? de ("Nicht verglichen: Eine Datei ist größer als 64 MB oder nicht lesbar.")
+                    : c.identical() ? de ("Identisch mit ") + other.getFileName()
                     : juce::String (c.differing) + de (" von ") + juce::String (c.compared) + de (" Bytes unterschiedlich (")
                       + juce::String (100.0 * (double) c.differing / (double) juce::jmax ((juce::int64) 1, c.compared), 2) + Korg::u8 (" %)");
         compareLabel.setText (compareInfo, juce::dontSendNotification);

@@ -373,7 +373,8 @@ namespace Korg
         juce::int64 sizeA = 0, sizeB = 0, compared = 0, differing = 0;
         std::vector<juce::int64> firstDiffs;            // erste Abweichungen (Offset)
         std::vector<float> map;                         // Anteil abweichender Bytes je Abschnitt (0..1)
-        bool identical() const { return sizeA == sizeB && differing == 0; }
+        bool readable = false;                          // false: zu gross oder nicht lesbar, also nicht verglichen
+        bool identical() const { return readable && sizeA == sizeB && differing == 0; }
     };
     inline Compare compareFiles (const juce::File& a, const juce::File& b, int sections = 200)
     {
@@ -383,6 +384,7 @@ namespace Korg
         if (c.sizeA > 64 * 1024 * 1024 || c.sizeB > 64 * 1024 * 1024 || ! a.loadFileAsData (ma) || ! b.loadFileAsData (mb)) return c;
         auto* x = static_cast<const unsigned char*> (ma.getData());
         auto* y = static_cast<const unsigned char*> (mb.getData());
+        c.readable = true;
         const juce::int64 n = juce::jmax (c.sizeA, c.sizeB);
         c.compared = n;
         c.map.assign ((size_t) sections, 0.0f);

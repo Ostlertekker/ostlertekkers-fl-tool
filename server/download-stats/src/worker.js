@@ -455,13 +455,17 @@ async function stats(env) {
     const first = await one("SELECT total, win, mac FROM gh_history ORDER BY ts ASC LIMIT 1");
     return first ? { ...first, complete: false } : { total: ghTotal, win: ghWin, mac: ghMac, complete: false };
   };
+  // Zuwachs = roher Zaehler jetzt minus roher Zaehler damals. Der Verlauf enthaelt alte Versionen und eigene Downloads,
+  // darum nie mit ghTotal (schon bereinigt) vergleichen. Eigene Downloads aus dem Zeitraum gehen danach ab.
+  const latestHist = await one("SELECT total, win, mac FROM gh_history ORDER BY ts DESC LIMIT 1");
   const period = async (start) => {
-    const base = await ghAt(start);
+    const base = await ghAt(start), cur = latestHist || base;
+    const mine = await q(`SELECT os, COUNT(*) AS n FROM events WHERE ts >= ? AND ${OWNER_SQL} GROUP BY os`, start);
+    const mw = mine.filter(r => r.os === "windows").reduce((s, r) => s + r.n, 0), mm = mine.filter(r => r.os === "mac").reduce((s, r) => s + r.n, 0);
     const d = await q(`SELECT os, COUNT(*) AS n FROM events WHERE ts >= ? AND source <> 'update' AND NOT ${OWNER_SQL} GROUP BY os`, start);
     const dw = d.filter(r => r.os === "windows").reduce((s, r) => s + r.n, 0), dm = d.filter(r => r.os === "mac").reduce((s, r) => s + r.n, 0);
-    const g = Math.max(0, ghTotal - base.total);
-    return { total: g, github: Math.max(0, g - dw - dm), discord: dw + dm,
-             windows: Math.max(0, ghWin - base.win), mac: Math.max(0, ghMac - base.mac), complete: base.complete };
+    const windows = Math.max(dw, cur.win - base.win - mw), mac = Math.max(dm, cur.mac - base.mac - mm), g = windows + mac;
+    return { total: g, github: Math.max(0, g - dw - dm), discord: dw + dm, windows, mac, complete: base.complete };
   };
 
   // Versionen

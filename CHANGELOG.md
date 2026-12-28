@@ -2,6 +2,16 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.90 – Fehler behoben
+
+- Electribe Manager: „Ältere Stände“ holt jetzt immer den gewählten Stand zurück. Bei fünf Ständen konnte der älteste verloren gehen. Nicht gespeicherte Änderungen werden vorher gesichert.
+- Memory X (ESX-1): Wird ein Stereo-Sample zu Mono, bleiben Start, Ende, Stimmung und Stretch erhalten.
+- Lizenz: Ging die Uhr des Rechners einmal vor, bleibt die Lizenz danach nicht mehr gesperrt.
+- FL-Design: Themes landen im richtigen Ordner, auch wenn der Benutzerordner in FL verlegt wurde.
+- nanoKONTROL2: „Kanal Solo“ trifft den richtigen Kanal, auch wenn im Channel Rack eine Gruppe gefiltert ist.
+- Kick Builder: Läuft die Lizenz ohne Internet ab, bleibt der angefangene Kick erhalten und ist nach der nächsten Prüfung wieder da.
+- KORG Custom Lab: Zu große Dateien werden beim Vergleichen nicht mehr als „identisch“ gemeldet.
+
 ## 2.0.89 – NovaStage ohne Controller
 
 - Neues Runtime-Skript: erkennt mehrere Melos gleichzeitig, und „Keine Playlist verwenden“ nimmt die Playlist-Farben in FL zurück. Bitte einmal unter NovaStage → Einrichten auf „Ersetzen …“ drücken und FL neu starten. Das alte Skript wird gesichert.

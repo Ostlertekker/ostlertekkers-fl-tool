@@ -353,6 +353,7 @@ namespace NovaStage
             loginRow->setDescription (manager.busy ? de ("Wird geprüft …")
                 : in ? (manager.lastProblem == "offline" ? de ("Server gerade nicht erreichbar. Bitte Internet prüfen und erneut prüfen.")
                         : manager.proof().reason == "expired" ? de ("Der Offline-Nachweis ist abgelaufen – bitte einmal online prüfen.")
+                        : manager.proof().reason == "clock" ? de ("Datum oder Uhrzeit deines Rechners stimmen nicht. Bitte richtig einstellen und dann erneut prüfen.")
                         : manager.unlocked (License::kickBuilder) ? de ("Dein Konto hat den Kick Builder. NovaStage und APC Mini MK2 brauchen eine eigene Lizenz.")
                         : de ("Für dieses Konto ist noch keine Lizenz aktiv."))
                      : (manager.lastProblem == "device_replaced" || manager.lastProblem == "device_mismatch") ? License::message (manager.lastProblem)

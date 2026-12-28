@@ -30,7 +30,7 @@ public:
     juce::Component* sideBrowser()
     {
        #if OTFL_KICKPRO
-        if (pro != nullptr && ! showAccount) return &pro->sideBrowser();
+        if (pro != nullptr && ! showAccount && manager.unlocked ("kickbuilder")) return &pro->sideBrowser();
        #endif
         return nullptr;
     }
@@ -68,8 +68,9 @@ private:
             addChildComponent (*pro);
             resized();
         }
-        if (! on && pro != nullptr) { pro->pageHidden(); pro.reset(); showAccount = false; }
-        bool showPro = pro != nullptr && ! showAccount;
+        // Lizenz abgelaufen (z. B. drei Tage ohne Internet): Seite sperren, aber behalten. Sonst waere der angefangene Kick weg
+        if (! on && pro != nullptr) { pro->pageLocked(); showAccount = false; }
+        bool showPro = on && pro != nullptr && ! showAccount;
         if (pro != nullptr) pro->setVisible (showPro);
         kick.setVisible (! showPro);
         backBtn.setVisible (pro != nullptr && showAccount);

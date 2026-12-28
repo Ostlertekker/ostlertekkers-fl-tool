@@ -5,6 +5,7 @@
 #include "Media.h"
 #include "LocalServer.h"
 #include "FLLocator.h"
+#include "FLMidiSetup.h"
 #include "CharmImage.h"
 #include <array>
 
@@ -678,7 +679,7 @@ struct FLTheme
     // ---------- Installieren
     static juce::File themeFolder()
     {
-        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Image-Line/FL Studio/Settings/Themes");
+        return FLMidiSetup::flUserDataFolder().getChildFile ("FL Studio/Settings/Themes");       // auch, wenn der Benutzerordner in FL verlegt wurde
     }
 
     juce::String fileStem() const

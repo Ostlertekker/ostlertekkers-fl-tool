@@ -2,7 +2,7 @@
 Der Worker muss mit GITHUB_API=http://localhost:8798 laufen; dieses Skript startet dort ein nachgebautes GitHub.
 Start:  OTFL_SERVER=http://localhost:8799 OTFL_ADMIN=<passwort> python3 test_download_stats.py
 """
-import json, os, threading, unittest, urllib.request, urllib.error, uuid
+import json, os, threading, time, unittest, urllib.request, urllib.error, uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 BASE = os.environ.get("OTFL_SERVER", "http://localhost:8799")
@@ -145,6 +145,23 @@ class DownloadStats(unittest.TestCase):
         # Dashboard-Seite laedt
         st, page, _ = call("GET", "/admin", ip=user_ip)
         self.assertEqual(st, 200); self.assertIn(b"Eigene Downloads", page)
+
+    def test_periods(self):
+        """Heute/Woche/Monat: neue Downloads zaehlen voll, auch wenn es alte Versionen und eigene Korrekturen gibt"""
+        call("POST", "/api/own/correction", {"windows": 3, "mac": 5}, admin=True, ip="10.6.0.1")
+        a, _ = stats("10.6.0.1")
+        RELEASES[0]["assets"][0]["download_count"] += 6; RELEASES[0]["assets"][1]["download_count"] += 4
+        try:
+            time.sleep(1.1); st, r, _ = call("POST", "/api/refresh", admin=True, ip="10.6.0.1"); self.assertTrue(r["ok"])
+            b, _ = stats("10.6.0.1")
+            own = b["totals"]["own"]["detected"]                       # eigenes Mac-Update aus test_all: geht vom Zuwachs ab
+            for k in ("today", "week", "month"):
+                self.assertEqual(b["periods"][k]["windows"] - a["periods"][k]["windows"], 6, k)
+                self.assertEqual(b["periods"][k]["mac"] - a["periods"][k]["mac"], 4 - own, k)
+                self.assertEqual(b["periods"][k]["total"] - a["periods"][k]["total"], 10 - own, k)
+        finally:
+            RELEASES[0]["assets"][0]["download_count"] -= 6; RELEASES[0]["assets"][1]["download_count"] -= 4
+            time.sleep(1.1); call("POST", "/api/refresh", admin=True, ip="10.6.0.1"); call("POST", "/api/own/correction", {"windows": 0, "mac": 0}, admin=True, ip="10.6.0.1")
 
 class GitHubDown(unittest.TestCase):
     """GitHub lehnt ab: Discord-Links muessen trotzdem eine Datei liefern (Fehler 500 vom 25.12.2026)"""

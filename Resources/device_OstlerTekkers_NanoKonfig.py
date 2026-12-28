@@ -3082,7 +3082,11 @@ def fn_insert(code):
 def call(fn, *args):
     """Neue FL-Versionen kennen den globalen Kanal-Index, alte nicht"""
     try:
-        return fn(*args, -1, True) if fn in (channels.muteChannel, channels.soloChannel) else fn(*args)
+        if fn is channels.muteChannel:
+            return fn(*args, -1, True)                  # (Kanal, Wert, globaler Index)
+        if fn is channels.soloChannel:
+            return fn(*args, True)                      # (Kanal, globaler Index) - hat keinen Wert dazwischen
+        return fn(*args)
     except TypeError:
         return fn(*args)
 

@@ -96,7 +96,7 @@ namespace License
         juce::String reason;                 // warum ungueltig ("signature", "expired", "device", ...)
         juce::String username;
         juce::StringArray products;
-        juce::int64 expires = 0;
+        juce::int64 expires = 0, issued = 0;
     };
 
     inline Proof checkProof (const juce::String& proof, const juce::String& modulusHex, const juce::String& device, juce::int64 nowSeconds)
@@ -109,12 +109,21 @@ namespace License
         auto json = juce::JSON::parse (fromBase64Url (body).toString());
         r.username = json["n"].toString();
         r.expires = (juce::int64) json["exp"];
+        r.issued = (juce::int64) json["iat"];
         if (auto* list = json["p"].getArray())
             for (auto& v : *list) r.products.add (v.toString());
         if (json["d"].toString() != device) { r.reason = "device"; return r; }
         if (r.expires <= nowSeconds) { r.reason = "expired"; return r; }
         r.valid = true;
         return r;
+    }
+
+    // Groesste gesehene Uhrzeit nach einer Antwort des Servers. Ein frischer, echter Nachweis traegt die Uhrzeit des Servers:
+    // Die gilt dann, sonst bliebe die Lizenz gesperrt, wenn die Uhr des Rechners einmal vorging.
+    inline juce::int64 seenAfter (juce::int64 before, const Proof& fresh, juce::int64 now)
+    {
+        const bool genuine = (fresh.valid || fresh.reason == "expired") && fresh.issued > 0;
+        return genuine ? juce::jmin (fresh.issued, now) : juce::jmax (before, now);
     }
 
     // ---------------------------------------------------------------- Lokale Daten (Sitzung + letzter Nachweis)
@@ -422,7 +431,7 @@ namespace License
             auto proofText = a.json["proof"].toString();
             if (proofText.isNotEmpty()) store.proof = proofText;
             store.username = a.json.getProperty ("username", store.username).toString();
-            store.latestSeen = juce::jmax (store.latestSeen, juce::Time::currentTimeMillis() / 1000);
+            store.latestSeen = seenAfter (store.latestSeen, checkProof (proofText, modulus(), deviceId(), juce::Time::currentTimeMillis() / 1000), juce::Time::currentTimeMillis() / 1000);
             store.save();
             if (a.json.hasProperty ("supporter")) takeSupporter (a.json["supporter"]);
             sendChangeMessage();

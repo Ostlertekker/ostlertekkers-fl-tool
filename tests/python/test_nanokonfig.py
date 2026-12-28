@@ -669,6 +669,7 @@ class NanoKonfigTests(unittest.TestCase):
             e = E(G, cc, 127); m.OnMidiMsg(e); self.assertTrue(e.handled)
         import channels, mixer, transport
         self.assertTrue(channels.calls, "Kanal-Funktionen muessen ausgeloest werden")
+        self.assertIn(("mute", 0, True), channels.calls); self.assertIn(("solo", 1, True), channels.calls, "globaler Kanal, auch bei gefilterter Gruppe")
         self.assertTrue(mixer.calls, "Mixer-Funktionen muessen ausgeloest werden")
         self.assertTrue(transport.calls, "Transport-Funktionen muessen ausgeloest werden")
         m.OnDeInit()

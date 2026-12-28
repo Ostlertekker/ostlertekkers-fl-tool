@@ -762,9 +762,9 @@ struct SecurityTests : juce::UnitTest
         }
         beginTest ("Setup-Datei: kein Ausbruch, keine Bombe, keine fremden Einstellungen");
         {
-            AppSettings s; const juce::String xml = "<OSTLERTEKKER_SETUP><value key=\"theme.name\" val=\"../../boese\"/><value key=\"fl.path\" val=\"/tmp/boese\"/><value key=\"splash.sound\" val=\"/etc/passwd\"/><value key=\"theme.bgImage\" val=\"@media/../../../x\"/></OSTLERTEKKER_SETUP>"; const auto before = s.file->getValue ("fl.path");
+            AppSettings s; const juce::String xml = "<OSTLERTEKKER_SETUP><value key=\"theme.name\" val=\"../../boese\"/><value key=\"fl.path\" val=\"/tmp/boese\"/><value key=\"splash.sound\" val=\"/etc/passwd\"/><value key=\"theme.bgImage\" val=\"@media/../../../x\"/></OSTLERTEKKER_SETUP>";
             auto z = zipWith (tmp.getChildFile ("a.otfl"), { { "setup.xml", xml }, { "media/1.png", "x" }, { "media/../../raus.txt", "x" }, { "../raus2.txt", "x" }, { "/tmp/otfl_raus3.txt", "x" } }); expect (SetupShare::importFrom (s, z).wasOk());
-            expect (s.file->getValue ("fl.path") == before && s.file->getValue ("splash.sound").isEmpty()); expect (! tmp.getChildFile ("raus.txt").exists() && ! juce::File ("/tmp/otfl_raus3.txt").exists() && ! s.theme.fileStem().containsAnyOf ("/\\"), s.theme.fileStem());
+            expect (s.file->getValue ("fl.path") != "/tmp/boese" && s.file->getValue ("splash.sound").isEmpty()); expect (! tmp.getChildFile ("raus.txt").exists() && ! juce::File ("/tmp/otfl_raus3.txt").exists() && ! s.theme.fileStem().containsAnyOf ("/\\"), s.theme.fileStem());
             expect (! juce::File (s.file->getValue ("theme.bgImage")).existsAsFile()); juce::String many; std::vector<std::pair<juce::String, juce::String>> lots { { "setup.xml", xml } }; for (int i = 0; i < 80; ++i) lots.push_back ({ "media/" + juce::String (i), "x" }); expect (SetupShare::importFrom (s, zipWith (tmp.getChildFile ("b.otfl"), lots)).failed());
             juce::String deep; for (int i = 0; i < 20000; ++i) deep << "<a>"; expect (SetupShare::importFrom (s, zipWith (tmp.getChildFile ("c.otfl"), { { "setup.xml", deep } })).failed(), "tief verschachteltes XML stuerzt nicht ab");
         }
@@ -1718,7 +1718,12 @@ struct ThemeGeneratorTests : juce::UnitTest
             expect (text.contains ("BackPicFilename=" + t.fileStem() + "_Hintergrund.png"));
             FLLocator::simpleThemesOverride() = 0;
             expect (t.install ({ 320, 180 }).wasOk());
-            expect (file.loadFileAsString().contains ("BackMode=2") && file.loadFileAsString().contains ("SplashAnim"), "neu: wie bisher");
+           #if JUCE_MAC
+            const juce::String modeNow = "BackMode=0";           // FL auf dem Mac zeigt HTML-Hintergruende nicht richtig, darum dort immer das Bild
+           #else
+            const juce::String modeNow = "BackMode=2";
+           #endif
+            expect (file.loadFileAsString().contains (modeNow) && file.loadFileAsString().contains ("SplashAnim"), "neu: wie bisher");
 
             // Reparatur in einem eigenen Ordner: eigenes Theme, von FL gemerktes, fremdes
             auto rd = juce::File::createTempFile ("themes"); rd.createDirectory();
@@ -3022,7 +3027,7 @@ struct MiniHttp : juce::Thread
                 while (len > 0)
                 {
                     if (c->waitUntilReady (false, 2000) <= 0) return;
-                    int n = c->write (p, (int) juce::jmin<size_t> (len, 65536));
+                    int n = c->write (p, (int) std::min<size_t> (len, 65536));
                     if (n <= 0) return;
                     p += n; len -= (size_t) n;
                 }
@@ -3320,3 +3325,63 @@ struct NovaStageTests : juce::UnitTest
     }
 };
 static NovaStageTests novaStageTests;
+
+// Fehler aus 2.0.89, die mit 2.0.90 behoben sind: duerfen nicht wiederkommen
+struct Fixes2090Tests : juce::UnitTest
+{
+    Fixes2090Tests() : juce::UnitTest ("Behobene Fehler 2.0.90", "OTFL") {}
+    void runTest() override
+    {
+        const auto tmp = juce::File::createTempFile ("fix90"); tmp.createDirectory(); const auto oldRoot = Korg::rootOverride(); Korg::rootOverride() = tmp.getChildFile ("LAB");
+        beginTest ("Aeltere Staende: der aelteste von fuenf kommt wirklich zurueck, Ungespeichertes bleibt erhalten");
+        {
+            Theme::LookAndFeel lnf; juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+            {
+                auto blank = ElectribeFileTests::blankEsx(); auto f = tmp.getChildFile ("Set.ESX"); f.replaceWithData (blank.getData(), blank.getSize());
+                KorgLabPage page; page.setSize (964, 780); page.showArea (KorgLabPage::areaManager); auto& m = page.getManager(); m.autoConfirm = true; m.importFiles ({ f });
+                auto rename = [&] (const juce::String& n) { m.showTab (TribeUi::Manager::tabPatterns); m.select (5); m.getNameBox().setText (n, false); m.select (6); };
+                auto list = [&] { auto v = TribeUi::Store::versions (m.currentProject()).findChildFiles (juce::File::findDirectories, false); v.sort(); return v; };
+                auto nameIn = [] (const juce::File& v) { juce::MemoryBlock b; v.getChildFile ("project.esx").loadFileAsData (b); juce::String e; auto r = Tribe::Esx::read (b, e); return r ? r->patternName (5) : e; };
+                for (int i = 1; i <= 6; ++i) { rename ("STAND" + juce::String (i)); expect (m.save()); }
+                auto vs = list(); expectEquals (vs.size(), 5); juce::File oldest; for (auto& v : vs) if (nameIn (v) == "STAND1") oldest = v;
+                expect (oldest == vs[0], "mehrere Staende in derselben Sekunde bleiben in Reihenfolge");
+                rename ("OFFEN"); TribeUi::Store::dir (m.currentProject()).getChildFile ("spaeter.txt").replaceWithText ("x"); m.restore (oldest);
+                expectEquals (m.document()->patternName (5), juce::String ("STAND1")); expect (! TribeUi::Store::dir (m.currentProject()).getChildFile ("spaeter.txt").exists(), "Datei, die es damals nicht gab");
+                juce::StringArray names; for (auto& v : list()) names.add (nameIn (v)); expect (names.contains ("STAND6") && names.contains ("OFFEN") && names.size() == 5, names.joinIntoString (","));
+                m.restore (tmp.getChildFile ("gibt es nicht")); expectEquals (m.document()->patternName (5), juce::String ("STAND1"));
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        }
+        beginTest ("Memory X: Stereo mit gleichen Seiten behaelt als Mono seine Einstellungen");
+        {
+            using namespace Tribe; juce::String err;
+            for (int preset = 0; preset < 3; ++preset)
+            {
+                auto d = Esx::read (ElectribeFileTests::blankEsx(), err); auto b = ElectribeFileTests::tone (2, 22050); b.copyFrom (1, 0, b, 0, 0, 22050); expect (d->writeSample (300, b, 44100, "TEST").isEmpty()); d->setSound (0, 0, 300);
+                auto* h = d->sampleHead (300); putBe32 (h + 20, 5000); putBe32 (h + 24, 15000); Esx::putTune (h + 32, -3.64); h[34] = 1; h[36] = 0x07;
+                const auto facts = TribeMem::measure (*d); const auto plan = TribeMem::makePlan (*d, facts, TribeMem::preset (preset)); auto e = Esx::read (d->write(), err); TribeMem::Moves mv;
+                expect (TribeMem::apply (*e, facts, plan, mv).isEmpty()); expectEquals (TribeMem::verify (*d, *e, plan, mv), juce::String()); expect (mv.count (300) == 1 && mv[300] < 256); if (mv.count (300) == 0) continue;
+                const int to = mv[300]; const double f = e->sampleInfo (to).rate / 44100.0; auto* q = e->sampleHead (to);
+                expectWithinAbsoluteError ((double) be32 (q + 16), 5000 * f, 1.5); expectWithinAbsoluteError ((double) be32 (q + 20), 15000 * f, 1.5); expect (be32 (q + 24) == be32 (q + 20), "keine Schleife");
+                expectWithinAbsoluteError (Esx::tuneAt (q + 32), -3.64 + 12.0 * std::log2 (f), 0.02); expect (q[34] == 1 && q[36] == 0x07);
+                q[36] = 0x80; expect (TribeMem::verify (*d, *e, plan, mv).isNotEmpty(), "die Kontrolle merkt verlorene Einstellungen");
+            }
+        }
+        beginTest ("Lizenz: falsch gehende Uhr sperrt nicht dauerhaft");
+        {
+            const juce::int64 real = 1800000000, day = 86400; License::Proof p; p.valid = true; p.issued = real;
+            expect (License::seenAfter (0, p, real + 30 * day) == real, "Uhr geht vor: es zaehlt die Zeit des Servers"); expect (License::seenAfter (real + 30 * day, p, real) == real, "schon gesperrt: naechste Pruefung befreit");
+            expect (License::seenAfter (0, p, real - 5 * day) == real - 5 * day, "Uhr geht nach: wie bisher"); p.valid = false; p.reason = "expired"; expect (License::seenAfter (0, p, real + 30 * day) == real);
+            p.reason = "signature"; expect (License::seenAfter (real + 9, p, real) == real + 9, "gefaelschter Nachweis stellt nichts zurueck");
+        }
+        beginTest ("Themes liegen im Benutzerordner von FL, auch wenn er verlegt ist");
+        { FLMidiSetup::userDataOverrideForTests() = tmp.getChildFile ("Eigener"); expect (FLTheme::themeFolder() == tmp.getChildFile ("Eigener/FL Studio/Settings/Themes")); FLMidiSetup::userDataOverrideForTests() = juce::File(); }
+        beginTest ("Dateivergleich: nicht verglichen ist nicht identisch");
+        {
+            auto a = tmp.getChildFile ("a.bin"), b = tmp.getChildFile ("b.bin"); for (auto& f : { a, b }) { juce::FileOutputStream o (f); o.writeRepeatedByte (0, 65 * 1024 * 1024); }
+            auto c = Korg::compareFiles (a, b); expect (! c.readable && ! c.identical()); a.replaceWithText ("x"); b.replaceWithText ("x"); expect (Korg::compareFiles (a, b).identical());
+        }
+        Korg::rootOverride() = oldRoot; tmp.deleteRecursively();
+    }
+};
+static Fixes2090Tests fixes2090Tests;

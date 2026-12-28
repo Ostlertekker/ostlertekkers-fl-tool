@@ -140,6 +140,16 @@ namespace TribeMem
     using Moves = std::map<int, int>;                                            // alter Platz -> neuer Platz
     inline void repoint (Document& d, const Moves& m) { for (int p = 0; p < d.numPatterns(); ++p) for (int k = 0; k < d.numParts(); ++k) if (d.hasSound (k)) if (auto it = m.find (d.sound (p, k)); it != m.end()) d.setSound (p, k, it->second); }
 
+    // Kopf eines ESX-Samples (nur lesen). Beide Arten gleich ausgerichtet: ab 28 Rate, 32 Stimmung, 34 +12 dB, 36 Stretch
+    inline Tribe::Bytes headOf (const Document& d, int slot) { auto s = d.sampleState (slot); const int at = 28 + (slot >= 256 ? 4 : 0); return Tribe::Bytes (s.begin() + at, s.begin() + at + 40); }
+    // Sind Start, Ende, Stimmung, +12 dB und Stretch nach dem Umbau noch dieselben (umgerechnet auf Schnitt und Rate)?
+    inline bool sameSettings (const Document& before, const Document& after, const Row& r, int now)
+    {
+        const auto a = headOf (before, r.slot), b = headOf (after, now); const double f = after.sampleInfo (now).rate / before.sampleInfo (r.slot).rate; const bool stA = r.slot >= 256, stB = now >= 256;
+        if (a[34] != b[34] || a[36] != b[36] || std::abs (Tribe::Esx::tuneAt (&b[32]) - Tribe::Esx::tuneAt (&a[32]) - (std::abs (f - 1.0) < 1.0e-4 ? 0.0 : 12.0 * std::log2 (f))) > 0.03) return false;
+        for (int k : { 0, 4 }) { const double want = juce::jlimit (0.0, r.frames - 1.0, ((double) Tribe::be32 (&a[(size_t) (k + (stA ? 20 : 16))]) - r.cut) * f); if (std::abs (want - (double) Tribe::be32 (&b[(size_t) (k + (stB ? 20 : 16))])) > 1.5) return false; }
+        return true;
+    }
     inline juce::String apply (Document& d, const Facts& f, const Plan& plan, Moves& moves)
     {
         for (auto& r : plan.rows) { if (r.act == Row::twin) moves[r.slot] = r.same; if (r.act == Row::remove || r.act == Row::twin) d.clearSample (r.slot); }
@@ -149,7 +159,10 @@ namespace TribeMem
             if (r.mono && d.isEsx())
             {
                 int to = -1; for (int i = 0; i < 256 && to < 0; ++i) if (! d.sampleInfo (i).used) to = i; if (to < 0) return de ("Kein freier Mono-Platz mehr.");
-                const auto in = d.sampleInfo (r.slot); const auto boost = d.sampleHead (r.slot)[34]; d.clearSample (r.slot); if (auto e = d.writeSample (to, b, r.rate, in.name); e.isNotEmpty()) return e; d.sampleHead (to)[34] = boost; moves[r.slot] = to;
+                const auto in = d.sampleInfo (r.slot); const auto old = headOf (d, r.slot); d.clearSample (r.slot); if (auto e = d.writeSample (to, b, in.rate, in.name); e.isNotEmpty()) return e;
+                // Einstellungen mitnehmen: Start, Ende (Mono: Schleife = Ende heisst keine), Stimmung, +12 dB, Stretch. replaceAudio rechnet sie auf Schnitt und Rate um
+                auto* h = d.sampleHead (to); std::copy (old.begin() + 20, old.begin() + 28, h + 16); std::copy (old.begin() + 24, old.begin() + 28, h + 24); std::copy (old.begin() + 32, old.begin() + 37, h + 32);
+                d.replaceAudio (to, b, r.rate, r.cut); moves[r.slot] = to;
             }
             else d.replaceAudio (r.slot, b, r.rate, r.cut);
         }
@@ -172,6 +185,7 @@ namespace TribeMem
             const auto it = moves.find (r.slot); const auto a = after.sampleInfo (it != moves.end() ? it->second : r.slot); const auto name = before.soundName (r.slot);
             if (r.act == Row::keep && after.contentKey (r.slot) != before.contentKey (r.slot)) return bad + name; if (r.act != Row::remove && ! a.used) return bad + name;
             if (r.act == Row::change && (a.frames != r.frames || std::abs (a.rate - r.rate) > 1.0)) return bad + name;
+            if (r.act == Row::change && before.isEsx() && ! sameSettings (before, after, r, it != moves.end() ? it->second : r.slot)) return bad + name;
         }
         if (after.memoryUsed() != plan.after) return bad + de ("Speichergröße"); for (auto& e : after.check()) if (e.error) return bad + e.text; return {};
     }
