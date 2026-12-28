@@ -146,6 +146,10 @@ namespace Theme
         return img;
     }
 
+    // Beide Logos in 4K-Breite fuer die Seitenleiste. Nicht zwischengespeichert: GlitchLogo verkleinert sie einmal auf die gebrauchte Groesse
+    inline juce::Image logo4k()    { return juce::ImageFileFormat::loadFrom (BinaryData::logo_4k_png, (size_t) BinaryData::logo_4k_pngSize); }
+    inline juce::Image logoBwk4k() { return juce::ImageFileFormat::loadFrom (BinaryData::logo_bwk_4k_png, (size_t) BinaryData::logo_bwk_4k_pngSize); }
+
     inline juce::Image flToolMark()   // "FL TOOL" aus den Buchstaben des Logos
     {
         static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::fltool_png, BinaryData::fltool_pngSize);

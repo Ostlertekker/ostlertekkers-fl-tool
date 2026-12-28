@@ -733,7 +733,7 @@ public:
             for (int i : gr.items) { nav[i]->compact = small; nav[i]->setTooltip (small ? Lang::tr (nav[i]->getButtonText()) : juce::String()); nav[i]->setBounds (side.getX() + (small ? 14 : 16), y, bar - (small ? 24 : 28), small ? 34 : 31); y += small ? 36 : 32; }
             y += small ? 4 : 12;
         }
-        glitchLogo.setBounds (28, 34, bar - 52, 44);
+        glitchLogo.setBounds (28 - GlitchLogo::padX, 26, bar - 52 + 2 * GlitchLogo::padX, 64);
         pinBtn.setBounds (small ? (bar - 26) / 2 + 2 : bar - 34, small ? 16 : 12, 26, 26); pinBtn.toFront (false);
         const int by = getHeight() - 46;
         if (small) { const int mx = (bar - 28) / 2 + 2; compactBtn.setBounds (mx, by, 28, 28); fullscreen.setBounds (mx, by - 34, 28, 28); meterBtn.setBounds (mx, by - 68, 28, 28); discord.setBounds (14, by - 106, bar - 24, 32); }

@@ -2,6 +2,11 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.93 – Zwei Logos
+
+- Oben links wechseln sich jetzt das OSTLERTEKKER- und das BWK-Logo ab, mit einem neuen Glitch-Effekt. Mit der Maus darüber wechselt es sofort.
+- Beide Logos liegen in 4K-Breite vor und werden für jeden Bildschirm passend und scharf verkleinert.
+
 ## 2.0.92 – EMX-1 und neuer ESX-1-Klang
 
 - Kick Builder: neue Seite „EMX-1“ direkt neben „ESX-1“. Kicks aus Drum-Klängen und 15 Synth-Oszillatoren, Filter mit DRIVE, alle 16 Effekte und 10 Vorlagen.

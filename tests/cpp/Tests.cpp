@@ -24,6 +24,7 @@
 #include "../../Source/StartSound.h"
 #include "../../Source/NanoPage.h"
 #include "../../Source/ScaledHost.h"
+#include "../../Source/GlitchLogo.h"
 #include "LicenseFixtures.h"
 #include "../../Source/FLMidiSetup.h"
 #include "../../Source/FLTheme.h"
@@ -3327,6 +3328,46 @@ struct NovaStageTests : juce::UnitTest
 static NovaStageTests novaStageTests;
 
 // Fehler aus 2.0.89, die mit 2.0.90 behoben sind: duerfen nicht wiederkommen
+class GlitchLogoTests : public juce::UnitTest
+{
+public:
+    GlitchLogoTests() : juce::UnitTest ("Logo-Wechsel", "OTFL") {}
+    // Summe von Rot, Gruen, Blau und Deckkraft; rand = nur der aeusserste Rahmen
+    static std::array<double, 4> sum (const juce::Image& im, bool rand = false)
+    {
+        std::array<double, 4> s {};
+        for (int y = 0; y < im.getHeight(); ++y) for (int x = 0; x < im.getWidth(); ++x)
+        {
+            if (rand && x > 0 && y > 0 && x < im.getWidth() - 1 && y < im.getHeight() - 1) continue;
+            auto c = im.getPixelAt (x, y); const double a = c.getFloatAlpha(); s[0] += c.getFloatRed() * a; s[1] += c.getFloatGreen() * a; s[2] += c.getFloatBlue() * a; s[3] += a;
+        }
+        return s;
+    }
+    void runTest() override
+    {
+        beginTest ("Beide Logos in 4K-Breite");
+        expectEquals (Theme::logo4k().getWidth(), 3840); expectEquals (Theme::logoBwk4k().getWidth(), 3840);
+        beginTest ("Anfang = altes Logo, Ende = neues Logo, nichts abgeschnitten");
+        for (float scale : { 1.0f, 1.25f, 2.0f })
+        {
+            GlitchLogo l;
+            auto ende = [&] (int von, bool rand) { return sum (l.frameForTest (212, 64, scale, von, GlitchLogo::swapSeconds), rand); };
+            const auto weiss = ende (1, false), rot = ende (0, false);
+            expect (weiss[3] > 300 && weiss[2] > weiss[3] * 0.7, "OSTLERTEKKER ist ueberwiegend weiss");
+            expect (rot[3] > 300 && rot[0] > rot[2] * 3 && rot[0] > rot[1] * 2, "BWK ist rot");
+            expect (ende (1, true)[3] < 0.5 && ende (0, true)[3] < 0.5, "Logo beruehrt den Rand nicht");
+        }
+        beginTest ("Verlauf: Ruhe an beiden Enden, genau ein Aufleuchten");
+        expect (GlitchLogo::amountAt (0) == 0.0f && GlitchLogo::amountAt (1) == 0.0f && GlitchLogo::mixAt (0) == 0.0f && GlitchLogo::mixAt (1) == 1.0f);
+        int up = 0; for (int i = 1; i <= 1000; ++i) if (GlitchLogo::flashAt (i / 1000.0) > 0.5f && GlitchLogo::flashAt ((i - 1) / 1000.0) <= 0.5f) ++up;
+        expectEquals (up, 1);
+        beginTest ("Kleine und ungerade Groessen stuerzen nicht ab");
+        GlitchLogo l; for (int w : { 1, 9, 41, 173 }) for (double t : { 0.0, 0.5, 0.7, 1.2 }) l.frameForTest (w, 1 + w / 3, 1.5f, 0, t);
+        const auto a = l.frameForTest (212, 64, 1.0f, 0, 0.0), b = l.frameForTest (212, 64, 1.0f, 0, 0.62); expect (std::abs (sum (a)[3] - sum (b)[3]) > 5, "In der Mitte passiert etwas");
+    }
+};
+static GlitchLogoTests glitchLogoTests;
+
 struct Fixes2090Tests : juce::UnitTest
 {
     Fixes2090Tests() : juce::UnitTest ("Behobene Fehler 2.0.90", "OTFL") {}
