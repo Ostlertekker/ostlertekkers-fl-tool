@@ -1038,6 +1038,39 @@ struct FLMidiSetupTests : juce::UnitTest
                 expect (! Nano::Settings().cfgText ({ 2 }).contains ("PORTS"), "eine nano: Datei wie bisher");
             }
         }
+        beginTest ("Eine nano, zwei FL-Versionen mit verschiedenen Ports (Diagnose eines Nutzers vom 29.12.): ein Geraet");
+        {
+            const juce::String us = "OstlerTekkers NanoKonfig"; using V = std::vector<int>;
+            auto nano = [&] (MS& m, const char* ver, const juce::String& name, const char* port)
+            { device (m, in (ver) + "\\" + name, DW, port, "1", "-3", "4"); m.write (in (ver) + "\\" + name, "ScriptFolder", us, SZ); m.write (out (ver) + "\\" + name, "Port", port, DW); m.write (out (ver) + "\\" + name, "Sync", "1", DW); };
+            MS m; nano (m, "21", "nanoKONTROL2", "145"); nano (m, "26", "nanoKONTROL2", "1");
+            auto n = FLMidiSetup::findNanos (m, us);
+            expect (n.ports == V ({ 1, 145 }) && n.devices.size() == 1 && n.twins[1] == V ({ 145 }) && n.twins[145] == V ({ 1 }));
+            auto cfg = Nano::Settings().cfgText (n); expect (cfg.contains ("\nTWINS=1:145;145:1\n") && ! cfg.contains ("PORTS="), "keine zweite nano vorgetaeuscht");
+            FLMidiSetup::apply (m, us); expectEquals (val (m, in ("21") + "\\nanoKONTROL2", "Port"), juce::String ("145"), "vorhandene Ports bleiben, sonst gingen Projekte verloren");
+
+            // neue FL-Version: gleich derselbe Port wie in der alten, ausser er ist dort belegt
+            device (m, in ("27") + "\\nanoKONTROL2", DW, "-1", "0", "0", "1"); m.write (out ("27") + "\\nanoKONTROL2", "Port", "-1", DW); m.write (out ("27") + "\\nanoKONTROL2", "Sync", "0", DW);
+            FLMidiSetup::apply (m, us); const auto fresh = val (m, in ("27") + "\\nanoKONTROL2", "Port"); expect (fresh == "145" || fresh == "1", fresh);
+
+            // anderer Controller belegt in FL 26 Port 145: dort nicht ausweichen, umgekehrt schon
+            MS c; nano (c, "21", "nanoKONTROL2", "145"); nano (c, "26", "nanoKONTROL2", "1"); device (c, in ("26") + "\\Akai MPK", DW, "145", "1", "0", "5");
+            n = FLMidiSetup::findNanos (c, us); expect (n.twins.count (1) == 0 && n.twins[145] == V ({ 1 }) && n.devices.size() == 1);
+
+            // zwei echte nanos: in beiden Versionen gleich, dann anders, dann vertauscht
+            MS z; for (auto* ver : { "21", "26" }) { nano (z, ver, "nanoKONTROL2", "1"); nano (z, ver, "nanoKONTROL2 #2", "2"); }
+            n = FLMidiSetup::findNanos (z, us); expect (n.devices.size() == 2 && n.twins.empty());
+            expect (Nano::Settings().cfgText (n) == Nano::Settings().cfgText (V { 1, 2 }), "Datei wie bisher");
+            MS y; nano (y, "21", "nanoKONTROL2", "145"); nano (y, "21", "nanoKONTROL2 #2", "146"); nano (y, "26", "nanoKONTROL2", "1"); nano (y, "26", "nanoKONTROL2 #2", "2");
+            n = FLMidiSetup::findNanos (y, us); expect (n.devices.size() == 2 && n.twins[1] == V ({ 145 }) && n.twins[146] == V ({ 2 }));
+            MS x; nano (x, "21", "nanoKONTROL2", "2"); nano (x, "21", "nanoKONTROL2 #2", "1"); nano (x, "26", "nanoKONTROL2", "1"); nano (x, "26", "nanoKONTROL2 #2", "2");
+            n = FLMidiSetup::findNanos (x, us); expect (n.twins.empty(), "vertauscht = nicht eindeutig, nichts raten");
+
+            // Zuweisungen vom anderen Port wandern beim Aendern mit
+            Nano::Samples::Store s; s.maps[145]["M2"] = { { "Snare", 1 } }; s.maps[145]["S1"] = { { "Kick", 0 } }; s.maps[1]["S1"] = { { "Clap", 3 } };
+            Nano::Samples::adoptTwins (s, 1, "M2", { { 1, { 145 } }, { 145, { 1 } } });
+            expect (s.maps.count (145) == 0 && s.maps[1]["M2"][0].name == "Snare" && s.maps[1]["S1"][0].name == "Clap");
+        }
         beginTest ("Altlast 'nanoKONTROL2-2' wird abgeschaltet (Diagnose eines Nutzers vom 25.12.)");
         {
             MS m; auto I = in ("26"), O = out ("26");

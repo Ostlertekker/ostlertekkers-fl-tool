@@ -201,9 +201,12 @@ namespace Nano::Midi
             else
             {
                 juce::StringArray once; for (auto& l : fm.log) once.addIfNotAlreadyThere (l);      // mehrere FL-Versionen: jede nano nur einmal nennen
-                int nanos = 0; for (auto& l : once) nanos += l.startsWith ("Eingang ") ? 1 : 0;
+                const auto known = FLMidiSetup::nanosNow (scriptFolder().getFileName());
+                int nanos = (int) known.devices.size(), lines = 0; for (auto& l : once) lines += l.startsWith ("Eingang ") ? 1 : 0;
+                if (nanos == 0) nanos = lines;
                 r.push_back ({ "FL MIDI-Einstellungen", juce::String (nanos) + juce::String::fromUTF8 (nanos == 1 ? " nano eingetragen: " : " nanos eingetragen: ")
-                                                         + once.joinIntoString ("; ").replace ("Eingang ", "").replace (" -> ", " → "), 0 });
+                                                         + once.joinIntoString ("; ").replace ("Eingang ", "").replace (" -> ", " → ")
+                                                         + (! known.twins.empty() ? juce::String::fromUTF8 (" (je FL-Version ein anderer Port, das Skript gleicht es aus)") : juce::String()), 0 });
             }
            #else
             juce::ignoreUnused (fm, flRunning);
@@ -230,8 +233,9 @@ namespace Nano::Midi
                                        : juce::String::fromUTF8 ("Läuft nicht – Monitor und Live-Vorschau können die nano benutzen."), fl ? 1 : 0 });
         // Laeuft FL: meldet sich das Skript auf jeder nano, und antwortet das Geraet?
         if (fl && st == InstallState::current)
-            for (int port : FLMidiSetup::nanoPortsNow (scriptFolder().getFileName()))
+            for (auto& same : FLMidiSetup::nanosNow (scriptFolder().getFileName()).devices)
             {
+                const int port = livePort (same);
                 auto z = scriptState (port);
                 r.push_back ({ "nano auf Port " + juce::String (port),
                                ! z.running ? juce::String::fromUTF8 ("Das Skript meldet sich nicht. Nach einem Update FL einmal neu starten; sonst ist diese nano nicht angesteckt.")

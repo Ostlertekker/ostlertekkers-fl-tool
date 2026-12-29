@@ -74,6 +74,22 @@ namespace Nano::Samples
         return s;
     }
 
+    // Dieselbe nano hatte in einer anderen FL-Version einen anderen Port: ihre Zuweisungen vor dem Aendern hierher holen,
+    // sonst wirkte dort eine alte weiter
+    inline void adoptTwins (Store& s, int port, const juce::String& id, const std::map<int, std::vector<int>>& twins)
+    {
+        const auto own = twins.find (port); if (own == twins.end()) return;
+        for (int other : own->second)
+        {
+            const auto from = s.maps.find (other); if (from == s.maps.end()) continue;
+            for (auto& [key, entries] : from->second) s.maps[port].insert ({ key, entries });
+            const auto back = twins.find (other);
+            const bool both = back != twins.end() && std::find (back->second.begin(), back->second.end(), port) != back->second.end();
+            if (both) s.maps.erase (other);
+            else { from->second.erase (id); if (from->second.empty()) s.maps.erase (other); }
+        }
+    }
+
     // ---------- Was das Skript gemeldet hat
     struct Link { juce::String state { "N" }, kind, name, param; int number = -1; };
     struct Report

@@ -205,10 +205,18 @@ namespace Nano
             return l;
         }
 
-        juce::String cfgText (const std::vector<int>& ports = {}) const
+        juce::String cfgText (const FLMidiSetup::Nanos& n) const { return cfgText (n.ports, n.devices.size() > 1, n.twins); }
+        juce::String cfgText (const std::vector<int>& ports = {}) const { return cfgText (ports, ports.size() > 1, {}); }
+        juce::String cfgText (const std::vector<int>& ports, bool several, const std::map<int, std::vector<int>>& twins) const
         {
             auto l = lines();
-            if (ports.size() > 1)                       // mehrere nanos: gemeinsame Lichtshow
+            if (! twins.empty())                        // eine nano, je FL-Version ein anderer Port
+            {
+                juce::StringArray t;
+                for (auto& [own, others] : twins) { juce::StringArray o; for (int x : others) o.add (juce::String (x)); t.add (juce::String (own) + ":" + o.joinIntoString (",")); }
+                l.add ("TWINS=" + t.joinIntoString (";"));
+            }
+            if (several)                                // mehrere nanos: gemeinsame Lichtshow
             {
                 juce::StringArray p; for (int x : ports) p.add (juce::String (x));
                 l.add ("PORTS=" + p.joinIntoString (","));
@@ -379,7 +387,7 @@ namespace Nano
     {
         bool ok = false;
         auto dirs = scriptFolders();
-        const auto text = s.cfgText (FLMidiSetup::nanoPortsNow (scriptFolder().getFileName()));
+        const auto text = s.cfgText (FLMidiSetup::nanosNow (scriptFolder().getFileName()));
         for (int i = 0; i < dirs.size(); ++i)
         {
             bool done = dirs[i].isDirectory() && dirs[i].getChildFile (cfgName).replaceWithText (text, false, false, "\n");
@@ -402,7 +410,7 @@ namespace Nano
     inline bool cfgCurrent (const Settings& s)
     {
         auto f = scriptFolder().getChildFile (cfgName);
-        return f.existsAsFile() && sameCfg (f.loadFileAsString(), s.cfgText (FLMidiSetup::nanoPortsNow (scriptFolder().getFileName())));
+        return f.existsAsFile() && sameCfg (f.loadFileAsString(), s.cfgText (FLMidiSetup::nanosNow (scriptFolder().getFileName())));
     }
 
     // Lebenszeichen des Skripts in FL, eine Datei je nano (schreibt das Skript, siehe class Team dort)
@@ -449,9 +457,22 @@ namespace Nano
         shows.clear(); return true;
     }
 
+    // Von mehreren Ports derselben nano (je FL-Version einer): der, auf dem das Skript gerade laeuft, sonst der zuletzt benutzte
+    inline int livePort (const std::vector<int>& same)
+    {
+        int best = same.empty() ? 1 : same.front(); juce::Time newest;
+        for (int p : same)
+        {
+            if (scriptState (p).running) return p;
+            const auto t = bridgeFile (p, "state").getLastModificationTime();
+            if (t > newest) { newest = t; best = p; }
+        }
+        return best;
+    }
     inline std::vector<int> samplePorts()
     {
-        auto ports = FLMidiSetup::nanoPortsNow (scriptFolder().getFileName());
+        std::vector<int> ports;
+        for (auto& same : FLMidiSetup::nanosNow (scriptFolder().getFileName()).devices) ports.push_back (livePort (same));
         if (ports.empty())
             for (auto& f : scriptFolder().findChildFiles (juce::File::findFiles, false, "OstlerTekkers_NanoKonfig.*.links"))
                 ports.push_back (f.getFileName().fromFirstOccurrenceOf (".", false, false).getIntValue());

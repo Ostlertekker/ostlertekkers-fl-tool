@@ -491,6 +491,52 @@ class NanoKonfigTests(unittest.TestCase):
         fl.muted = {3, 4}; clock[0] += 4; fl.run(1); fl.level = {1: 0.9}; fl.run(1); self.assertEqual((a.chase.drop, b.chase.drop), (506.0, 506.0), "Drop mit einer anderen Kick")
         self.assertTrue(all(a.Smash.is_kick(n) for n in ("Kick", "kIkK", "KIGG_3", "BD 1", "Ostl serum kick"))); self.assertFalse(any(a.Smash.is_kick(n) for n in ("Viking", "Snare", "King", "Bass")))
 
+    def test_same_nano_other_port_in_other_fl_version(self):
+        """Eine nano, zwei FL-Versionen (Port 145 und Port 1): Verknuepfungen und Zuweisungen aus der anderen Version gelten"""
+        import device, general, midi
+        old = (device.getPortNumber, device.findEventID, device.midiOutMsg, midi.EncodeRemoteControlID)
+        old_rec = getattr(general, "processRECEvent", None)
+        try:
+            for here, there in ((1, 145), (145, 1)):
+                m = self.load([("INTRO", "false"), ("SAMPLE_SHOW", "false"), ("PORTS", "1,145"), ("TWINS", "1:145;145:1"), ("MAP%d" % there, "M3:%s@3" % self.hexname("Clap"))])
+                g = m.GROUP_CH - 1
+                state, calls, leds = {"muted": True}, [], {}
+                mute = (1 << 16) | midi.REC_Chan_Mute
+                links = {(there, g, m.MUTE_CC[1]): mute, (there, g, m.FADER_CC[0]): 777, (9, g, m.MUTE_CC[4]): 999}
+                midi.EncodeRemoteControlID = lambda p, c, cc: (p, c, cc)
+                device.findEventID = lambda code, f: links.get(code, 0xFFFFFFFF)
+                device.getPortNumber = lambda: here
+                device.midiOutMsg = lambda x: leds.__setitem__((x & 0xFF, x >> 8 & 0x7F), x >> 16)
+                m.channels.getChannelName = lambda i, *x: ["Kick", "Snare", "Hat", "Clap"][i]
+                m.channels.isChannelMuted = lambda i, *x: state["muted"] if i == 1 else False
+                def rec(event, value, flags):
+                    calls.append(event)
+                    if event == mute: state["muted"] = value == 0
+                general.processRECEvent = rec
+                m.OnInit()
+                def press(cc, value=127):
+                    ev = E(0xB0 | g, cc, value); ev.pmeFlags = midi.PME_System_Safe
+                    m.OnMidiMsg(ev)
+                key = (0xB0 | g, m.MUTE_CC[1])
+                press(m.MUTE_CC[1])
+                self.assertEqual(calls, [mute], "M2 schaltet den Kanal"); self.assertEqual(leds.get(key), 127, "M2 leuchtet")
+                m.team.keys_until = 0.0; m.look_up_at = 0.0; m.render()
+                self.assertFalse(m.team.active(), "kein zweites Geraet"); self.assertEqual(leds.get(key), 127, "bleibt in der Pause an")
+                press(m.MUTE_CC[1], 0)
+                self.assertEqual(calls, [mute] * 2); self.assertEqual(leds.get(key), 0)
+                press(m.FADER_CC[0], 64); self.assertEqual(calls[-1], 777, "Fader auch")
+                m.read_rack(); self.assertEqual(m.manual_channel("M3"), ("M", 3), "Zuweisung aus dem FL Tool")
+                self.assertIsNone(m.linked_event(g, m.MUTE_CC[4]), "fremder Controller bleibt unberuehrt")
+                links[(here, g, m.MUTE_CC[1])] = 5; n = len(calls)
+                self.assertEqual(m.linked_event(g, m.MUTE_CC[1]), 5, "neue Verknuepfung geht vor"); press(m.MUTE_CC[1]); self.assertEqual(len(calls), n, "die macht FL selbst")
+        finally:
+            device.getPortNumber, device.findEventID, device.midiOutMsg, midi.EncodeRemoteControlID = old
+            if old_rec is not None: general.processRECEvent = old_rec
+
+    def test_bad_twins_are_ignored(self):
+        for text in ("1", "1:", "x:2", "1:999", "1:1", ";;:", "1:2:3"):
+            self.assertEqual(self.load([("TWINS", text)]).TWINS, {}, text)
+
     def test_bad_map_is_ignored(self):
         m = self.load([("MAP1", "S1:zz@1;Q9:4b@1;S2:4b69636b@x;S3:4b69636b@2")])
         self.assertEqual(m.MAPS, {1: {"S3": [("Kick", 2)]}})

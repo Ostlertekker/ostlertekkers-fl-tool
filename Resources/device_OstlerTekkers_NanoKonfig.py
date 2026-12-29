@@ -150,6 +150,7 @@ FN_KNOB = ["LINK"] * 8      # Drehregler: wie Fader
 FN_CYCLE = FN_REW = FN_FF = FN_STOP = FN_PLAY = FN_RECORD = "LINK"
 FN_TRACK_L = FN_TRACK_R = FN_SET = FN_MARKER_L = FN_MARKER_R = "LINK"
 PORTS = []                  # vom FL Tool: Ports aller nanos. Jede hat ihre eigenen Tasten, die Lichtshow laeuft auf allen
+TWINS = {}                  # vom FL Tool: dieselbe nano hat in einer anderen FL-Version einen anderen Port {1: [145]}
 SAMPLE_SHOW = True          # Lichtshow laeuft immer (Play, Pause, Stop), klingende Samples leuchten darueber
 MAPS = {}                   # vom FL Tool: eigene Zuweisungen je nano {Port: {"S1": [(Kanalname, Kanalnummer)]}}
 SHOWS = {}                  # vom FL Tool: eigene Lichtshow je nano {Port: "TEXT"}, sonst gilt CHASE
@@ -267,6 +268,19 @@ def parse_map(value):
     return result
 
 
+def parse_twins(value):
+    """1:145;145:1 -> {1: [145], 145: [1]}, Unbrauchbares wird uebergangen"""
+    result = {}
+    for part in value.split(";"):
+        own, _, others = part.partition(":")
+        ports = [own] + others.split(",")
+        if len(ports) <= 8 and all(p.isdigit() and int(p) <= 255 for p in ports):
+            found = [int(p) for p in ports[1:] if int(p) != int(own)]
+            if found:
+                result[int(own)] = found
+    return result
+
+
 def apply_config(text, target):
     """Liest die Datei, prueft die Signatur und setzt nur bekannte, gueltige Werte"""
     lines, sig = [], None
@@ -280,7 +294,7 @@ def apply_config(text, target):
             lines.append(line)
     if sig != signature(lines):
         return "Datei wurde nicht vom FL Tool geschrieben oder veraendert"
-    target["MAPS"], target["SHOWS"] = {}, {}
+    target["MAPS"], target["SHOWS"], target["TWINS"] = {}, {}, {}
     for line in lines:
         key, _, value = line.partition("=")
         key, value = key.strip().upper(), value.strip()
@@ -315,6 +329,8 @@ def apply_config(text, target):
             parts = [p.strip() for p in value.split(",") if p.strip()]
             if len(parts) <= 16 and all(p.isdigit() and int(p) <= 255 for p in parts):
                 target[key] = [int(p) for p in parts]
+        elif key == "TWINS":
+            target[key] = parse_twins(value)
         elif key[:3] == "MAP" and key[3:].isdigit():
             target["MAPS"][int(key[3:])] = parse_map(value)
         elif key[:4] == "SHOW" and key[4:].isdigit() and value.upper() in CHASES + ("OFF",):
@@ -2205,7 +2221,7 @@ class Team:
     @staticmethod
     def others():
         own = device.getPortNumber()
-        return [port for port in PORTS if port != own] if own in PORTS else []
+        return [port for port in PORTS if port != own and port not in TWINS.get(own, [])] if own in PORTS else []
 
     def touched(self):
         self.stamp = time.time()
@@ -2465,7 +2481,9 @@ def manual_channel(control):
     """Zuweisung aus dem FL Tool in DIESEM Projekt: ("M", Kanal) gefunden, ("C", None) mehrere Kanaele
     heissen so, ("X", Name) hier nicht vorhanden, ("0", None) absichtlich ohne Sample, (None, None) keine.
     Gesucht wird nach dem Namen - Kanaele wandern, wenn man das Rack umsortiert."""
-    entries = MAPS.get(device.getPortNumber(), {}).get(control) if MAPS else None
+    entries, own = None, device.getPortNumber() if MAPS else -1
+    for port in [own] + TWINS.get(own, []) if MAPS else ():
+        entries = entries or MAPS.get(port, {}).get(control)
     if not entries:
         return None, None
     conflict = False
@@ -3008,15 +3026,20 @@ def find_link(port, channel, cc):
 
 
 def linked_event(channel, cc):
-    """Verknuepfung einer Taste auf DIESER nano: erst die mit ihrem Port, dann alte ohne Port"""
+    """Verknuepfung einer Taste auf DIESER nano: erst die mit ihrem Port, dann die mit dem Port,
+    den dieselbe nano in einer anderen FL-Version hat (Projekt dort gespeichert), dann alte ohne Port"""
     own = device.getPortNumber()
+    twins = TWINS.get(own, [])
     event_id = find_link(own, channel, cc)
+    for port in twins:
+        if event_id is None:
+            event_id = find_link(port, channel, cc)
     for old in [cc] + OLD_CCS.get((channel, cc), []):
         if event_id is None:
             event_id = find_link(-1, channel, old)
     # zuletzt: Verknuepfungen aus der Zeit vor der NanoKonfig (andere Nummern im Geraet)
     if event_id is None and AUTO_SETUP:
-        ports = [own, -1]
+        ports = [own] + twins + [-1]
         layouts = [own_old_ccs] if own_old_ccs else [FACTORY_CCS]
         for layout in layouts:
             old = layout.get((channel, cc))
@@ -3028,7 +3051,7 @@ def linked_event(channel, cc):
 
 def follow_old_link(event):
     """FL merkt sich bei jeder Verknuepfung die Portnummer. Solche aus der Zeit ohne Port
-    (Input "---") oder vor der NanoKonfig fuehrt FL hier nicht aus, darum hier nachholen.
+    (Input "---"), aus einer FL-Version mit anderem Port oder vor der NanoKonfig fuehrt FL hier nicht aus, darum hier nachholen.
     Gibt es eine neue Verknuepfung, gilt nur die, und FL erledigt sie selbst."""
     if event.status & 0xF0 != 0xB0:
         return

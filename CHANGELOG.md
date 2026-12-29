@@ -2,6 +2,12 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.94 – nanoKONTROL2: Tasten ohne Reaktion
+
+- nanoKONTROL2 (Mac und Windows): Hatte dieselbe nano in zwei FL-Versionen verschiedene Ports, reagierten verknüpfte Tasten, Fader und Drehregler in Projekten der anderen Version nicht, und die Tasten zeigten den Kanal nicht an. Verknüpfungen und eigene Zuweisungen gelten jetzt in beiden Versionen.
+- Das FL Tool hält diese eine nano nicht mehr für zwei Geräte. Neue FL-Versionen bekommen möglichst gleich denselben Port.
+- Nach dem Update FL Studio einmal neu starten, damit das neue Skript läuft.
+
 ## 2.0.93 – Zwei Logos
 
 - Oben links wechseln sich jetzt das OSTLERTEKKER- und das BWK-Logo ab, mit einem neuen Glitch-Effekt. Mit der Maus darüber wechselt es sofort.

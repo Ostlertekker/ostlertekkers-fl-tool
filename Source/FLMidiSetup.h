@@ -105,6 +105,21 @@ namespace FLMidiSetup
         return n + " #" + juce::String (k);
     }
 
+    // Port, den dieselbe nano schon in einer anderen FL-Version hat (-1 = keiner). FL merkt sich Verknuepfungen im
+    // Projekt mit der Portnummer: gleicher Port = Projekte laufen in beiden Versionen.
+    inline int portElsewhere (Store& s, const juce::String& version, const juce::String& key, const juce::String& scriptFolder)
+    {
+        for (auto& ver : s.subKeys (base()))
+        {
+            if (ver == version || ! ver.startsWith ("FL Studio")) continue;
+            const auto path = base() + "\\" + ver + "\\Devices\\MIDI input\\" + key;
+            juce::String v; juce::uint32 t = 0;
+            if (! s.read (path, "ScriptFolder", v, t) || v != scriptFolder || ! s.read (path, "Enabled", v, t) || v.getIntValue() == 0) continue;
+            if (s.read (path, "Port", v, t) && v.getIntValue() >= 0 && v.getIntValue() <= 255) return v.getIntValue();
+        }
+        return -1;
+    }
+
     // connectedIns/Outs: Namen der gerade angeschlossenen MIDI-Geraete (fuer den Fall, dass FL den nano noch nie gesehen hat)
     inline Result apply (Store& s, const juce::String& scriptFolder,
                          const juce::StringArray& connectedIns = {}, const juce::StringArray& connectedOuts = {})
@@ -254,7 +269,9 @@ namespace FLMidiSetup
             {
                 const auto path = inPath + "\\" + d.key;
                 juce::String cur; juce::uint32 t;
-                int port = freePort (s.read (path, "Port", cur, t) ? cur.getIntValue() : -1);
+                int wish = s.read (path, "Port", cur, t) ? cur.getIntValue() : -1;
+                if (wish < 0) wish = portElsewhere (s, ver, d.key, scriptFolder);      // neue FL-Version: derselbe Port wie in der alten
+                int port = freePort (wish);
                 used.insert (port);
 
                 // passender Ausgang: gleicher Name, sonst "SLIDER/KNOB" -> "CTRL", sonst der einzige nano-Ausgang
@@ -497,39 +514,84 @@ namespace FLMidiSetup
         return documentsUserDataFolder();
     }
 
-    // Ports aller nanos, die in FL mit unserem Skript eingetragen sind (gemeinsame Lichtshow)
-    inline std::vector<int> nanoPorts (Store& s, const juce::String& scriptFolder)
+    // Alle nanos, die in FL mit unserem Skript eingetragen sind. Jede FL-Version fuehrt ihre eigene Liste: Dieselbe nano
+    // kann in der einen Port 145 und in der anderen Port 1 haben. Das ist EIN Geraet, nicht zwei.
+    struct Nanos
     {
-        std::set<int> ports;
+        std::vector<int> ports;                         // alle Ports aus allen FL-Versionen
+        std::vector<std::vector<int>> devices;          // je Geraet seine Ports
+        std::map<int, std::vector<int>> twins;          // Port -> Ports derselben nano in anderen FL-Versionen
+    };
+    inline Nanos findNanos (Store& s, const juce::String& scriptFolder)
+    {
+        struct Version { std::map<juce::String, int> nanos; std::set<int> others; };
+        std::vector<Version> versions; std::set<int> all; bool single = true;
         for (auto& ver : s.subKeys (base()))
         {
             if (! ver.startsWith ("FL Studio")) continue;
+            Version now;
             const auto inPath = base() + "\\" + ver + "\\Devices\\MIDI input";
             for (auto& d : devices (s, inPath))
             {
                 const auto path = inPath + "\\" + d.key;
                 auto get = [&] (const char* n) { juce::String v; juce::uint32 t = 0; return s.read (path, n, v, t) ? v : juce::String(); };
-                if (isNano (d.name) && get ("Enabled").getIntValue() != 0 && get ("Type").getIntValue() == -3 && get ("ScriptFolder") == scriptFolder
-                    && get ("Port").getIntValue() >= 0 && get ("Port").getIntValue() <= 255 && ports.size() < 16)
-                    ports.insert (get ("Port").getIntValue());
+                const int port = get ("Port").getIntValue();
+                if (get ("Enabled").getIntValue() == 0 || port < 0 || port > 255) continue;
+                if (! isNano (d.name) || get ("Type").getIntValue() != -3 || get ("ScriptFolder") != scriptFolder) now.others.insert (port);
+                else if (all.count (port) > 0 || all.size() < 16) { now.nanos[d.name] = port; all.insert (port); }
             }
+            single = single && now.nanos.size() <= 1;
+            versions.push_back (now);
         }
-        return { ports.begin(), ports.end() };
+        Nanos r; r.ports.assign (all.begin(), all.end());
+
+        // Geraete: gleicher Name = gleiche nano. Hat jede Version nur eine, ist es immer dieselbe (auch mit anderem Treibernamen)
+        std::map<juce::String, std::set<int>> byName; std::map<int, std::set<juce::String>> namesOf;
+        for (auto& v : versions) for (auto& [name, port] : v.nanos) { byName[single ? juce::String() : name].insert (port); namesOf[port].insert (single ? juce::String() : name); }
+        std::set<int> done;
+        for (auto& [name, ports] : byName)
+        {
+            std::vector<int> own;
+            for (int p : ports) if (done.insert (p).second) own.push_back (p);
+            if (! own.empty()) r.devices.push_back (own);
+        }
+        std::sort (r.devices.begin(), r.devices.end());
+
+        // Ersatz-Ports nur, wenn eindeutig: nie der Port einer anderen nano oder eines anderen Controllers derselben Version
+        for (auto& [own, names] : namesOf)
+        {
+            if (names.size() != 1) continue;
+            std::vector<int> twins;
+            for (int p : byName[*names.begin()])
+            {
+                bool ok = p != own && namesOf[p].size() == 1;
+                for (auto& v : versions)
+                {
+                    bool here = false; for (auto& [n, port] : v.nanos) here = here || port == own;
+                    ok = ok && ! (here && v.others.count (p) > 0);
+                }
+                if (ok && twins.size() < 7) twins.push_back (p);
+            }
+            if (! twins.empty()) r.twins[own] = twins;
+        }
+        return r;
     }
-    inline std::vector<int> nanoPortsNow (const juce::String& scriptFolder)
+    inline std::vector<int> nanoPorts (Store& s, const juce::String& scriptFolder) { return findNanos (s, scriptFolder).ports; }
+
+    inline Nanos nanosNow (const juce::String& scriptFolder)
     {
        #if JUCE_WINDOWS
         RegistryStore store;
-        return nanoPorts (store, scriptFolder);
+        return findNanos (store, scriptFolder);
        #elif JUCE_MAC
-        static std::vector<int> cached; static juce::Time cachedFor;      // reg.xml nur neu lesen, wenn sie sich geaendert hat
+        static Nanos cached; static juce::Time cachedFor;      // reg.xml nur neu lesen, wenn sie sich geaendert hat
         auto reg = macRegFile();
         if (! reg.existsAsFile()) return {};
         if (reg.getLastModificationTime() != cachedFor)
         {
             cachedFor = reg.getLastModificationTime();
             XmlStore store (juce::XmlDocument::parse (reg));
-            cached = nanoPorts (store, scriptFolder);
+            cached = findNanos (store, scriptFolder);
         }
         return cached;
        #else

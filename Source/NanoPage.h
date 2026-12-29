@@ -473,6 +473,7 @@ public:
     {
         using namespace Nano::Samples;
         auto& data = Nano::Samples::store();       // (die Seite hat selbst eine Funktion store())
+        adoptTwins (data, port, id, FLMidiSetup::nanosNow (Nano::scriptFolder().getFileName()).twins);
         auto& map = data.maps[port];
         if (result == 3) map.erase (id);
         else assign (map, id, result == 1 ? Choice::automatic : result == 2 ? Choice::none : Choice::channel, samplesView.report, result - 100);
