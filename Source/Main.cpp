@@ -24,6 +24,7 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+        Motion::off() = Platform::reduceMotion();
         logger.reset (juce::FileLogger::createDefaultAppLogger ("OstlerTekkers FL Tool", "protokoll.txt",
                           "OstlerTekkers FL Tool " + getApplicationVersion(), 256 * 1024));
         juce::Logger::setCurrentLogger (logger.get());

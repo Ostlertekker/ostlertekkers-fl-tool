@@ -2,6 +2,16 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.95 – Neue Bewegungen
+
+- Schalter strecken sich beim Umschalten und drücken sich am Rand kurz zusammen.
+- Die Markierung gleitet von Reiter zu Reiter, auch in der linken Leiste.
+- Menüs wachsen aus der Stelle heraus, an der du klickst.
+- Kick Builder: Der Export-Knopf wird zum Fortschrittsbalken und endet mit einem Haken. Das Programm bleibt beim Speichern bedienbar.
+- Kick Builder: Die Suche in der Bibliothek ist eine Lupe, die beim Klick zum Suchfeld aufgeht.
+- Lautstärke-Regler neigen sich beim Ziehen, je schneller, desto stärker.
+- Ist im System „Bewegung reduzieren“ an (Windows: Animationseffekte aus), bleibt alles ruhig.
+
 ## 2.0.94 – nanoKONTROL2: Tasten ohne Reaktion
 
 - nanoKONTROL2 (Mac und Windows): Hatte dieselbe nano in zwei FL-Versionen verschiedene Ports, reagierten verknüpfte Tasten, Fader und Drehregler in Projekten der anderen Version nicht, und die Tasten zeigten den Kanal nicht an. Verknüpfungen und eigene Zuweisungen gelten jetzt in beiden Versionen.

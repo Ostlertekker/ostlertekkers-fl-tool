@@ -184,6 +184,8 @@ namespace Platform
         return res == ERROR_SUCCESS;
     }
 
+    bool reduceMotion() { BOOL on = TRUE; return SystemParametersInfoW (SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && ! on; }
+
     void onReopen (std::function<void()>) {}
 }
 

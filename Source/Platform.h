@@ -42,4 +42,7 @@ namespace Platform
     // Mac: die laufende App wurde im Finder/Dock noch einmal geoeffnet (Fenster war zu). Windows/Linux: nichts, dort meldet
     // sich der zweite Start selbst.
     void onReopen (std::function<void()> callback);
+
+    // "Bewegung reduzieren" (Mac) bzw. "Animationseffekte" aus (Windows)
+    bool reduceMotion();
 }

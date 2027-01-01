@@ -1133,7 +1133,7 @@ public:
         audioGain.setSliderStyle (juce::Slider::LinearHorizontal); audioGain.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
         audioGain.onValueChange = [this] { settings.nano.audioGain = audioGain.getValue(); };
         audioGain.onDragEnd = [this] { saveAll(); };
-        audioGain.setSize (260, 28);
+        audioGain.setSize (260, 28); Motion::asVolume (audioGain);
         a.add ("Empfindlichkeit", de ("Höher = reagiert schon auf leise Musik"), &audioGain, 260);
 
         auto& f = form.section ("In FL Studio", de ("Das Skript liest den Pegel direkt aus dem Mixer – taktgenau, ohne Kabel oder Zusatz-Software."));

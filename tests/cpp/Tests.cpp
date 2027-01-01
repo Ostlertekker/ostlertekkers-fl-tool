@@ -3448,6 +3448,36 @@ struct Fixes2090Tests : juce::UnitTest
             expect (License::seenAfter (0, p, real - 5 * day) == real - 5 * day, "Uhr geht nach: wie bisher"); p.valid = false; p.reason = "expired"; expect (License::seenAfter (0, p, real + 30 * day) == real);
             p.reason = "signature"; expect (License::seenAfter (real + 9, p, real) == real + 9, "gefaelschter Nachweis stellt nichts zurueck");
         }
+        beginTest ("Bewegungen: Schalter, Reiter, Menue und Lautstaerke kommen sicher an");
+        {
+            const juce::Rectangle<float> track (10, 5, 42, 23);
+            for (float want : { 1.0f, 0.0f })
+            {
+                Motion::Switch s { 1.0f - want, 0, 0 }; float widest = 0, narrowest = 99; bool inside = true;
+                for (int i = 0; i < 60; ++i)
+                {
+                    Motion::advance (s, want, 0, 14); const auto k = Motion::knob (track, 2, 25, s);
+                    widest = juce::jmax (widest, k.getWidth()); narrowest = juce::jmin (narrowest, k.getWidth()); inside = inside && track.expanded (0.01f).contains (k);
+                }
+                expect (inside, "Knopf bleibt in der Schiene"); expect (widest > 28.0f, "unterwegs gestreckt"); expect (narrowest < 24.5f, "am Anschlag gestaucht");
+                expectWithinAbsoluteError (s.at, want, 0.01f); expectWithinAbsoluteError (Motion::knob (track, 2, 25, { want, 0, 0 }).getWidth(), 25.0f, 0.01f);
+            }
+            Motion::Switch jump { 0, 0, 0 }; for (int i = 0; i < 40; ++i) Motion::advance (jump, 1, 0, 900); expect (std::isfinite (jump.at) && std::abs (jump.at - 1.0f) < 0.01f, "Haenger im System: bleibt stabil");
+            for (bool right : { true, false })
+            {
+                Motion::Glide g; g.lo = right ? 0.0f : 200.0f; g.hi = g.lo + 100; g.moving = true; g.forward = right; const float to = right ? 200.0f : 0.0f; float widest = 0; int n = 0;
+                while (g.moving && n < 200) { g.advance (to, to + 100, 14); widest = juce::jmax (widest, g.hi - g.lo); expect (g.lo >= -0.01f && g.hi <= 300.01f); ++n; }
+                expect (widest > 112.0f, "Kapsel zieht sich unterwegs lang"); expect (n < 60 && g.lo == to && g.hi == to + 100, "kommt genau an");
+            }
+            expect (Motion::menuScale (0) <= 0.5f && Motion::menuScale (1) == 1.0f && Motion::menuScale (5) == 1.0f);
+            Motion::Lean fast, slow, none, rough, even; for (int i = 0; i < 25; ++i) fast.advance (30, 14, true); expect (fast.angle > 0.2f && fast.angle <= Motion::maxTilt + 0.01f, "schnell gezogen: deutlich geneigt");
+            for (int i = 0; i < 25; ++i) slow.advance (2, 14, true); expect (slow.angle > 0 && slow.angle < fast.angle * 0.5f, "langsam gezogen: kaum geneigt");
+            int n = 0; while (! fast.rest() && n < 200) { fast.advance (0, 14, true); ++n; } expect (fast.rest() && n < 80, "stellt sich wieder gerade");
+            float worst = 0; for (int i = 0; i < 60; ++i) { const float before = rough.angle; rough.advance (i % 2 ? 12.0f : 0.0f, 8.3, true); even.advance (6, 8.3, true); if (i > 30) worst = juce::jmax (worst, std::abs (rough.angle - before)); }
+            expect (worst < 0.01f && std::abs (rough.angle - even.angle) < 0.03f, "Maus meldet sich nur in jedem zweiten Bild: Neigung zittert nicht");
+            none.advance (50, 14, false); expect (none.angle == 0.0f, "ohne Maus (Preset geladen): keine Neigung");
+
+        }
         beginTest ("Themes liegen im Benutzerordner von FL, auch wenn er verlegt ist");
         { FLMidiSetup::userDataOverrideForTests() = tmp.getChildFile ("Eigener"); expect (FLTheme::themeFolder() == tmp.getChildFile ("Eigener/FL Studio/Settings/Themes")); FLMidiSetup::userDataOverrideForTests() = juce::File(); }
         beginTest ("Dateivergleich: nicht verglichen ist nicht identisch");

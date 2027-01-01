@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "Lang.h"
+#include "Motion.h"
 
 // Schwarz, Chrome und Blutrot
 namespace Theme
@@ -347,6 +348,8 @@ namespace Theme
             g.fillRoundedRectangle (track, 2.0f);
             g.setColour (s.isEnabled() ? red : dim);
             g.fillRoundedRectangle (track.withRight (pos), 2.0f);
+            juce::Graphics::ScopedSaveState keep (g);
+            if (const float lean = Motion::tilt (s, pos); lean != 0.0f) g.addTransform (juce::AffineTransform::rotation (lean, pos, cy));   // Lautstaerke: Kappe neigt sich
             for (int i = 3; i > 0; --i)
             {
                 g.setColour (juce::Colours::black.withAlpha (0.08f * (float) i));
@@ -367,27 +370,18 @@ namespace Theme
         }
 
         // Schalter (iOS-artig) statt Haekchen
-        void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
+        void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool down) override
         {
             auto r = b.getLocalBounds().toFloat();
             auto sw = juce::Rectangle<float> (b.getButtonText().isEmpty() && r.getWidth() < 60.0f ? r.getRight() - 42.0f : 0.0f, r.getCentreY() - 11.5f, 42, 23);     // allein in der Zeile: buendig rechts
-            const bool on = b.getToggleState(); const float want = on ? 1.0f : 0.0f;
-            float at = (float) (double) b.getProperties().getWithDefault ("pos", want);
-            if (! b.isShowing()) at = want;                  // Standbild / unsichtbar: gleich am Ziel
-            else if (std::abs (want - at) < 0.04f) at = want;
-            else
-            {
-                at += (want - at) * 0.34f;
-                juce::Timer::callAfterDelay (14, [safe = juce::Component::SafePointer<juce::ToggleButton> (&b)] { if (safe != nullptr) safe->repaint(); });
-            }
-            b.getProperties().set ("pos", at);
-            g.setColour (juce::Colour (0xff545458).interpolatedWith (red, at).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
+            const auto move = Motion::toggle (b, b.getToggleState(), down && b.isEnabled());
+            g.setColour (juce::Colour (0xff545458).interpolatedWith (red, juce::jlimit (0.0f, 1.0f, move.at)).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
             g.fillRoundedRectangle (sw, 11.5f);
-            auto knob = juce::Rectangle<float> (sw.getX() + 2.0f + 13.0f * at, sw.getY() + 2, 25, 19);
+            auto knob = Motion::knob (sw, 2.0f, 25.0f, move); const float round = knob.getHeight() * 0.5f;
             g.setColour (juce::Colours::black.withAlpha (0.18f));
-            g.fillRoundedRectangle (knob.translated (0.0f, 0.8f).expanded (0.4f), 9.9f);
+            g.fillRoundedRectangle (knob.translated (0.0f, 0.8f).expanded (0.4f), round + 0.4f);
             g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.97f));
-            g.fillRoundedRectangle (knob, 9.5f);
+            g.fillRoundedRectangle (knob, round);
             if (b.getButtonText().isNotEmpty())
             {
                 g.setColour (b.isEnabled() ? chrome : dim);
@@ -404,6 +398,8 @@ namespace Theme
             g.setColour (juce::Colour (0xff55555e).withAlpha (over ? 0.9f : 0.6f));
             g.fillRoundedRectangle (t, juce::jmin (t.getWidth(), t.getHeight()) * 0.5f);
         }
+
+        void preparePopupMenuWindow (juce::Component& menu) override { Motion::MenuGrow::attach (menu); }
 
         void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
         {

@@ -171,6 +171,8 @@ namespace Platform
 
 namespace Platform
 {
+    bool reduceMotion() { return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]; }
+
     void onReopen (std::function<void()> callback)
     {
         reopenCallback() = std::move (callback);

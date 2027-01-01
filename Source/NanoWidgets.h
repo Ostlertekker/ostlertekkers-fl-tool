@@ -6,7 +6,7 @@
 // Kleine Bausteine fuer das NANO CONTROL CENTER im Apple-Stil
 namespace NanoUi
 {
-    inline bool& noMotion() { static bool b = false; return b; }           // Standbilder: ohne Uebergaenge
+    inline bool& noMotion() { return Motion::off(); }           // Standbilder: ohne Uebergaenge
     // Segment-Umschalter (wie "segmented control" in macOS/iOS)
     class SegmentBar : public juce::Component
     {
@@ -34,14 +34,9 @@ namespace NanoUi
             // Schiene mit gleitender Auswahl wie bei macOS
             auto all = getLocalBounds().toFloat();
             g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (all, all.getHeight() * 0.5f);
-            const float want = (float) selected;
-            if (noMotion() || ! isShowing() || slide < 0.0f || std::abs (want - slide) < 0.02f) slide = want;
-            else
-            {
-                slide += (want - slide) * 0.36f;
-                juce::Timer::callAfterDelay (14, [safe = juce::Component::SafePointer<SegmentBar> (this)] { if (safe != nullptr) safe->repaint(); });
-            }
-            auto knob = segment (0).translated (segment (0).getWidth() * slide, 0.0f);
+            auto knob = segment (selected);
+            glide.step (*this, selected, knob.getX(), knob.getRight());
+            knob = knob.withLeft (glide.lo).withRight (glide.hi);
             g.setColour (juce::Colours::white.withAlpha (0.19f)); g.fillRoundedRectangle (knob, knob.getHeight() * 0.5f);
             for (int i = 0; i < items.size(); ++i)
             {
@@ -57,7 +52,7 @@ namespace NanoUi
         void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
     private:
         juce::StringArray items;
-        int selected = 0, hover = -1; float slide = -1.0f;
+        int selected = 0, hover = -1; Motion::Glide glide;
     };
 
     // Reihe von Knoepfen, die bei Bedarf in die naechste Zeile umbricht (feste Spaltenzahl)

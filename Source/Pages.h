@@ -99,7 +99,7 @@ public:
             sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
         }
         volume.setRange (0.0, 100.0, 1.0);
-        volume.setTextValueSuffix (" %");
+        volume.setTextValueSuffix (" %"); Motion::asVolume (volume);
         volume.onValueChange = [this] { settings.volume = (float) volume.getValue() / 100.0f; settings.save(); };
         seconds.setRange (3.0, 30.0, 1.0);
         seconds.setTextValueSuffix (" s");
@@ -617,12 +617,8 @@ public:
         applyPin();
         resized(); repaint();
         // Seitenwechsel: neue Seite blendet kurz ein (nicht bei den grossen Arbeitsflaechen, nicht im Pruefmodus)
-        auto& fader = juce::Desktop::getInstance().getAnimator();
-        for (auto* p : pages) { fader.cancelAnimation (p, false); p->setAlpha (1.0f); }
         if (changed && ! auditing && isShowing() && index != kickPage && index != novaPage)
-        {
-            auto* p = pages[(size_t) index]; p->setAlpha (0.0f); fader.animateComponent (p, p->getBounds(), 1.0f, 130, false, 1.0, 0.6);
-        }
+            Motion::fadeIn (*pages[(size_t) index]);
     }
 
     // Seitenleiste nur mit Symbolen
@@ -669,6 +665,12 @@ public:
             auto bar = side.toFloat().reduced ((float) barGap).withTrimmedRight (-(float) barGap * 0.5f);
             g.setColour (Theme::sidebar); g.fillRoundedRectangle (bar, Theme::barRadius);
             g.setColour (juce::Colours::white.withAlpha (0.05f)); g.drawRoundedRectangle (bar.reduced (0.5f), Theme::barRadius - 0.5f, 1.0f);
+        }
+        if (juce::isPositiveAndBelow (currentPage, nav.size()))             // Auswahl gleitet von Eintrag zu Eintrag
+        {
+            auto b = nav[currentPage]->getBounds().toFloat();
+            navGlide.step (*this, currentPage, b.getY(), b.getBottom(), side);
+            g.setColour (Theme::red); g.fillRoundedRectangle (b.withTop (navGlide.lo).withBottom (navGlide.hi), 9.0f);
         }
         const bool small = settings.compactSidebar;
         for (auto& [title, y] : groupTitles)
@@ -888,7 +890,7 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (selected || over || down) { g.setColour (selected ? Theme::red : juce::Colours::white.withAlpha (down ? 0.10f : 0.06f)); g.fillRoundedRectangle (r, 9.0f); }
+            if (! selected && (over || down)) { g.setColour (juce::Colours::white.withAlpha (down ? 0.10f : 0.06f)); g.fillRoundedRectangle (r, 9.0f); }     // die Auswahl selbst malt die Leiste (gleitet)
             if (compact)
             {
                 Theme::drawSymbol (g, symbol, r.withSizeKeepingCentre (24.0f, 24.0f), tile);
@@ -989,6 +991,6 @@ private:
     KickHost kickHost { licenses, kick };
     KorgLabPage korgLab;
     std::vector<juce::Component*> pages;
-    juce::OwnedArray<NavButton> nav;
+    juce::OwnedArray<NavButton> nav; Motion::Glide navGlide;
     juce::TooltipWindow tips { this, 500 };
 };
