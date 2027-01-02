@@ -156,7 +156,7 @@ public:
         advancedRows.add (adv.add ("Alles auf Standard", {}, &reset, 140));
 
         Ui::caption (status, 12.5f);
-        form.addFooter (&status, 24);
+        form.addFooter (&status, 24); floatMessages (status);
 
         // --- Verhalten
         const char* divs[] = { "Ganze Note (1/1)", "Halbe Note (1/2)", "Viertel (1/4)", "Achtel (1/8)", "Sechzehntel (1/16)", "Jede zweite Viertel" };
@@ -239,7 +239,7 @@ public:
         showTab (tabOverview);
     }
 
-    ~NanoPage() override { if (ownPreview) previewOnDevice ("END"); }
+    ~NanoPage() override { live.onStatusChange = nullptr; /* meldet sich sonst beim Abbau noch bei schon geloeschten Feldern */ if (ownPreview) previewOnDevice ("END"); }
 
     void resetAll()
     {
@@ -1657,7 +1657,7 @@ public:
         w->addTextEditor ("name", initial, Lang::tr (label));
         w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
         w->addButton (de ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([w, done] (int r)
+        Motion::MenuGrow::pop (*w); w->enterModalState (true, juce::ModalCallbackFunction::create ([w, done] (int r)
         {
             if (r == 1) done (w->getTextEditorContents ("name").trim());
         }), true);
@@ -1969,9 +1969,9 @@ private:
 
     void updateStatus()
     {
-        status.setText (Nano::installState() == Nano::InstallState::missing
+        status.setQuietly (Nano::installState() == Nano::InstallState::missing
                             ? de ("Die NanoKonfig ist noch nicht installiert (nanoKONTROL2 → Start). Einstellungen sind gespeichert.")
-                            : de ("Gespeichert. FL lädt die Einstellungen beim nächsten Start."), juce::dontSendNotification);
+                            : de ("Gespeichert. FL lädt die Einstellungen beim nächsten Start."));
     }
 
     struct Holder : juce::Component
@@ -2040,7 +2040,7 @@ private:
             *outroPreviewRow = nullptr, *autoChannelsRow = nullptr;
     juce::OwnedArray<juce::ToggleButton> toggles;
     juce::OwnedArray<juce::Slider> sliders;
-    juce::Label status;
+    Ui::StatusLabel status;
     juce::String keyTitle;
     bool loading = false;
 

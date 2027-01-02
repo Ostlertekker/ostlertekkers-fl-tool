@@ -31,7 +31,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (Theme::bg.darker (0.15f));
+        g.setColour (Theme::well());
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
         if (pattern == nullptr) return;
         float cw = (float) (getWidth() - labelW) / 16.0f;
@@ -56,8 +56,8 @@ public:
                 auto c = cell (s, i).reduced (1.5f);
                 bool on = Nano::Studio::has (pattern->steps[(size_t) s], i);
                 bool inLen = s < pattern->length;
-                auto base = (s / 4) % 2 == 0 ? Theme::panel : Theme::panel.brighter (0.05f);
-                g.setColour (on ? Theme::red.withAlpha (inLen ? 1.0f : 0.35f) : base.withAlpha (inLen ? 1.0f : 0.45f));
+                auto base = (s / 4) % 2 == 0 ? Theme::panel : Theme::lift (Theme::panel, 0.05f);
+                g.setColour (on ? Theme::red.withAlpha (inLen ? 1.0f : 0.35f) : base.withMultipliedAlpha (inLen ? 1.0f : 0.45f));
                 g.fillRoundedRectangle (c, 3.0f);
                 if (on && s == playStep) { g.setColour (juce::Colours::white.withAlpha (0.55f)); g.fillRoundedRectangle (c.reduced (c.getHeight() * 0.25f), 2.0f); }
             }

@@ -86,7 +86,7 @@ namespace Report
         w->addCustomComponent (withLog);
         w->addButton (de ("Senden"), 1, juce::KeyPress (juce::KeyPress::returnKey, juce::ModifierKeys::commandModifier, 0));
         w->addButton (de ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([edit, withLog] (int result)
+        Motion::MenuGrow::pop (*w); w->enterModalState (true, juce::ModalCallbackFunction::create ([edit, withLog] (int result)
         {
             std::unique_ptr<juce::ToggleButton> ownedToggle (withLog);
             std::unique_ptr<juce::TextEditor> ownedEdit (edit);

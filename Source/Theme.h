@@ -2,12 +2,13 @@
 #include <JuceHeader.h>
 #include "Lang.h"
 #include "Motion.h"
+#include "Glass.h"
 
 // Schwarz, Chrome und Blutrot
 namespace Theme
 {
     // Dunkles macOS-Farbschema mit einer Akzentfarbe (Pink aus dem Logo). Vier Ebenen: Seitenleiste, Inhalt, Karte, Bedienelement.
-    // Die Flaechen sind umschaltbar (Einstellungen -> Erscheinungsbild): Anthrazit oder tiefes Schwarz
+    // Die Flaechen sind umschaltbar (Einstellungen -> Erscheinungsbild): Anthrazit, tiefes Schwarz oder Liquid Glass
     inline juce::Colour bg      { 0xff1c1c1e };     // Inhalt
     inline juce::Colour sidebar { 0xff28282b };     // Seitenleiste
     inline juce::Colour card    { 0xff272729 };     // Karten
@@ -18,18 +19,32 @@ namespace Theme
     constexpr float cardRadius = 14.0f, controlRadius = 8.0f, barRadius = 16.0f;
     // Knoepfe und Auswahlfelder: rund wie im aktuellen macOS, sehr kleine Tasten nur leicht gerundet
     inline float pill (juce::Rectangle<float> r) { return r.getWidth() < r.getHeight() * 1.5f ? juce::jmin (7.0f, r.getHeight() * 0.3f) : juce::jmin (20.0f, r.getHeight() * 0.5f); }
-    inline void setTone (bool black)
+    enum class Tone { graphite, black, glass };
+    inline Tone toneFor (bool black, bool glass) { return glass ? Tone::glass : black ? Tone::black : Tone::graphite; }
+    inline juce::Colour dim { 0xff98989f };        // Nebentext (secondaryLabel)
+    inline void setTone (Tone tone)
     {
+        const bool black = tone == Tone::black; Glass::on() = tone == Tone::glass; dim = juce::Colour (Glass::on() ? 0xffbdbcc9 : 0xff98989f);
+        if (Glass::on())                            // Flaechen scheinen durch, Dialoge und Menues bleiben gut lesbar
+        {
+            bg = juce::Colour (0xff100e18); sidebar = juce::Colours::white.withAlpha (0.10f); card = panel = juce::Colours::white.withAlpha (0.09f); raised = juce::Colour (0xff2a2636);
+            return;
+        }
+        Glass::forget();
         bg = juce::Colour (black ? 0xff000000 : 0xff1c1c1e); sidebar = juce::Colour (black ? 0xff151517 : 0xff28282b);
         card = panel = juce::Colour (black ? 0xff161618 : 0xff272729); raised = juce::Colour (black ? 0xff232326 : 0xff313134);
     }
+    // Flaeche etwas heller (durchscheinende werden dichter), bzw. so, wie sie auf dem Hintergrund aussieht
+    inline juce::Colour lift (juce::Colour c, float by) { return c.isOpaque() ? c.brighter (by) : c.withAlpha (juce::jmin (1.0f, c.getFloatAlpha() + by * 0.9f)); }
+    inline juce::Colour solid (juce::Colour c) { return c.isOpaque() ? c : bg.overlaidWith (c); }
+    inline juce::Colour well() { return Glass::on() ? juce::Colours::black.withAlpha (0.30f) : bg.darker (0.15f); }      // vertieftes Feld
     // Karte: eine ruhige Flaeche ohne Rahmen, ueberall gleich
     inline void paintCard (juce::Graphics& g, juce::Rectangle<float> r, bool hover = false, float radius = cardRadius)
     {
+        if (Glass::on()) { Glass::sheet (g, r, radius, hover ? 1.5f : 1.0f); return; }
         g.setColour (hover ? card.brighter (0.06f) : card); g.fillRoundedRectangle (r, radius);
     }
     const juce::Colour chrome  { 0xfff5f5f7 };     // Haupttext (label)
-    const juce::Colour dim     { 0xff98989f };     // Nebentext (secondaryLabel)
     const juce::Colour red     { 0xffe4066c };     // Akzent
     const juce::Colour redDark { 0xff8a0441 };
     const juce::Colour ok      { 0xff30d158 };
@@ -213,7 +228,7 @@ namespace Theme
         LookAndFeel() { applyColours(); }
         void applyColours()                                  // nach Theme::setTone noch einmal aufrufen
         {
-            setColourScheme ({ bg, panel, panel, line, chrome, red, juce::Colours::white, panel, chrome });
+            setColourScheme ({ bg, solid (panel), solid (panel), line, chrome, red, juce::Colours::white, solid (panel), chrome });
             setColour (juce::ResizableWindow::backgroundColourId, bg);
             setColour (juce::ComboBox::backgroundColourId, control);
             setColour (juce::ComboBox::outlineColourId, line);
@@ -259,23 +274,26 @@ namespace Theme
             auto r = b.getLocalBounds().toFloat().reduced (0.5f);
             bool primary = b.getProperties()["hot"];
             const float radius = pill (r);
+            const auto move = Motion::touch (b, over, down);
+            juce::Graphics::ScopedSaveState keep (g); Motion::shrink (g, b, move);
             if (! primary)                                  // ruhige Flaeche, wird beim Zeigen etwas heller
             {
-                const float a = ! b.isEnabled() ? 0.035f : down ? 0.24f : over ? 0.17f : 0.12f;
-                g.setColour (juce::Colours::white.withAlpha (a)); g.fillRoundedRectangle (r, radius);
+                const float a = ! b.isEnabled() ? 0.035f : 0.12f + 0.05f * move.glow + 0.07f * move.press;
+                if (Glass::on()) { Glass::fill (g, r, radius, a / 0.085f); Glass::rim (g, r, radius, b.isEnabled() ? 0.9f + 0.5f * move.glow : 0.35f); }
+                else { g.setColour (juce::Colours::white.withAlpha (a)); g.fillRoundedRectangle (r, radius); }
                 if (b.hasKeyboardFocus (false)) { g.setColour (red.withAlpha (0.8f)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.5f); }
                 return;
             }
-            auto fill = red;
-            if (over) fill = fill.brighter (0.1f);
-            if (down) fill = fill.darker (0.15f);
+            auto fill = red.brighter (0.1f * move.glow).darker (0.15f * move.press);
             if (! b.isEnabled()) fill = fill.withMultipliedAlpha (0.4f);
-            g.setColour (fill); g.fillRoundedRectangle (r, radius);
+            if (Glass::on()) { g.setGradientFill (juce::ColourGradient (fill.brighter (0.22f).withMultipliedAlpha (0.92f), 0, r.getY(), fill.withMultipliedAlpha (0.78f), 0, r.getBottom(), false)); g.fillRoundedRectangle (r, radius); Glass::rim (g, r, radius, b.isEnabled() ? 1.5f : 0.5f); }
+            else { g.setColour (fill); g.fillRoundedRectangle (r, radius); }
             if (b.hasKeyboardFocus (false)) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.drawRoundedRectangle (r.reduced (1.0f), radius - 1.0f, 1.5f); }
         }
 
-        void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
+        void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool over, bool down) override
         {
+            juce::Graphics::ScopedSaveState keep (g); Motion::shrink (g, b, Motion::touch (b, over, down));
             g.setColour (b.isEnabled() ? juce::Colours::white.withAlpha (0.95f) : dim.withAlpha (0.6f));
             bool primary = b.getProperties()["hot"];
             g.setFont (juce::FontOptions (primary && b.getHeight() > 34 ? 15.0f : 14.0f, primary ? juce::Font::bold : juce::Font::plain));
@@ -316,7 +334,9 @@ namespace Theme
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
             const bool over = box.isMouseOver (true) && box.isEnabled();
             const float radius = pill (r);
-            g.setColour (juce::Colours::white.withAlpha (! box.isEnabled() ? 0.035f : over ? 0.17f : 0.12f)); g.fillRoundedRectangle (r, radius);
+            const float fillAlpha = ! box.isEnabled() ? 0.035f : over ? 0.17f : 0.12f;
+            if (Glass::on()) { Glass::fill (g, r, radius, fillAlpha / 0.085f); Glass::rim (g, r, radius, box.isEnabled() ? 0.9f : 0.35f); }
+            else { g.setColour (juce::Colours::white.withAlpha (fillAlpha)); g.fillRoundedRectangle (r, radius); }
             if (box.hasKeyboardFocus (true)) { g.setColour (red.withAlpha (0.8f)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.5f); }
             auto tile = juce::Rectangle<float> (r.getRight() - (float) h + 2.0f, r.getY(), (float) h - 4.0f, r.getHeight());   // Doppelpfeil rechts, wie bei macOS
             juce::Path p;
@@ -377,6 +397,7 @@ namespace Theme
             const auto move = Motion::toggle (b, b.getToggleState(), down && b.isEnabled());
             g.setColour (juce::Colour (0xff545458).interpolatedWith (red, juce::jlimit (0.0f, 1.0f, move.at)).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
             g.fillRoundedRectangle (sw, 11.5f);
+            if (Glass::on()) Glass::rim (g, sw, 11.5f, b.isEnabled() ? 1.1f : 0.4f);
             auto knob = Motion::knob (sw, 2.0f, 25.0f, move); const float round = knob.getHeight() * 0.5f;
             g.setColour (juce::Colours::black.withAlpha (0.18f));
             g.fillRoundedRectangle (knob.translated (0.0f, 0.8f).expanded (0.4f), round + 0.4f);
@@ -399,14 +420,24 @@ namespace Theme
             g.fillRoundedRectangle (t, juce::jmin (t.getWidth(), t.getHeight()) * 0.5f);
         }
 
+        // Menues und Dialoge: eigene Fenster, deshalb fast deckend. Mit Liquid Glass leicht gefaerbt und mit Lichtkante
+        static void paintRaised (juce::Graphics& g, juce::Rectangle<float> r, float radius)
+        {
+            if (Glass::on())
+            {
+                g.setGradientFill (juce::ColourGradient (raised.brighter (0.12f).withAlpha (0.95f), r.getX(), r.getY(), raised.interpolatedWith (juce::Colour (0xff3a1a3c), 0.35f).withAlpha (0.95f), r.getRight(), r.getBottom(), false));
+                g.fillRoundedRectangle (r, radius); Glass::rim (g, r, radius, 1.2f); return;
+            }
+            g.setColour (raised); g.fillRoundedRectangle (r, radius);
+            g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (r.reduced (0.5f), radius - 0.5f, 1.0f);
+        }
         void preparePopupMenuWindow (juce::Component& menu) override { Motion::MenuGrow::attach (menu); }
 
         void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
         {
             auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
             if (! juce::Desktop::canUseSemiTransparentWindows()) g.fillAll (raised);
-            g.setColour (raised); g.fillRoundedRectangle (r, 11.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.5f, 1.0f);
+            paintRaised (g, r, 11.0f);
         }
 
         // Eingabefelder: abgerundet, Fokus-Ring in Akzentfarbe (wie macOS)
@@ -431,14 +462,25 @@ namespace Theme
             }
         }
 
-        // Dialoge: flach, ohne grosses Symbol
+        juce::AlertWindow* createAlertWindow (const juce::String& title, const juce::String& message, const juce::String& b1, const juce::String& b2, const juce::String& b3,
+                                              juce::MessageBoxIconType, int buttons, juce::Component* parent) override
+        {
+            auto* w = LookAndFeel_V2::createAlertWindow (title, message, b1, b2, b3, juce::MessageBoxIconType::NoIcon, buttons, parent);   // ohne Symbol: Text mittig, kein leerer Platz
+            Motion::MenuGrow::pop (*w); return w;
+        }
+
+        // Windows wirft nur rechteckige Schatten, die saehe man an den runden Ecken. Dort genuegt die feine Kontur
+        int getAlertBoxWindowFlags() override { return juce::ComponentPeer::windowAppearsOnTaskbar
+           #if ! JUCE_WINDOWS
+            | juce::ComponentPeer::windowHasDropShadow
+           #endif
+            ; }
+        // Dialoge: flach mit runden Ecken, ohne grosses Symbol
         void drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& layout) override
         {
             auto r = alert.getLocalBounds().toFloat();
-            g.setColour (raised);
-            g.fillRect (r);
-            g.setColour (juce::Colours::white.withAlpha (0.1f));
-            g.drawRect (r, 1.0f);
+            if (! juce::Desktop::canUseSemiTransparentWindows()) g.fillAll (raised);
+            paintRaised (g, r, cardRadius);
             layout.draw (g, textArea.toFloat().withTrimmedTop (6.0f));
         }
 

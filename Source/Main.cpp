@@ -13,6 +13,7 @@
 #include "WindowCharm.h"
 #include "FLMidiSetup.h"
 #include "Background.h"
+#include "Haptics.h"
 
 class FLToolApplication : public juce::JUCEApplication
 {
@@ -25,6 +26,7 @@ public:
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
         Motion::off() = Platform::reduceMotion();
+        haptics = std::make_unique<Haptics::Watcher>();
         logger.reset (juce::FileLogger::createDefaultAppLogger ("OstlerTekkers FL Tool", "protokoll.txt",
                           "OstlerTekkers FL Tool " + getApplicationVersion(), 256 * 1024));
         juce::Logger::setCurrentLogger (logger.get());
@@ -32,7 +34,7 @@ public:
         FLMidiSetup::wantedDevices() = settings->nanoDevices;
         FLLocator::chosen() = settings->flPath;
         repairThemes ("Start");
-        Theme::setTone (settings->blackTone); lnf.applyColours();
+        Theme::setTone (Theme::toneFor (settings->blackTone, settings->glassTone)); lnf.applyColours();
         Lang::english() = settings->wantsEnglish();       // Sprache vor dem Aufbau der Oberflaeche festlegen
         // Setup per Kommandozeile (z. B. Doppelklick auf .otfl): --import-setup <datei> / --export-setup <datei>
         {
@@ -108,6 +110,7 @@ public:
 
     void shutdown() override
     {
+        haptics.reset();
         midiWatch.stopTimer();
         tray.reset();
         meter.reset();
@@ -444,6 +447,7 @@ private:
     std::unique_ptr<SplashWindow> splash;
     std::unique_ptr<StartSound> bootSound;
     std::unique_ptr<OverlayController> overlay;
+    std::unique_ptr<Haptics::Watcher> haptics;
     std::unique_ptr<MiniMeter::Controller> meter;
 };
 

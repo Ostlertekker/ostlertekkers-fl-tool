@@ -95,7 +95,8 @@ private:
         QuickTile (const juce::String& n, const juce::String& t, Theme::Symbol s, juce::Colour c) : juce::Button (n), text (t), symbol (s), colour (c) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
-            auto r = getLocalBounds().toFloat().reduced (down ? 1.5f : 0.0f); Theme::paintCard (g, r, over);
+            const auto move = Motion::touch (*this, over, down); Motion::shrink (g, *this, move);
+            auto r = getLocalBounds().toFloat(); Theme::paintCard (g, r); g.setColour (juce::Colours::white.withAlpha (0.05f * move.glow)); g.fillRoundedRectangle (r, Theme::cardRadius);
             auto in = r.reduced (14.0f, 13.0f); Theme::drawSymbol (g, symbol, in.removeFromTop (28.0f).removeFromLeft (28.0f), colour); in.removeFromTop (9.0f);
             g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.0f, juce::Font::bold)); g.drawText (Lang::tr (getName()), in.removeFromTop (17.0f), juce::Justification::centredLeft, true);
             g.setColour (Theme::dim); g.setFont (juce::FontOptions (12.5f)); g.drawText (Lang::tr (text), in.removeFromTop (16.0f), juce::Justification::centredLeft, true);

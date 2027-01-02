@@ -473,13 +473,13 @@ public:
         options.onPin = [this] (bool on) { setPinned (on); };
         options.onCompact = [this] (bool on) { setCompact (on); };
        #if OTFL_KICKPRO
-        KickPro::Col::bg = Theme::bg;
+        KickPro::Col::setTone (Theme::bg, Glass::on());
        #endif
         options.onTone = [this]
         {
-            Theme::setTone (settings.blackTone);
+            Theme::setTone (Theme::toneFor (settings.blackTone, settings.glassTone));
            #if OTFL_KICKPRO
-            KickPro::Col::bg = Theme::bg;
+            KickPro::Col::setTone (Theme::bg, Glass::on());
            #endif
             if (auto* l = dynamic_cast<Theme::LookAndFeel*> (&juce::LookAndFeel::getDefaultLookAndFeel())) l->applyColours();
             if (auto* top = getTopLevelComponent()) { top->sendLookAndFeelChange(); if (auto* w = dynamic_cast<juce::ResizableWindow*> (top)) w->setBackgroundColour (Theme::bg); Platform::matchTitleBar (*top, Theme::bg); }
@@ -653,7 +653,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (Theme::bg);
+        Glass::page (g, *this, Theme::bg);
         if (sidebarHidden())
         {
             g.setColour (juce::Colours::white.withAlpha (0.08f));
@@ -663,14 +663,16 @@ public:
         auto side = getLocalBounds().removeFromLeft (barWidth());
         {   // schwebende Leiste mit runden Ecken wie im aktuellen macOS
             auto bar = side.toFloat().reduced ((float) barGap).withTrimmedRight (-(float) barGap * 0.5f);
-            g.setColour (Theme::sidebar); g.fillRoundedRectangle (bar, Theme::barRadius);
-            g.setColour (juce::Colours::white.withAlpha (0.05f)); g.drawRoundedRectangle (bar.reduced (0.5f), Theme::barRadius - 0.5f, 1.0f);
+            if (Glass::on()) Glass::sheet (g, bar, Theme::barRadius, 1.15f);
+            else { g.setColour (Theme::sidebar); g.fillRoundedRectangle (bar, Theme::barRadius); }
+            if (! Glass::on()) { g.setColour (juce::Colours::white.withAlpha (0.05f)); g.drawRoundedRectangle (bar.reduced (0.5f), Theme::barRadius - 0.5f, 1.0f); }
         }
         if (juce::isPositiveAndBelow (currentPage, nav.size()))             // Auswahl gleitet von Eintrag zu Eintrag
         {
             auto b = nav[currentPage]->getBounds().toFloat();
             navGlide.step (*this, currentPage, b.getY(), b.getBottom(), side);
-            g.setColour (Theme::red); g.fillRoundedRectangle (b.withTop (navGlide.lo).withBottom (navGlide.hi), 9.0f);
+            const auto pill = b.withTop (navGlide.lo).withBottom (navGlide.hi);
+            g.setColour (Theme::red.withAlpha (Glass::on() ? 0.80f : 1.0f)); g.fillRoundedRectangle (pill, 9.0f); if (Glass::on()) Glass::rim (g, pill, 9.0f, 1.5f);
         }
         const bool small = settings.compactSidebar;
         for (auto& [title, y] : groupTitles)
@@ -778,7 +780,7 @@ private:
             const auto ink = blurple.interpolatedWith (juce::Colours::white, 0.25f);
             g.setColour (ink);
             g.fillPath (face);
-            g.setColour (Theme::sidebar.overlaidWith (fill));
+            g.setColour (Theme::solid (Theme::sidebar).overlaidWith (fill));
             float e = ic.getWidth() * 0.16f;
             g.fillEllipse (ic.getX() + ic.getWidth() * 0.24f, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
             g.fillEllipse (ic.getRight() - ic.getWidth() * 0.24f - e, ic.getCentreY() - e * 0.6f, e, e * 1.2f);
@@ -890,7 +892,8 @@ private:
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat();
-            if (! selected && (over || down)) { g.setColour (juce::Colours::white.withAlpha (down ? 0.10f : 0.06f)); g.fillRoundedRectangle (r, 9.0f); }     // die Auswahl selbst malt die Leiste (gleitet)
+            const auto move = Motion::touch (*this, over, down);
+            if (! selected && move.glow > 0.0f) { g.setColour (juce::Colours::white.withAlpha (0.06f * move.glow + 0.04f * move.press)); g.fillRoundedRectangle (r, 9.0f); }     // die Auswahl selbst malt die Leiste (gleitet)
             if (compact)
             {
                 Theme::drawSymbol (g, symbol, r.withSizeKeepingCentre (24.0f, 24.0f), tile);

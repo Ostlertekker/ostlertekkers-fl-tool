@@ -33,11 +33,13 @@ namespace NanoUi
         {
             // Schiene mit gleitender Auswahl wie bei macOS
             auto all = getLocalBounds().toFloat();
-            g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (all, all.getHeight() * 0.5f);
+            g.setColour (Glass::on() ? juce::Colours::black.withAlpha (0.22f) : juce::Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (all, all.getHeight() * 0.5f);
+            if (Glass::on()) Glass::rim (g, all, all.getHeight() * 0.5f, 0.45f);
             auto knob = segment (selected);
             glide.step (*this, selected, knob.getX(), knob.getRight());
             knob = knob.withLeft (glide.lo).withRight (glide.hi);
-            g.setColour (juce::Colours::white.withAlpha (0.19f)); g.fillRoundedRectangle (knob, knob.getHeight() * 0.5f);
+            if (Glass::on()) { Glass::fill (g, knob, knob.getHeight() * 0.5f, 2.6f); Glass::rim (g, knob, knob.getHeight() * 0.5f, 1.5f); }
+            else { g.setColour (juce::Colours::white.withAlpha (0.19f)); g.fillRoundedRectangle (knob, knob.getHeight() * 0.5f); }
             for (int i = 0; i < items.size(); ++i)
             {
                 auto sr = segment (i);

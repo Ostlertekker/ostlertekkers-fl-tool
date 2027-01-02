@@ -107,6 +107,44 @@ namespace Motion
         return { x, track.getCentreY() - tall * 0.5f, w, tall };
     }
 
+    // ------------------------------------------------ Knoepfe: hellen beim Zeigen weich auf und geben beim Druecken etwas nach
+    struct Touch
+    {
+        float glow = 0, press = 0;
+        // Schrumpft hoechstens 4 %, breite Knoepfe nur um wenige Pixel
+        float scale (float width) const { return 1.0f - press * juce::jmin (0.04f, 5.0f / juce::jmax (1.0f, width)); }
+        bool settled (float g, float p) const { return std::abs (g - glow) < 0.01f && std::abs (p - press) < 0.01f; }
+        void advance (float g, float p, double ms)
+        {
+            const float dt = (float) juce::jlimit (0.0, longestStep, ms) * 0.001f;
+            glow += (g - glow) * (1.0f - std::exp (-dt * (g > glow ? 28.0f : 14.0f)));
+            press += (p - press) * (1.0f - std::exp (-dt * (p > press ? 40.0f : 15.0f)));      // schnell hinein, weich zurueck
+        }
+    };
+    inline Touch touch (juce::Component& b, bool over, bool down)
+    {
+        static const juce::Identifier kGlow ("bGlow"), kPress ("bPress"), kTime ("bTime");
+        const float g = b.isEnabled() && (over || down) ? 1.0f : 0.0f, p = b.isEnabled() && down ? 1.0f : 0.0f;
+        Touch s { number (b, kGlow, g), number (b, kPress, p) };
+        auto& q = b.getProperties(); const double t = now(), last = (double) q.getWithDefault (kTime, 0.0);
+        if (still (b)) { s = { g, 0.0f }; q.set (kTime, 0.0); }
+        else if (s.settled (g, p)) { s = { g, p }; q.set (kTime, 0.0); }
+        else
+        {
+            again (b);
+            if (last > 0 && t - last < 1.0) return s;                      // Flaeche und Schrift desselben Bildes: gleicher Stand
+            s.advance (g, p, last > 0 ? t - last : 8.0); q.set (kTime, t);
+        }
+        q.set (kGlow, s.glow); q.set (kPress, s.press);
+        return s;
+    }
+    inline void shrink (juce::Graphics& g, const juce::Component& b, const Touch& s)
+    {
+        if (s.press <= 0.0f) return;
+        const auto c = b.getLocalBounds().toFloat().getCentre(); const float k = s.scale ((float) b.getWidth());
+        g.addTransform (juce::AffineTransform::scale (k, k, c.x, c.y));
+    }
+
     // ------------------------------------------------ Auswahl-Kapsel: die vordere Kante eilt voraus, die hintere zieht nach
     struct Glide
     {
@@ -176,7 +214,7 @@ namespace Motion
 
     // ------------------------------------------------ Menues wachsen aus der Stelle, an der sie geoeffnet wurden
     inline float soft (float t) { const float u = juce::jlimit (0.0f, 1.0f, t); return u * u * (3.0f - 2.0f * u); }
-    inline float menuScale (float t) { const float u = 1.0f - juce::jlimit (0.0f, 1.0f, t); return 1.0f - 0.5f * u * u * u; }
+    inline float menuScale (float t, float depth = 0.5f) { const float u = 1.0f - juce::jlimit (0.0f, 1.0f, t); return 1.0f - depth * u * u * u; }
     class MenuGrow : private juce::ImageEffectFilter, private juce::ComponentListener, private juce::Timer
     {
     public:
@@ -186,10 +224,17 @@ namespace Motion
             if (off() || menu.isOpaque() || menu.getLocalBounds().isEmpty()) return;      // ohne durchsichtige Fenster gaebe es schwarze Ecken
             auto r = menu.getScreenBounds().toFloat();
             auto p = r.getConstrainedPoint (juce::Desktop::getMousePosition().toFloat()) - r.getPosition();
-            new MenuGrow (menu, { p.x / r.getWidth(), p.y / r.getHeight() });             // loescht sich am Ende selbst
+            new MenuGrow (menu, { p.x / r.getWidth(), p.y / r.getHeight() }, 0.5f);       // loescht sich am Ende selbst
+        }
+        // Dialoge kommen aus ihrer Mitte, nur ein kleines Stueck. Vor dem Anzeigen aufrufen
+        static void pop (juce::Component& dialog)
+        {
+            if (juce::Desktop::canUseSemiTransparentWindows()) dialog.setOpaque (false);  // runde Ecken, auch ohne Bewegung
+            if (off() || dialog.isOpaque() || dialog.getLocalBounds().isEmpty()) return;
+            new MenuGrow (dialog, { 0.5f, 0.5f }, 0.08f);
         }
     private:
-        MenuGrow (juce::Component& c, juce::Point<float> from) : menu (c), origin (from)
+        MenuGrow (juce::Component& c, juce::Point<float> from, float deep) : menu (c), origin (from), depth (deep)
         {
             menu.addComponentListener (this); menu.setComponentEffect (this); startTimer (1500);      // spaetestens dann ist das Menue fertig
             Runner::start (menu, [alive = std::weak_ptr<int> (token), this] (double ms)
@@ -203,7 +248,7 @@ namespace Motion
         void applyEffect (juce::Image& src, juce::Graphics& g, float, float alpha) override
         {
             drawn = true;
-            const float t = (float) (passed / length), k = menuScale (t);
+            const float t = (float) (passed / length), k = menuScale (t, depth);
             g.addTransform (juce::AffineTransform::scale (k, k, origin.x * (float) src.getWidth(), origin.y * (float) src.getHeight()));
             g.setOpacity (alpha * soft (t * 2.2f));
             g.drawImageAt (src, 0, 0);
@@ -211,7 +256,7 @@ namespace Motion
         void timerCallback() override { finish(); }
         void finish() { stopTimer(); menu.removeComponentListener (this); menu.setComponentEffect (nullptr); delete this; }
         void componentBeingDeleted (juce::Component&) override { stopTimer(); menu.removeComponentListener (this); delete this; }
-        juce::Component& menu; juce::Point<float> origin; double passed = 0; bool drawn = false; std::shared_ptr<int> token = std::make_shared<int> (0);
+        juce::Component& menu; juce::Point<float> origin; float depth; double passed = 0; bool drawn = false; std::shared_ptr<int> token = std::make_shared<int> (0);
     };
 
     // ------------------------------------------------ Seite blendet ein: einmal als Bild festhalten, sonst wuerde sie in jedem Bild neu gezeichnet

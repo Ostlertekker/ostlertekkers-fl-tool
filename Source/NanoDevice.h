@@ -2,9 +2,10 @@
 #include <JuceHeader.h>
 #include "NanoConfig.h"
 #include "Theme.h"
+#include "NanoArt.h"
 #include "Text.h"
 
-// Der nanoKONTROL2 als Foto des echten Geraets (Fallback: Vektorgrafik). Die LEDs zeigen live, was die
+// Der nanoKONTROL2 als Zeichnung (NanoArt.h). Die LEDs zeigen live, was die
 // NanoKonfig macht: den Modus der Taste, die du bearbeitest, oder Lauflicht / Laufschrift / Intro.
 class NanoDevice : public juce::Component, private juce::Timer
 {
@@ -119,12 +120,8 @@ public:
         auto cap = area.removeFromBottom (20.0f);
 
         // Geraet im Seitenverhaeltnis des Originals (ca. 3,9 : 1)
-        auto& img = photo();
-        float aspect = img.isValid() ? (float) img.getWidth() / (float) img.getHeight() : 3.9f;
-        float w = juce::jmin (area.getWidth(), area.getHeight() * aspect);
-        auto body = area.withSizeKeepingCentre (w, w / aspect);
-        if (img.isValid()) drawPhoto (g, body, img);
-        else drawBody (g, body);
+        const float aspect = NanoArt::W / NanoArt::H, w = juce::jmin (area.getWidth(), area.getHeight() * aspect);
+        drawDevice (g, area.withSizeKeepingCentre (w, w / aspect));
 
         g.setColour (Theme::chrome);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
@@ -133,229 +130,53 @@ public:
 
 private:
     // ------------------------------------------------------------------ Zeichnen
-    void drawBody (juce::Graphics& g, juce::Rectangle<float> b)
-    {
-        float u = b.getHeight() / 83.0f;           // 1 mm im Massstab (Geraet ca. 325 x 83 mm)
-
-        // Schatten + Gehaeuse
-        g.setColour (juce::Colours::black.withAlpha (0.5f));
-        g.fillRoundedRectangle (b.translated (0, 3 * u), 4 * u);
-        juce::ColourGradient body (juce::Colour (0xff26262a), b.getX(), b.getY(), juce::Colour (0xff0d0d0f), b.getX(), b.getBottom(), false);
-        g.setGradientFill (body);
-        g.fillRoundedRectangle (b, 4 * u);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.drawRoundedRectangle (b.reduced (0.5f), 4 * u, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        g.fillRect (b.reduced (4 * u, 0).withHeight (1.0f).translated (0, 1.5f));
-
-        computeLeds();
-        if (view != View::button) copyToHardware();
-        drawVectorParts (g, b, u);
-    }
-
-    // ------------------------------------------------------------------ Foto des echten Geraets
-    static const juce::Image& photo()
-    {
-        static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::nano_photo_png, BinaryData::nano_photo_pngSize);
-        return img;
-    }
-
-    // Lage jeder LED-Taste im Foto (Anteile von Breite/Hoehe, vermessen am Originalfoto 2600 x 664)
-    static juce::Rectangle<float> photoButton (int i)
-    {
-        constexpr float W = 2600.0f, H = 664.0f;
-        if (i < 24)
-        {
-            const float rowY[] = { 257.0f, 379.0f, 502.0f };
-            return { (770.0f + (float) (i % 8) * 221.7f) / W, rowY[i / 8] / H, 74.0f / W, 71.0f / H };
-        }
-        if (i == 24) return { 83.0f / W, 397.0f / H, 97.0f / W, 40.0f / H };          // CYCLE
-        if (i >= 30)                                                                    // ohne LED
-        {
-            const float bx[] = { 86.0f, 211.0f, 336.0f, 461.0f, 586.0f };              // TRACK< TRACK> SET MARKER< MARKER>
-            const float by[] = { 294.0f, 294.0f, 392.0f, 392.0f, 392.0f };
-            return { bx[i - 30] / W, by[i - 30] / H, 98.0f / W, 40.0f / H };
-        }
-        const float tx[] = { 83.0f, 208.0f, 333.0f, 458.0f, 583.0f };                  // REW FF STOP PLAY REC
-        return { tx[i - 25] / W, 491.0f / H, 95.0f / W, 87.0f / H };
-    }
-
-    void drawPhoto (juce::Graphics& g, juce::Rectangle<float> b, const juce::Image& img)
+    void drawDevice (juce::Graphics& g, juce::Rectangle<float> b)
     {
         computeLeds();
         if (view != View::button) copyToHardware();
 
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
-        g.fillRoundedRectangle (b.translated (0, b.getHeight() * 0.02f).expanded (2.0f), b.getHeight() * 0.06f);
-        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (img, b, juce::RectanglePlacement::stretchToFit);
+        // Bildpunkt genau auf Bildpunkt: scharf und schnell. Waehrend das Fenster gezogen wird, kurz strecken statt staendig neu zeichnen
+        const float px = g.getInternalContext().getPhysicalPixelScaleFactor(); auto* top = getTopLevelComponent();
+        const auto origin = getLocalPoint (top, juce::Point<float>()); auto snap = [px] (float v, float o) { return std::round ((v - o) * px) / px + o; };
+        b = { snap (b.getX(), origin.x), snap (b.getY(), origin.y), b.getWidth(), b.getHeight() };
+        const int w = juce::jlimit (1, 6000, juce::roundToInt (b.getWidth() * px)), h = juce::jlimit (1, 2000, juce::roundToInt (b.getHeight() * px));
+        if (! art.fits (w, h) && (art.body.isNull() || juce::Time::getMillisecondCounterHiRes() - art.made > 250.0 || ! isShowing())) art.make (w, h);
+        const auto place = art.fits (w, h) ? juce::AffineTransform::scale (1.0f / px).translated (b.getX(), b.getY())
+                                           : juce::AffineTransform::scale (b.getWidth() / (float) art.body.getWidth(), b.getHeight() / (float) art.body.getHeight()).translated (b.getX(), b.getY());
+        g.setOpacity (1.0f); g.drawImageTransformed (art.body, place);
+        for (int i = 0; i < NanoArt::lit; ++i)
+            if (ledLevel[i] > 0.01f) { const auto p = art.at[(size_t) i]; g.setOpacity (juce::jmin (1.0f, ledLevel[i])); g.drawImageTransformed (art.on[(size_t) i], juce::AffineTransform::translation ((float) p.x, (float) p.y).followedBy (place)); }
 
         hitAreas.clear();
-        for (int i = 0; i < 35; ++i)
+        for (int i = 0; i < NanoArt::keys; ++i)
         {
-            auto n = photoButton (i);
-            auto r = juce::Rectangle<float> (b.getX() + n.getX() * b.getWidth(), b.getY() + n.getY() * b.getHeight(),
-                                             n.getWidth() * b.getWidth(), n.getHeight() * b.getHeight());
+            const auto r = NanoArt::key (i).transformedBy (juce::AffineTransform::scale (b.getWidth() / NanoArt::W, b.getHeight() / NanoArt::H).translated (b.getX(), b.getY()));
             hitAreas[i] = r.expanded (r.getHeight() * 0.15f);
-            drawPhotoLed (g, r, i < 30 ? ledLevel[i] : 0.0f, i);
+            drawMarks (g, r, NanoArt::corner (i) * b.getWidth() / NanoArt::W, i);
         }
     }
 
-    void drawPhotoLed (juce::Graphics& g, juce::Rectangle<float> r, float led, int index)
+    // Druck-Animation und Auswahlrahmen
+    void drawMarks (juce::Graphics& g, juce::Rectangle<float> r, float corner, int index)
     {
-        float corner = r.getHeight() * 0.2f;
+        const float press = (float) juce::jlimit (0.0, 1.0, 1.0 - (clockSeconds - pressTime[index]) / 0.18);
+        if (press > 0.0f) { g.setColour (juce::Colours::black.withAlpha (0.35f * press)); g.fillRoundedRectangle (r, corner); }
 
-        // Druck-Animation: Taste wird kurz dunkler und minimal kleiner
-        float press = (float) juce::jlimit (0.0, 1.0, 1.0 - (clockSeconds - pressTime[index]) / 0.18);
-        if (press > 0.0f)
-        {
-            g.setColour (juce::Colours::black.withAlpha (0.35f * press));
-            g.fillRoundedRectangle (r, corner);
-            r = r.reduced (r.getWidth() * 0.04f * press);
-        }
-
-        if (led > 0.01f)
-        {
-            auto red = juce::Colour (0xffff2020);
-            // weiches Leuchten um die Taste
-            for (int k = 3; k >= 1; --k)
-            {
-                g.setColour (red.withAlpha (0.07f * led * (float) (4 - k)));
-                g.fillRoundedRectangle (r.expanded (r.getHeight() * 0.12f * (float) k), corner * (1.0f + 0.5f * (float) k));
-            }
-            // die Taste selbst leuchtet rot durch (wie die echte Hintergrundbeleuchtung)
-            g.setColour (red.withAlpha (0.55f * led));
-            g.fillRoundedRectangle (r.reduced (r.getHeight() * 0.06f), corner);
-            g.setColour (juce::Colour (0xffff8a8a).withAlpha (0.35f * led));
-            g.fillRoundedRectangle (r.reduced (r.getWidth() * 0.22f, r.getHeight() * 0.22f), corner);
-        }
-
+        const float gap = NanoArt::key (0).getHeight() * 0.12f * r.getWidth() / NanoArt::key (index).getWidth();
         if (view == View::studio)
         {
             if (index < 30 && studioMarked && studioMarked (index))
             {
                 g.setColour (juce::Colour (0xffb36bff).withAlpha (0.9f));
-                g.drawRoundedRectangle (r.expanded (r.getHeight() * 0.16f), corner * 1.6f, 1.6f);
+                g.drawRoundedRectangle (r.expanded (gap), corner + gap, 1.6f);
             }
             return;
         }
         if (index == selectedIndex || index == focusIndex)
         {
-            float a = 0.5f + 0.5f * std::sin ((float) clockSeconds * 6.0f);
+            const float a = 0.5f + 0.5f * std::sin ((float) clockSeconds * 6.0f);
             g.setColour (juce::Colours::white.withAlpha (0.35f + 0.5f * a));
-            g.drawRoundedRectangle (r.expanded (r.getHeight() * 0.18f), corner * 1.6f, 1.6f);
-        }
-    }
-
-    void drawVectorParts (juce::Graphics& g, juce::Rectangle<float> b, float u)
-    {
-        // ---- linker Teil: Transport
-        auto left = juce::Rectangle<float> (b.getX() + 6 * u, b.getY() + 8 * u, 70 * u, b.getHeight() - 14 * u);
-        auto smallBtn = [&] (float x, float y, float bw, float bh, const juce::String& label, int idx)
-        {
-            auto r = juce::Rectangle<float> (left.getX() + x * u, left.getY() + y * u, bw * u, bh * u);
-            drawButton (g, r, label, idx >= 0 && idx < 30 ? ledLevel[idx] : 0.0f, idx >= 0 && idx == focusIndex, u, idx);
-        };
-        textLabel (g, { left.getX(), left.getY() - 1 * u, 30 * u, 4 * u }, "TRACK", u);
-        smallBtn (0, 4, 9, 5, "<", 30);
-        smallBtn (11, 4, 9, 5, ">", 31);
-        smallBtn (0, 15, 12, 6, "CYCLE", 24);
-        textLabel (g, { left.getX() + 24 * u, left.getY() + 11 * u, 40 * u, 4 * u }, "MARKER", u);
-        smallBtn (24, 15, 10, 5, "SET", 32);
-        smallBtn (36, 15, 9, 5, "<", 33);
-        smallBtn (47, 15, 9, 5, ">", 34);
-        const char* tlabels[] = { "<<", ">>", "STOP", "PLAY", "REC" };
-        for (int i = 0; i < 5; ++i)
-            smallBtn (i * 13.0f, 32, 11, 9, tlabels[i], 25 + i);
-
-        // ---- 8 Kanaele
-        float x0 = b.getX() + 84 * u, stripW = (b.getRight() - 6 * u - x0) / 8.0f;
-        for (int ch = 0; ch < 8; ++ch)
-        {
-            float sx = x0 + ch * stripW;
-            // Drehregler
-            auto knob = juce::Rectangle<float> (sx + stripW * 0.5f - 4.5f * u, b.getY() + 4 * u, 9 * u, 9 * u);
-            drawKnob (g, knob, 0.25f + 0.07f * ch);
-            // S M R
-            const char* letters[] = { "S", "M", "R" };
-            for (int row = 0; row < 3; ++row)
-            {
-                auto r = juce::Rectangle<float> (sx + 2 * u, b.getY() + (19 + row * 16) * u, 9 * u, 9 * u);
-                int idx = row * 8 + ch;
-                drawButton (g, r, letters[row], ledLevel[idx], idx == focusIndex, u, idx);
-            }
-            // Fader
-            auto slot = juce::Rectangle<float> (sx + stripW * 0.62f - 1 * u, b.getY() + 18 * u, 2 * u, 56 * u);
-            g.setColour (juce::Colour (0xff050506));
-            g.fillRoundedRectangle (slot, 1 * u);
-            float pos = 0.35f + 0.4f * std::abs (std::sin (ch * 0.9f + 0.3f));
-            auto cap = juce::Rectangle<float> (slot.getCentreX() - 3.5f * u, slot.getBottom() - pos * slot.getHeight() - 5 * u, 7 * u, 10 * u);
-            juce::ColourGradient cg (juce::Colour (0xffd8dce3), cap.getX(), cap.getY(), juce::Colour (0xff6a6e76), cap.getX(), cap.getBottom(), false);
-            g.setGradientFill (cg);
-            g.fillRoundedRectangle (cap, 1.2f * u);
-            g.setColour (juce::Colours::black.withAlpha (0.6f));
-            g.fillRect (cap.withSizeKeepingCentre (cap.getWidth() * 0.8f, 0.6f * u));
-        }
-    }
-
-    void textLabel (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& t, float u)
-    {
-        g.setColour (juce::Colour (0xffb8bcc4).withAlpha (0.75f));
-        g.setFont (juce::FontOptions (juce::jmax (7.0f, 2.8f * u), juce::Font::bold));
-        g.drawText (t, r, juce::Justification::centredLeft, false);
-    }
-
-    void drawKnob (juce::Graphics& g, juce::Rectangle<float> r, float value)
-    {
-        g.setColour (juce::Colours::black.withAlpha (0.6f));
-        g.fillEllipse (r.translated (0, r.getHeight() * 0.08f));
-        juce::ColourGradient cg (juce::Colour (0xff3a3c42), r.getCentreX(), r.getY(), juce::Colour (0xff101012), r.getCentreX(), r.getBottom(), false);
-        g.setGradientFill (cg);
-        g.fillEllipse (r);
-        g.setColour (juce::Colours::white.withAlpha (0.12f));
-        g.drawEllipse (r.reduced (0.5f), 1.0f);
-        float ang = juce::MathConstants<float>::pi * (-0.75f + 1.5f * value);
-        auto c = r.getCentre();
-        g.setColour (juce::Colour (0xffe8e8ea));
-        g.drawLine (c.x + std::sin (ang) * r.getWidth() * 0.15f, c.y - std::cos (ang) * r.getWidth() * 0.15f,
-                    c.x + std::sin (ang) * r.getWidth() * 0.42f, c.y - std::cos (ang) * r.getWidth() * 0.42f, juce::jmax (1.0f, r.getWidth() * 0.08f));
-    }
-
-    void drawButton (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& label, float led, bool focused, float u, int index = -1)
-    {
-        if (index >= 0) hitAreas[index] = r.expanded (2.0f * u);
-        focused = focused || index == selectedIndex;
-        g.setColour (juce::Colours::black.withAlpha (0.7f));
-        g.fillRoundedRectangle (r.translated (0, 0.6f * u), 1.2f * u);
-        juce::ColourGradient cg (juce::Colour (0xff2e2f34), r.getX(), r.getY(), juce::Colour (0xff17181b), r.getX(), r.getBottom(), false);
-        g.setGradientFill (cg);
-        g.fillRoundedRectangle (r, 1.2f * u);
-
-        if (led > 0.01f)
-        {
-            auto red = juce::Colour (0xffff2a2a);
-            g.setColour (red.withAlpha (0.25f * led));
-            g.fillRoundedRectangle (r.expanded (2.2f * u), 2.4f * u);          // Leuchten nach aussen
-            g.setColour (red.withAlpha (0.85f * led));
-            g.fillRoundedRectangle (r.reduced (0.4f * u), 1.0f * u);
-            g.setColour (juce::Colour (0xffffb0b0).withAlpha (0.6f * led));
-            g.fillRoundedRectangle (r.reduced (r.getWidth() * 0.3f, r.getHeight() * 0.3f), 1.0f * u);
-        }
-        else
-        {
-            g.setColour (juce::Colour (0xff3a0c0e));
-            g.drawRoundedRectangle (r.reduced (0.6f * u), 1.0f * u, 0.8f * u);
-        }
-
-        g.setColour (led > 0.5f ? juce::Colours::white : juce::Colour (0xffd8a0a0).withAlpha (0.8f));
-        g.setFont (juce::FontOptions (juce::jmax (6.5f, juce::jmin (r.getHeight() * 0.55f, 3.6f * u)), juce::Font::bold));
-        g.drawText (label, r, juce::Justification::centred, false);
-
-        if (focused)
-        {
-            float a = 0.5f + 0.5f * std::sin ((float) clockSeconds * 8.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.35f + 0.55f * a));
-            g.drawRoundedRectangle (r.expanded (2.8f * u), 2.6f * u, 1.6f);
+            g.drawRoundedRectangle (r.expanded (gap), corner + gap, 1.6f);
         }
     }
 
@@ -598,6 +419,7 @@ public:
     void copyToHardware() { std::copy (std::begin (ledLevel), std::end (ledLevel), std::begin (hwLevel)); }
 
     Nano::Settings& settings;
+    NanoArt::Picture art;
     View view = View::chase;
     int focusIndex = -1, selectedIndex = 0, painting = -1;
     std::map<int, juce::Rectangle<float>> hitAreas;

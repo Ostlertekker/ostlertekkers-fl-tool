@@ -17,6 +17,7 @@
 #include "../../Source/Lang.h"
 #include "../../Source/License.h"
 #include "../../Source/Background.h"
+#include "../../Source/Haptics.h"
 #include "../../Source/Supporters.h"
 #include "../../Source/FLTheme.h"
 #include "../../Source/ThemeGenerator.h"
@@ -3477,6 +3478,80 @@ struct Fixes2090Tests : juce::UnitTest
             expect (worst < 0.01f && std::abs (rough.angle - even.angle) < 0.03f, "Maus meldet sich nur in jedem zweiten Bild: Neigung zittert nicht");
             none.advance (50, 14, false); expect (none.angle == 0.0f, "ohne Maus (Preset geladen): keine Neigung");
 
+        }
+        beginTest ("Feinschliff: Knoepfe, Scroll-Rand, schwebende Meldung und Trackpad");
+        {
+            Motion::Touch k; for (int i = 0; i < 20; ++i) k.advance (1, 1, 16); expect (k.press > 0.99f && k.glow > 0.99f); const float in = k.press; k.advance (0, 0, 16);
+            expect (k.press < in && k.press > 0.5f, "geht weich zurueck"); for (int i = 0; i < 40; ++i) k.advance (0, 0, 16); expect (k.settled (0, 0)); k.advance (1, 1, 90000); expect (k.press <= 1.0f && k.glow <= 1.0f, "Haenger: kein Sprung darueber hinaus");
+            Motion::Touch full { 1, 1 }; expectWithinAbsoluteError (full.scale (60), 0.96f, 0.001f); expect (600.0f * (1.0f - full.scale (600)) < 5.1f, "breite Knoepfe schrumpfen nur wenige Pixel");
+            juce::TextButton b ("x"); b.setSize (100, 30); const auto s0 = Motion::touch (b, true, true); expect (s0.press == 0.0f && s0.glow == 1.0f, "nicht sichtbar: sofort fertig"); b.setEnabled (false); expect (Motion::touch (b, true, true).glow == 0.0f, "gesperrt: keine Reaktion");
+            expect (Motion::menuScale (0, 0.08f) > 0.91f && Motion::menuScale (1, 0.08f) == 1.0f);
+
+            juce::Viewport v; v.setScrollBarsShown (true, false); juce::Component inner; inner.setSize (300, 900); v.setViewedComponent (&inner, false); v.setSize (300, 300); Ui::ScrollEdges e (v);
+            expect (e.above() == 0.0f && e.below() == 1.0f, "ganz oben: nur unten verlaeuft es"); v.setViewPosition (0, 300); expect (e.above() == 1.0f && e.below() == 1.0f); v.setViewPosition (0, 600); expect (e.above() == 1.0f && e.below() == 0.0f, "ganz unten");
+            inner.setSize (300, 200); expect (e.above() == 0.0f && e.below() == 0.0f, "passt ganz hinein: kein Verlauf");
+
+            Ui::StatusLabel line; int heard = 0; line.onMessage = [&] (const juce::String&) { ++heard; }; line.setText ("a", juce::dontSendNotification); line.setText ("a", juce::dontSendNotification); expect (heard == 2, "zweimal gespeichert: zweimal gemeldet");
+            line.setQuietly ("b"); line.setText ({}, juce::dontSendNotification); expect (heard == 2, "Zustand und leerer Text melden sich nicht");
+            for (int w : { 320, 900 }) for (const char* t : { "Kurz", "Eine ziemlich lange Meldung, die in einem schmalen Fenster auf jeden Fall in die zweite Zeile umbrechen muss, damit alles lesbar bleibt." })
+                { Ui::Toast n; n.show (t, { 0, 0, w, 600 }); expect (n.isVisible() && n.isWanted() && juce::Rectangle<int> (w, 600).contains (n.getBounds()), "Kapsel bleibt im Fenster"); bool click = n.hitTest (5, 5); bool kids = false; n.getInterceptsMouseClicks (click, kids); expect (! click); n.hide(); expect (! n.isVisible()); }
+
+            using H = Haptics::Stops; expect (Haptics::reached (0.9, 1.0, H {}) && Haptics::reached (0.1, 0.0, H {}) && ! Haptics::reached (1.0, 1.0, H {}) && ! Haptics::reached (0.4, 0.6, H {}));
+            expect (Haptics::reached (-1, 1, H { -12, 12, 0, true }) && Haptics::reached (2, 0, H { -12, 12, 0, true }) && ! Haptics::reached (0, 1, H { -12, 12, 0, true }), "nur beim Erreichen, nicht beim Verlassen");
+            int taps = 0; Haptics::Watcher w ([&] { ++taps; }); juce::Slider s; s.setRange (-12, 12, 0); s.setDoubleClickReturnValue (true, 0.0); s.setValue (5); w.moved(); expect (taps == 0, "ohne Ziehen passiert nichts");
+            w.begin (&s); s.setValue (3); w.moved(); expect (taps == 0); s.setValue (-1); w.moved(); expect (taps == 1, "ueber den Standardwert"); s.setValue (1); w.moved(); expect (taps == 1, "rattert nicht"); w.begin (nullptr);
+        }
+        beginTest ("Liquid Glass: Auswahl, Hintergrund und die anderen Erscheinungsbilder");
+        {
+            expect (Theme::toneFor (false, false) == Theme::Tone::graphite && Theme::toneFor (true, false) == Theme::Tone::black && Theme::toneFor (true, true) == Theme::Tone::glass);
+           #if ! JUCE_WINDOWS
+            {
+                auto home = juce::File::createTempFile ("glashome"); home.createDirectory(); const auto oldHome = juce::SystemStats::getEnvironmentVariable ("HOME", {}); setenv ("HOME", home.getFullPathName().toRawUTF8(), 1);
+                { AppSettings a; expect (! a.glassTone, "nicht von selbst an"); a.glassTone = true; a.save(); AppSettings again; expect (again.glassTone && ! again.blackTone, "nach Neustart noch da"); again.glassTone = false; again.save(); }
+                setenv ("HOME", oldHome.toRawUTF8(), 1); home.deleteRecursively();
+            }
+           #endif
+            const auto img = Glass::render (301, 200); bool dark = true, opaque = true, smooth = true; float worst = 0;
+            for (int y = 0; y < 200; y += 3) for (int x = 1; x < 301; ++x)
+            {
+                const auto c = img.getPixelAt (x, y), l = img.getPixelAt (x - 1, y); opaque &= c.isOpaque(); worst = juce::jmax (worst, c.getPerceivedBrightness());
+                smooth &= std::abs (c.getRed() - l.getRed()) < 8 && std::abs (c.getGreen() - l.getGreen()) < 8 && std::abs (c.getBlue() - l.getBlue()) < 8;
+            }
+            dark = worst < 0.45f; expect (opaque, "deckend"); expect (smooth, "keine Kanten im Verlauf"); expect (dark, "dunkel genug fuer helle Schrift: " + juce::String (worst));
+            auto lum = [] (juce::Colour c) { auto f = [] (float v) { return v <= 0.03928f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f); }; return 0.2126f * f (c.getFloatRed()) + 0.7152f * f (c.getFloatGreen()) + 0.0722f * f (c.getFloatBlue()); };
+            Theme::setTone (Theme::Tone::glass); float contrast = 99;
+            for (int y = 0; y < 200; y += 5) for (int x = 0; x < 301; x += 5) contrast = juce::jmin (contrast, (lum (Theme::dim) + 0.05f) / (lum (img.getPixelAt (x, y).overlaidWith (juce::Colours::white.withAlpha (0.145f))) + 0.05f));
+            expect (contrast > 4.5f, "Nebentext auf Glas ueberall lesbar: " + juce::String (contrast, 2));
+
+            // jede Seite zeigt ihren Ausschnitt: Kind und Fenster muessen nahtlos zusammenpassen
+            struct Back : juce::Component { void paint (juce::Graphics& g) override { Glass::page (g, *this, juce::Colours::green); } };
+            Back top, child; top.setSize (400, 300); Glass::forget(); const auto alone = top.createComponentSnapshot (top.getLocalBounds()); top.addAndMakeVisible (child); child.setBounds (130, 70, 200, 150); const auto both = top.createComponentSnapshot (top.getLocalBounds());
+            int off = 0; for (int y = 0; y < 300; y += 2) for (int x = 0; x < 400; x += 2) { const auto p = alone.getPixelAt (x, y), q = both.getPixelAt (x, y); off = juce::jmax (off, std::abs (p.getRed() - q.getRed()), std::abs (p.getBlue() - q.getBlue())); }
+            expect (off <= 2, "keine Naht: " + juce::String (off)); expect (Glass::store().image.getWidth() == 400, "nur ein Bild je Fenstergroesse");
+
+            Theme::setTone (Theme::Tone::black); expect (! Glass::on() && Theme::bg == juce::Colours::black && Theme::card.isOpaque() && Glass::store().image.isNull(), "Schwarz wie vorher, Speicher wieder frei");
+            Theme::setTone (Theme::Tone::graphite); expect (Theme::bg == juce::Colour (0xff1c1c1e) && Theme::card.isOpaque() && Theme::solid (Theme::card) == Theme::card && Theme::dim == juce::Colour (0xff98989f) && Theme::lift (Theme::card, 0.05f) == Theme::card.brighter (0.05f), "Anthrazit wie vorher");
+            const auto plain = top.createComponentSnapshot (top.getLocalBounds()); expect (plain.getPixelAt (5, 5) == juce::Colours::green);
+        }
+        beginTest ("nanoKONTROL2-Zeichnung: Tasten, Lichter und Klicks sitzen richtig");
+        {
+            bool apart = true, inside = true; for (int i = 0; i < NanoArt::keys; ++i) { inside &= juce::Rectangle<float> (30, 30, NanoArt::W - 60, NanoArt::H - 60).contains (NanoArt::key (i)); for (int k = 0; k < i; ++k) apart &= ! NanoArt::key (i).expanded (8).intersects (NanoArt::key (k)); }
+            expect (inside && apart, "keine Taste liegt auf einer anderen");
+            NanoArt::Picture p; p.make (1300, 332); expect (p.fits (1300, 332) && ! p.fits (1301, 332));
+            for (int i = 0; i < NanoArt::lit; ++i)
+            {
+                auto r = NanoArt::key (i) * 0.5f; const juce::Point<int> q (juce::roundToInt (r.getX() + r.getWidth() * 0.2f), juce::roundToInt (r.getY() + r.getHeight() * 0.25f));
+                const auto off = p.body.getPixelAt (q.x, q.y), on = p.on[(size_t) i].getPixelAt (q.x - p.at[(size_t) i].x, q.y - p.at[(size_t) i].y);
+                expect (on.isOpaque() && on.getRed() > 180 && on.getRed() > 2 * on.getGreen() && off.getRed() < 110, "Taste " + juce::String (i) + " leuchtet rot und ist sonst dunkel");
+                const auto rim = p.on[(size_t) i].getPixelAt (0, 0); expect (rim.getAlpha() == 0, "Leuchten laeuft weich aus, keine Kante");
+            }
+            Nano::Settings n; NanoDevice d (n); d.setSize (900, 250); d.createComponentSnapshot (d.getLocalBounds());
+            int hit = -1; d.onSelect = [&] (int i) { hit = i; }; const float w = juce::jmin (900.0f, 230.0f * NanoArt::W / NanoArt::H), h = w * NanoArt::H / NanoArt::W;
+            for (int i : { 0, 7, 12, 23, 24, 29, 30, 34 })
+            {
+                const auto c = NanoArt::key (i).getCentre(); const juce::Point<float> at ((900.0f - w) * 0.5f + c.x * w / NanoArt::W, (230.0f - h) * 0.5f + c.y * h / NanoArt::H);
+                d.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &d, &d, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false)); expectEquals (hit, i);
+            }
         }
         beginTest ("Themes liegen im Benutzerordner von FL, auch wenn er verlegt ist");
         { FLMidiSetup::userDataOverrideForTests() = tmp.getChildFile ("Eigener"); expect (FLTheme::themeFolder() == tmp.getChildFile ("Eigener/FL Studio/Settings/Themes")); FLMidiSetup::userDataOverrideForTests() = juce::File(); }

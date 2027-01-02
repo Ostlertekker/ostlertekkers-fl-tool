@@ -44,7 +44,7 @@ public:
         sel->setName (name);
         sel->setCurrentColour (colour);
         sel->setSize (300, 380);
-        sel->setColour (juce::ColourSelector::backgroundColourId, Theme::panel);
+        sel->setColour (juce::ColourSelector::backgroundColourId, Theme::solid (Theme::panel));
         sel->addChangeListener (this);
         juce::CallOutBox::launchAsynchronously (std::move (sel), getScreenBounds(), nullptr);
     }
@@ -296,10 +296,14 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (isMouseOver() ? Theme::control.brighter (0.08f) : Theme::control);
-        g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (Theme::line.brighter (0.1f));
-        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        if (Glass::on()) Glass::sheet (g, r, 6.0f, isMouseOver() ? 1.6f : 1.1f);
+        else
+        {
+            g.setColour (isMouseOver() ? Theme::control.brighter (0.08f) : Theme::control);
+            g.fillRoundedRectangle (r, 6.0f);
+            g.setColour (Theme::line.brighter (0.1f));
+            g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        }
         auto sw = r.reduced (5.0f).removeFromLeft (r.getHeight() - 10.0f);
         g.setColour (get());
         g.fillRoundedRectangle (sw, 4.0f);
@@ -318,7 +322,7 @@ public:
                                                            | juce::ColourSelector::showColourspace);
         sel->setCurrentColour (get());
         sel->setSize (300, 380);
-        sel->setColour (juce::ColourSelector::backgroundColourId, Theme::panel);
+        sel->setColour (juce::ColourSelector::backgroundColourId, Theme::solid (Theme::panel));
         sel->addChangeListener (this);
         juce::CallOutBox::launchAsynchronously (std::move (sel), getScreenBounds(), nullptr);
     }

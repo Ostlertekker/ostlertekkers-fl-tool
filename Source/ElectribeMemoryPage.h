@@ -14,7 +14,7 @@ namespace TribeUi
         juce::int64 now = 0, then = 0, total = 1; bool esx = true;
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat(); g.setColour (Theme::card); g.fillRoundedRectangle (r, 10.0f); r.reduce (14, 9); auto top = r.removeFromTop (20), bar = r.removeFromTop (10), low = r.withTrimmedTop (4);
+            auto r = getLocalBounds().toFloat(); Glass::panel (g, r, 10.0f, Theme::card); r.reduce (14, 9); auto top = r.removeFromTop (20), bar = r.removeFromTop (10), low = r.withTrimmedTop (4);
             g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.0f, juce::Font::bold)); g.drawText (mb (now) + de (" von ") + mb (total) + de (" MB belegt"), top, juce::Justification::centredLeft); const bool less = then < now;
             g.setColour (less ? Theme::ok : Theme::dim); g.drawText (less ? de ("danach ") + mb (then) + " MB  (" + u8 ("−") + juce::String (juce::roundToInt (100.0 * (double) (now - then) / (double) juce::jmax ((juce::int64) 1, now))) + " %)" : de ("hier ist nichts zu holen"), top, juce::Justification::centredRight);
             auto fill = [&] (juce::int64 v, juce::Colour c) { g.setColour (c); g.fillRoundedRectangle (bar.withWidth (juce::jmax (4.0f, bar.getWidth() * (float) juce::jlimit (0.0, 1.0, (double) v / (double) total))), 5.0f); };
@@ -30,7 +30,7 @@ namespace TribeUi
         BigChoice() { setMouseCursor (juce::MouseCursor::PointingHandCursor); setRepaintsOnMouseActivity (true); }
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat().reduced (0.75f); g.setColour (on ? Theme::red.withAlpha (0.16f) : Theme::card.brighter (isMouseOver() ? 0.06f : 0.0f)); g.fillRoundedRectangle (r, 10.0f); g.setColour (on ? Theme::red : juce::Colours::white.withAlpha (0.09f)); g.drawRoundedRectangle (r, 10.0f, on ? 1.6f : 1.0f);
+            auto r = getLocalBounds().toFloat().reduced (0.75f); g.setColour (on ? Theme::red.withAlpha (0.16f) : Theme::lift (Theme::card, isMouseOver() ? 0.06f : 0.0f)); g.fillRoundedRectangle (r, 10.0f); g.setColour (on ? Theme::red : juce::Colours::white.withAlpha (0.09f)); g.drawRoundedRectangle (r, 10.0f, on ? 1.6f : 1.0f);
             r.reduce (12, 7); auto t = r.removeFromTop (18); g.setColour (Theme::ok); g.setFont (juce::FontOptions (12.5f, juce::Font::bold)); g.drawText (gain, t, juce::Justification::centredRight); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (13.5f, juce::Font::bold)); g.drawText (title, t, juce::Justification::centredLeft, true); g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.5f)); g.drawFittedText (text, r.toNearestInt(), juce::Justification::topLeft, 2);
         }
         void mouseUp (const juce::MouseEvent& e) override { if (contains (e.getPosition()) && onClick) onClick(); }
@@ -45,7 +45,7 @@ namespace TribeUi
         void setRows (std::vector<Row> r) { rows = std::move (r); resized(); body.repaint(); }
         const std::vector<Row>& getRows() const { return rows; }
         juce::String emptyText;
-        void paint (juce::Graphics& g) override { g.setColour (Theme::card); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f); if (rows.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawFittedText (emptyText, getLocalBounds().reduced (20), juce::Justification::centred, 3); } }
+        void paint (juce::Graphics& g) override { Glass::panel (g, getLocalBounds().toFloat(), 10.0f, Theme::card); if (rows.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawFittedText (emptyText, getLocalBounds().reduced (20), juce::Justification::centred, 3); } }
         void resized() override { view.setBounds (getLocalBounds().reduced (4, 6)); body.setSize (view.getWidth() - 10, juce::jmax (1, (int) rows.size() * 26)); }
         void click (int row, bool tick) { if (! juce::isPositiveAndBelow (row, (int) rows.size())) return; auto& r = rows[(size_t) row]; if (tick && r.canTick) { if (onTick) onTick (r.id); } else { selected = r.id; body.repaint(); if (onSelect) onSelect (r.id); } }
     private:

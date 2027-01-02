@@ -171,6 +171,7 @@ namespace Platform
 
 namespace Platform
 {
+    void hapticTap() { [[NSHapticFeedbackManager defaultPerformer] performFeedbackPattern: NSHapticFeedbackPatternAlignment performanceTime: NSHapticFeedbackPerformanceTimeNow]; }
     bool reduceMotion() { return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]; }
 
     void onReopen (std::function<void()> callback)

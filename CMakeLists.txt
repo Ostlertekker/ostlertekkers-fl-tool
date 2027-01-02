@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 # Version: genau diese Zeile setzt release.sh (GitHub baut daraus das Release v<Version>)
 unset(APP_VERSION CACHE)
-set(APP_VERSION "2.0.95")
+set(APP_VERSION "2.0.96")
 project(OstlerTekkersFLTool VERSION ${APP_VERSION})
 
 # JUCE: liegt im Ordner JUCE daneben, sonst wird es automatisch geladen
@@ -51,7 +51,6 @@ juce_add_binary_data(FLToolData SOURCES
     Resources/logo_bwk_4k.png
     Resources/trayicon.png
     Resources/fltool.png
-    Resources/nano_photo.png
     Resources/fonts/Inter-Regular.ttf
     Resources/fonts/Inter-SemiBold.ttf
     Resources/fonts/Inter-Bold.ttf

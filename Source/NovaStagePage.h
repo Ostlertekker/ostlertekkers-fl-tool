@@ -148,7 +148,7 @@ namespace NovaStage
             siteBtn.setButtonText (de ("Zu AKSSIR"));
             siteBtn.onClick = [] { juce::URL (akssirLink).launchInDefaultBrowser(); };
             cr.add ("NovaStage", de ("Idee, Skripte und Programm von AKSSIR. Mit Erlaubnis im FL Tool."), &siteBtn, 150);
-            form.addFooter (&status, 40);
+            form.addFooter (&status, 40); floatMessages (status);
             Ui::caption (status, 12.0f);
             ports.onChange = [this] { settings.midiPorts = ports.toString(); settings.save(); refresh(); };
             ports.onTick = [this] { if (isShowing()) portList.repaint(); };
@@ -322,7 +322,7 @@ namespace NovaStage
         juce::TextButton addBtn, midiToolsBtn, siteBtn;
         Ui::Row *addRow = nullptr, *toolsRow = nullptr;
         PortList portList;
-        juce::Label status;
+        Ui::StatusLabel status;
     };
 
     // Bezahlter Bereich mit eigener Lizenz (NS-...): gilt fuer NovaStage und APC Mini MK2, nicht fuer den Kick Builder

@@ -204,7 +204,7 @@ namespace TribeUi
         std::function<void (int)> onSelect, onMenu;
         void setRows (std::vector<Row> r, int selectId) { rows = std::move (r); quiet = true; box.updateContent(); int at = -1; for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i].id == selectId) at = i; if (at >= 0) box.selectRow (at); else box.deselectAllRows(); quiet = false; box.repaint(); }
         const std::vector<Row>& getRows() const { return rows; }
-        void paint (juce::Graphics& g) override { g.setColour (Theme::card); g.fillRoundedRectangle (getLocalBounds().toFloat(), 9.0f); }
+        void paint (juce::Graphics& g) override { Glass::panel (g, getLocalBounds().toFloat(), 9.0f, Theme::card); }
         void resized() override { box.setBounds (getLocalBounds().reduced (4, 5)); }
         void mark (int id) { quiet = true; for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i].id == id && ! box.isRowSelected (i)) box.selectRow (i); quiet = false; }
         void choose (int id) { for (int i = 0; i < (int) rows.size(); ++i) if (rows[(size_t) i].id == id) box.selectRow (i); }
@@ -273,7 +273,7 @@ namespace TribeUi
         float playhead = -1;
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat(); g.setColour (Theme::card); g.fillRoundedRectangle (r, 9.0f); if (peaks.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawText (emptyText, r, juce::Justification::centred); return; }
+            auto r = getLocalBounds().toFloat(); Glass::panel (g, r, 9.0f, Theme::card); if (peaks.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (13.0f)); g.drawText (emptyText, r, juce::Justification::centred); return; }
             r.reduce (10, 8); const float h = r.getHeight() / (float) channels; g.setColour (Theme::red);
             for (int c = 0; c < channels; ++c) for (int i = 0; i < 400; ++i) { auto& p = peaks[(size_t) (c * 400 + i)]; const float y = r.getY() + h * ((float) c + 0.5f); g.fillRect (r.getX() + r.getWidth() * (float) i / 400.0f, y - p.getEnd() * h * 0.48f, r.getWidth() / 400.0f + 0.3f, juce::jmax (1.0f, (p.getEnd() - p.getStart()) * h * 0.48f)); }
             g.setColour (juce::Colours::white.withAlpha (0.55f)); for (float m : marks) g.fillRect (r.getX() + r.getWidth() * m, r.getY(), 1.0f, r.getHeight());
@@ -341,9 +341,10 @@ namespace TribeUi
             // Songs und Pruefung
             addChildComponent (songView); songView.setViewedComponent (&songSteps, false); songView.setScrollBarsShown (true, false); addChildComponent (songFields); songSteps.cellW = 84;
             for (auto* f : { &songFields, &songSteps }) { f->beforeEdit = [this] { doc->remember (Tribe::Document::aSong, sng); }; f->afterEdit = [this] { state(); if (songLen != doc->song (sng)[11]) refreshSong(); }; }
-            addChildComponent (report); report.setMultiLine (true); report.setReadOnly (true); report.setColour (juce::TextEditor::backgroundColourId, Theme::card); report.setFont (juce::FontOptions (13.5f));
+            addChildComponent (report); report.setMultiLine (true); report.setReadOnly (true); lookAndFeelChanged(); report.setFont (juce::FontOptions (13.5f));
             refreshMap();
         }
+        void lookAndFeelChanged() override { report.setColour (juce::TextEditor::backgroundColourId, Theme::card); }      // Erscheinungsbild gewechselt
         // Beim Beenden nichts verlieren: offene Aenderungen speichern (der Stand davor bleibt als Version erhalten)
         ~Manager() override { player.onStop = nullptr; player.stop(); if (doc && doc->isChanged()) Store::save (project, *doc); }
 
@@ -522,7 +523,7 @@ namespace TribeUi
                 if (projects.empty()) { g.setColour (Theme::dim); g.setFont (juce::FontOptions (14.0f)); g.drawFittedText (de ("Noch keine Projekte. Öffne eine .ESX-Datei deiner ESX-1 oder Patterns und Samples vom electribe sampler –\noder zieh sie einfach hier hinein."), getLocalBounds().removeFromTop (220).reduced (30), juce::Justification::centred, 4); return; }
                 for (int i = 0; i < (int) projects.size(); ++i)
                 {
-                    auto r = tile (i).toFloat(); auto& t = projects[(size_t) i]; juce::Path clip; clip.addRoundedRectangle (r, 11.0f); { juce::Graphics::ScopedSaveState s (g); g.reduceClipRegion (clip); g.setColour (Theme::card); g.fillRect (r); auto im = r.withHeight (92); if (t.photo.isValid()) { juce::Graphics::ScopedSaveState s2 (g); g.reduceClipRegion (im.toNearestInt()); g.drawImage (t.photo, im, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination); } g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.05f), 0, im.getY(), Theme::card, 0, im.getBottom(), false)); g.fillRect (im); }
+                    auto r = tile (i).toFloat(); auto& t = projects[(size_t) i]; juce::Path clip; clip.addRoundedRectangle (r, 11.0f); { juce::Graphics::ScopedSaveState s (g); g.reduceClipRegion (clip); g.setColour (Theme::card); g.fillRect (r); auto im = r.withHeight (92); if (t.photo.isValid()) { juce::Graphics::ScopedSaveState s2 (g); g.reduceClipRegion (im.toNearestInt()); g.drawImage (t.photo, im, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination); } g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.05f), 0, im.getY(), Theme::solid (Theme::card), 0, im.getBottom(), false)); g.fillRect (im); }
                     g.setColour (juce::Colours::white.withAlpha (i == hover ? 0.35f : 0.09f)); g.drawRoundedRectangle (r.reduced (0.5f), 11.0f, 1.0f);
                     auto in = r.reduced (12, 0).withTrimmedTop (88); g.setColour (Theme::chrome); g.setFont (juce::FontOptions (14.5f, juce::Font::bold)); g.drawText (t.project.name, in.removeFromTop (22), juce::Justification::centredLeft, true); g.setColour (Theme::dim); g.setFont (juce::FontOptions (11.5f));
                     const auto dev = t.project.device.startsWith ("esx") ? juce::String ("ESX-1") : t.project.device == "electribe2" ? juce::String ("electribe 2") : juce::String ("electribe sampler");
@@ -548,7 +549,7 @@ namespace TribeUi
         void askText (const juce::String& t, const juce::String& start, std::function<void (juce::String)> done)
         {
             auto* w = new juce::AlertWindow (t, {}, juce::MessageBoxIconType::NoIcon, this); w->addTextEditor ("t", start); w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton (de ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-            w->enterModalState (true, juce::ModalCallbackFunction::create ([w, done, safe = SafePointer<Manager> (this)] (int r) { if (safe && r == 1) done (w->getTextEditorContents ("t")); }), true);
+            Motion::MenuGrow::pop (*w); w->enterModalState (true, juce::ModalCallbackFunction::create ([w, done, safe = SafePointer<Manager> (this)] (int r) { if (safe && r == 1) done (w->getTextEditorContents ("t")); }), true);
         }
         juce::String slotLabel (int i) const { return doc->soundName (i).upToFirstOccurrenceOf (" ", false, false); }
         void tileMenu (Korg::Project p)

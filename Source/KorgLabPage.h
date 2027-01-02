@@ -101,7 +101,8 @@ namespace KorgUi
     class SimpleList : public juce::Component, private juce::ListBoxModel
     {
     public:
-        SimpleList() { box.setModel (this); box.setRowHeight (30); box.setColour (juce::ListBox::backgroundColourId, Theme::panel); addAndMakeVisible (box); }
+        SimpleList() { box.setModel (this); box.setRowHeight (30); lookAndFeelChanged(); addAndMakeVisible (box); }
+        void lookAndFeelChanged() override { box.setColour (juce::ListBox::backgroundColourId, Theme::panel); }      // Erscheinungsbild gewechselt
         void setRows (juce::StringArray main, juce::StringArray sub = {}) { a = std::move (main); b = std::move (sub); box.updateContent(); box.repaint(); }
         int selected() const { return box.getSelectedRow(); }
         void select (int r) { box.selectRow (r); }

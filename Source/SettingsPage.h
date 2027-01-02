@@ -83,9 +83,9 @@ public:
 
         // ---------- Erscheinungsbild
         auto& ap = section (appearance, "FL Tool");
-        toneBox.addItem (de ("Anthrazit"), 1); toneBox.addItem (de ("Tiefes Schwarz"), 2); toneBox.setSelectedId (settings.blackTone ? 2 : 1, juce::dontSendNotification);
+        toneBox.addItem (de ("Anthrazit"), 1); toneBox.addItem (de ("Tiefes Schwarz"), 2); toneBox.addItem ("Liquid Glass", 3); toneBox.setSelectedId (settings.glassTone ? 3 : settings.blackTone ? 2 : 1, juce::dontSendNotification);
         ap.add (de ("Hintergrund"), {}, &toneBox, 240);
-        toneBox.onChange = [this] { settings.blackTone = toneBox.getSelectedId() == 2; settings.save(); if (onTone) onTone(); };
+        toneBox.onChange = [this] { settings.blackTone = toneBox.getSelectedId() == 2; settings.glassTone = toneBox.getSelectedId() == 3; settings.save(); if (onTone) onTone(); };
         ap.add (de ("Schmale Seitenleiste"), de ("Nur Symbole, mehr Platz für den Inhalt."), &compact, 44);
         compact.onClick = [this] { if (onCompact) onCompact (compact.getToggleState()); };
 
@@ -209,7 +209,7 @@ private:
         const bool en = settings.wantsEnglish();
         auto* w = new juce::AlertWindow (en ? "Language" : "Sprache", en ? juce::String ("Applies after restarting the FL Tool.") : juce::String::fromUTF8 ("Wird nach einem Neustart des FL Tools übernommen."), juce::MessageBoxIconType::NoIcon, this);
         w->addButton (en ? "Restart now" : juce::String::fromUTF8 ("Jetzt neu starten"), 1); w->addButton (en ? juce::String ("Later") : juce::String::fromUTF8 ("Später"), 0);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([] (int r) { if (r == 1) AppActions::restartApp(); }), true);
+        Motion::MenuGrow::pop (*w); w->enterModalState (true, juce::ModalCallbackFunction::create ([] (int r) { if (r == 1) AppActions::restartApp(); }), true);
     }
     void chooseCharmImage()
     {

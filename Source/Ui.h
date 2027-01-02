@@ -224,6 +224,103 @@ namespace Ui
         int footerHeight = 0;
     };
 
+    // Statuszeile am Ende einer Seite. Ist sie gerade weggescrollt, zeigt die Seite die Meldung als schwebende Kapsel
+    class StatusLabel : public juce::Label
+    {
+    public:
+        std::function<void (const juce::String&)> onMessage;
+        void setText (const juce::String& t, juce::NotificationType n) { juce::Label::setText (t, n); if (onMessage && t.isNotEmpty()) onMessage (t); }
+        void setQuietly (const juce::String& t) { juce::Label::setText (t, juce::dontSendNotification); }      // laufender Zustand, keine Meldung
+    };
+
+    // Schwebende Kapsel unten in der Mitte: kommt von unten, bleibt kurz, geht wieder. Klicks gehen hindurch
+    class Toast : public juce::Component, private juce::Timer
+    {
+    public:
+        Toast() { setInterceptsMouseClicks (false, false); setVisible (false); }
+        void show (const juce::String& message, juce::Rectangle<int> parent)
+        {
+            text = Lang::tr (message); const juce::Font font (juce::FontOptions (13.5f));
+            const float most = (float) juce::jmin (560, parent.getWidth() - 60) - 40.0f, needs = juce::GlyphArrangement::getStringWidth (font, text) + 4.0f;
+            const int w = (int) std::ceil (juce::jmin (most, needs)) + 40 + 2 * margin, h = (needs > most ? 52 : 36) + 2 * margin;
+            setBounds (parent.getCentreX() - w / 2, parent.getBottom() - h - 14 + margin, w, h);
+            wanted = true; setVisible (true); toFront (false); repaint();
+            startTimer (juce::jlimit (2600, 6000, 1400 + 45 * text.length()));        // laengere Texte bleiben laenger stehen
+            run();
+        }
+        void hide() { stopTimer(); wanted = false; at = speed = 0; setVisible (false); }
+        bool isWanted() const { return wanted; }
+        juce::String getText() const { return text; }
+        void paint (juce::Graphics& g) override
+        {
+            const float a = juce::jlimit (0.0f, 1.0f, at);
+            auto r = getLocalBounds().toFloat().reduced ((float) margin).translated (0.0f, (1.0f - a) * (float) margin);
+            const float round = juce::jmin (18.0f, r.getHeight() * 0.5f);
+            for (int i = 4; i > 0; --i) { g.setColour (juce::Colours::black.withAlpha (0.05f * a)); g.fillRoundedRectangle (r.expanded ((float) i * 1.5f).translated (0.0f, 2.0f), round + (float) i * 1.5f); }
+            g.setColour (Theme::raised.brighter (0.08f).withMultipliedAlpha (Glass::on() ? 0.90f * a : a)); g.fillRoundedRectangle (r, round);
+            if (Glass::on()) Glass::rim (g, r, round, 1.3f * a);
+            else { g.setColour (juce::Colours::white.withAlpha (0.14f * a)); g.drawRoundedRectangle (r.reduced (0.5f), round - 0.5f, 1.0f); }
+            g.setColour (Theme::chrome.withMultipliedAlpha (a)); g.setFont (juce::FontOptions (13.5f));
+            g.drawFittedText (text, r.toNearestInt().reduced (18, 4), juce::Justification::centred, 2, 1.0f);
+        }
+    private:
+        static constexpr int margin = 10;
+        void timerCallback() override { stopTimer(); wanted = false; run(); }
+        void run()
+        {
+            if (Motion::still (*this)) { at = wanted ? 1.0f : 0.0f; speed = 0; moving = false; setVisible (wanted); repaint(); return; }
+            if (moving) return;
+            moving = true;
+            Motion::Runner::start (*this, [this] (double ms)
+            {
+                if (! moving) return false;
+                const float want = wanted ? 1.0f : 0.0f;
+                Motion::Glide::spring (at, speed, want, 20.0f, (float) ms * 0.001f); repaint();
+                if (std::abs (want - at) > 0.004f || std::abs (speed) > 0.05f) return true;
+                at = want; speed = 0; moving = false; if (! wanted) setVisible (false);
+                return false;
+            });
+        }
+        juce::String text; float at = 0, speed = 0; bool wanted = false, moving = false;
+    };
+
+    // Inhalt laeuft beim Scrollen weich unter den oberen und unteren Rand, statt hart abgeschnitten zu werden
+    class ScrollEdges : public juce::Component
+    {
+    public:
+        explicit ScrollEdges (juce::Viewport& v) : view (v) { setInterceptsMouseClicks (false, false); }
+        static constexpr int depth = 22;
+        // wie stark ein Rand verlaeuft: 0 = dort ist Schluss, 1 = dahinter geht es weiter
+        static float strength (int hidden) { return juce::jlimit (0.0f, 1.0f, (float) hidden / 26.0f); }
+        float above() const { return strength (view.getViewPositionY()); }
+        float below() const { auto* c = view.getViewedComponent(); return c == nullptr ? 0.0f : strength (c->getHeight() - view.getViewPositionY() - view.getViewHeight()); }
+        void paint (juce::Graphics& g) override
+        {
+            if (! view.isVisible()) return;
+            edge (g, getLocalBounds().removeFromTop (depth), true, above());
+            edge (g, getLocalBounds().removeFromBottom (depth), false, below());
+        }
+    private:
+        void edge (juce::Graphics& g, juce::Rectangle<int> r, bool top, float a)
+        {
+            if (a <= 0.0f) return;
+            if (Glass::on())                                               // kein einfarbiger Grund: den Verlauf streifenweise darueberlegen
+            {
+                for (int y = 0; y < r.getHeight(); y += 2)
+                {
+                    const float t = 1.0f - ((float) y + 1.0f) / (float) r.getHeight(); juce::Graphics::ScopedSaveState keep (g);
+                    if (g.reduceClipRegion (r.getX(), top ? r.getY() + y : r.getBottom() - y - 2, r.getWidth(), 2)) Glass::backdrop (g, *this, a * juce::jmin (1.0f, t * (0.75f + 0.45f * t)));
+                }
+                return;
+            }
+            auto f = r.toFloat(); const auto solid = Theme::bg.withAlpha (a), clear = Theme::bg.withAlpha (0.0f);
+            juce::ColourGradient c (solid, 0, top ? f.getY() : f.getBottom(), clear, 0, top ? f.getBottom() : f.getY(), false);
+            c.addColour (0.45, Theme::bg.withAlpha (a * 0.6f));
+            g.setGradientFill (c); g.fillRect (r);
+        }
+        juce::Viewport& view;
+    };
+
     // Seite mit Titel, Untertitel und scrollbarem Formular
     class Page : public juce::Component
     {
@@ -233,8 +330,22 @@ namespace Ui
             viewport.setViewedComponent (&form, false);
             viewport.setScrollBarsShown (true, false);
             viewport.setScrollBarThickness (10);
+            viewport.onMove = [this] { edges.repaint (edges.getLocalBounds().removeFromTop (ScrollEdges::depth)); edges.repaint (edges.getLocalBounds().removeFromBottom (ScrollEdges::depth)); };
             addAndMakeVisible (viewport);
+            addAndMakeVisible (edges); addChildComponent (toast);
         }
+
+        // Meldungen dieser Zeile schweben ueber der Seite, solange die Zeile selbst nicht zu sehen ist
+        void floatMessages (StatusLabel& label)
+        {
+            label.onMessage = [this, &label] (const juce::String& t)
+            {
+                if (! isShowing()) return;
+                if (viewport.isVisible() && viewport.getBounds().contains (getLocalArea (&label, label.getLocalBounds()).getCentre())) { toast.hide(); return; }
+                toast.show (t, getLocalBounds());
+            };
+        }
+        Toast toast;
 
         void relayout()
         {
@@ -247,7 +358,7 @@ namespace Ui
         void paint (juce::Graphics& g) override
         {
             // Grosser Titel wie in iOS / macOS
-            g.fillAll (Theme::bg);
+            Glass::page (g, *this, Theme::bg);
             auto r = getLocalBounds().reduced (36, 0);
             g.setColour (Theme::chrome);
             g.setFont (juce::FontOptions (26.0f).withStyle ("Heavy"));
@@ -261,6 +372,7 @@ namespace Ui
         {
             viewport.setBounds (contentArea());
             relayout();
+            edges.setBounds (viewport.getBounds().withTrimmedRight (viewport.getScrollBarThickness()));
         }
 
         Form form;
@@ -273,7 +385,13 @@ namespace Ui
             return r.withWidth (juce::jmin (r.getWidth(), 820));
         }
 
-        juce::Viewport viewport;
+        struct Scroller : juce::Viewport
+        {
+            std::function<void()> onMove;
+            void visibleAreaChanged (const juce::Rectangle<int>&) override { if (onMove) onMove(); }
+        };
+        Scroller viewport;
+        ScrollEdges edges { viewport };
         juce::String title, subtitle;
     };
 

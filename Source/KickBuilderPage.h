@@ -144,7 +144,7 @@ namespace KickUi
 
         void paint (juce::Graphics& g) override
         {
-            g.fillAll (Theme::panel);
+            g.fillAll (Theme::solid (Theme::panel));
             g.setColour (Theme::chrome);
             g.setFont (juce::FontOptions (17.0f).withStyle ("Heavy"));
             g.drawText (Lang::tr (title), 24, 20, getWidth() - 48, 24, juce::Justification::centredLeft);
@@ -346,7 +346,7 @@ namespace KickUi
         o.dialogTitle = d->title;
         o.content.setOwned (d);
         o.componentToCentreAround = parent;
-        o.dialogBackgroundColour = Theme::panel;
+        o.dialogBackgroundColour = Theme::solid (Theme::panel);
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;
         o.resizable = false;
@@ -542,7 +542,7 @@ private:
         if (manager.supporterListed()) w->addButton (de ("Austragen"), 2);
         w->addButton (afterPurchase ? de ("Nein, danke") : de ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
         juce::Component::SafePointer<KickBuilderPage> safe (this);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
+        Motion::MenuGrow::pop (*w); w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
         {
             if (safe == nullptr || r == 0) return;
             auto name = w->getTextEditorContents ("name").trim();

@@ -93,7 +93,7 @@ namespace Nano::Own
             for (int i = 0; i < (int) f->size(); ++i)
             {
                 auto r = cell (i);
-                g.setColour (Theme::panel.brighter (i / 4 % 2 == 0 ? 0.05f : 0.12f)); g.fillRoundedRectangle (r, 4.0f);
+                g.setColour (Theme::lift (Theme::panel, i / 4 % 2 == 0 ? 0.05f : 0.12f)); g.fillRoundedRectangle (r, 4.0f);
                 if (i == now) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (r, 4.0f, 1.5f); }
                 auto in = r.reduced (4.0f, 6.0f); const float cw = in.getWidth() / 13.0f, ch = in.getHeight() / 3.0f;
                 for (int l = 0; l < Studio::kLeds; ++l)

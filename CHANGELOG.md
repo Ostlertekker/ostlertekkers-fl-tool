@@ -2,6 +2,14 @@
 
 Neue Versionen erscheinen automatisch als Update im Programm (Einstellungen → Updates).
 
+## 2.0.96 – Liquid Glass
+
+- Neues Aussehen „Liquid Glass“: durchscheinende Karten, Knöpfe und Seitenleiste mit Lichtkante auf einem weichen Farbverlauf. Auswählen unter Einstellungen → Erscheinungsbild → Hintergrund. Anthrazit und Tiefes Schwarz bleiben.
+- nanoKONTROL2: Das Gerät in der Vorschau ist neu gezeichnet, sauber und in jeder Größe scharf. Die Tasten leuchten jetzt von innen.
+- Knöpfe geben beim Drücken leicht nach, Dialoge sind rund, kurze Meldungen erscheinen als schwebende Kapsel, und lange Seiten laufen am Rand weich aus.
+- Mac mit Trackpad: Regler geben am Anschlag und beim Standardwert ein leichtes Tippen.
+- Behoben: Absturz beim Beenden, wenn „Live auf der nano“ eingeschaltet war.
+
 ## 2.0.95 – Neue Bewegungen
 
 - Schalter strecken sich beim Umschalten und drücken sich am Rand kurz zusammen.

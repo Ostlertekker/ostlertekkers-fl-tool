@@ -45,4 +45,7 @@ namespace Platform
 
     // "Bewegung reduzieren" (Mac) bzw. "Animationseffekte" aus (Windows)
     bool reduceMotion();
+
+    // kurzes Tippen des Trackpads (nur Mac mit Force-Touch-Trackpad, sonst nichts)
+    void hapticTap();
 }
